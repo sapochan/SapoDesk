@@ -70,12 +70,6 @@ A comunicação externa ocorre para navegação, publicação e utilização de 
 
 ## Tecnologias
 
-- Electron
-- React
-- TypeScript
-- Vite
-- Node.js
-
 ### Ferramentas previstas
 
 | Ferramenta | Finalidade |
