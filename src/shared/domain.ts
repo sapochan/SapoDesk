@@ -1,0 +1,108 @@
+import type { DeletionTarget, Draft, DraftFile, FormOptions, LocalListing, PostingEvent, PostingTarget } from './composer'
+
+export interface Board {
+  code: string
+  name: string
+}
+
+export interface BoardDiscovery {
+  boards: Board[]
+  source: 'navigation' | 'historical'
+  warning?: string
+}
+
+export interface Attachment {
+  name: string
+  kind: 'image' | 'video' | 'audio' | 'document'
+  url: string
+  thumbnail: string
+  spoiler: boolean
+  storedName?: string
+  uploadedName?: string
+  format?: string
+  size?: number
+  hash?: string
+  duration?: number
+  thumbnailWidth?: number
+  thumbnailHeight?: number
+  width?: number
+  height?: number
+}
+
+export interface Quote {
+  board: string
+  threadId: number
+  postId: number
+}
+
+export interface CommentPart {
+  text: string
+  quote?: Quote
+  styles?: CommentStyle[]
+  color?: string
+  backgroundColor?: string
+  href?: string
+}
+
+export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'heading'
+
+export interface Post {
+  id: number
+  author: string
+  authorId?: string
+  subject: string
+  embedded?: boolean
+  timestamp: number | null
+  comment: CommentPart[]
+  attachments: Attachment[]
+}
+
+export interface ThreadSummary {
+  board: string
+  id: number
+  op: Post
+  replies: number | null
+  activity: number | null
+  attachmentCount: number
+  locked?: boolean
+}
+
+export interface Thread {
+  board: string
+  id: number
+  op: Post
+  replies: Post[]
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number }
+
+export interface ChanClient {
+  discover(): Promise<Result<BoardDiscovery>>
+  catalog(board: string): Promise<Result<ThreadSummary[]>>
+  thread(board: string, id: number): Promise<Result<Thread>>
+  openSite(board?: string, threadId?: number): Promise<Result<void>>
+  verification(): Promise<Result<void>>
+  copyMediaText(text: string): Promise<Result<void>>
+  openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
+  downloadMedia(url: string, name: string): Promise<Result<boolean>>
+  retryMedia(): Promise<Result<void>>
+  mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
+  formOptions(target: PostingTarget): Promise<Result<FormOptions>>
+  publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  reviewPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  postingEvents(handler: (event: PostingEvent) => void): () => void
+  deleteOwn(target: DeletionTarget, password: string): Promise<Result<DeletionTarget>>
+  forgetPassword(): Promise<Result<void>>
+  passwordAvailable(): Promise<Result<boolean>>
+  chooseAttachments(): Promise<Result<DraftFile[]>>
+  addAttachment(name: string, bytes: ArrayBuffer): Promise<Result<DraftFile>>
+  importAttachment(url: string, name?: string): Promise<Result<DraftFile>>
+  chooseLibrary(): Promise<Result<string | undefined>>
+  listLibrary(relative: string, offset: number, search: string, sort: string, prioritized?: string[], tagged?: string[]): Promise<Result<LocalListing>>
+  libraryDuplicates(relative: string): Promise<Result<string[][]>>
+  attachLibrary(relative: string[]): Promise<Result<DraftFile[]>>
+  saveLibrary(relative: string, url: string, name: string): Promise<Result<string>>
+  createFolder(relative: string, name: string): Promise<Result<void>>
+  renameLibrary(relative: string, name: string): Promise<Result<string>>
+  openLibrary(relative: string): Promise<Result<void>>
+}

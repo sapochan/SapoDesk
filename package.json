@@ -1,0 +1,29 @@
+{
+  "name": "chan-client",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "engines": {
+    "node": "^22.12.0 || >=24"
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.electron.json && node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.electron.json && vite build",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.electron.json && node --test --test-isolation=none tests/*.test.cjs"
+  },
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.7.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

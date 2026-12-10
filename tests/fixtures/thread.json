@@ -1,0 +1,9 @@
+{"posts": [
+  {"no": 100, "resto": 0, "time": 1710000000, "sub": "Ciência &amp; técnica",
+   "com": "<script>perigo()</script><img src=\"https://example.org/track\">Olá<br>&gt;&gt;102",
+   "tim": "1710000000123", "ext": ".png",
+   "extra_files": [{"tim": "1710000000456", "ext": ".webm"}, {"tim": "../invalido", "ext": ".jpg"}]},
+  {"no": 103, "resto": 100, "time": 1710000002,
+   "com": "<a href=\"/cl%C3%B4/res/40.html#p42\">&gt;&gt;&gt;/clô/42</a> <a href=\"javascript:alert(1)\">texto</a>"},
+  {"no": 102, "resto": 100, "time": 1710000001, "com": "<a href=\"#100\">&gt;&gt;100</a>"}
+]}

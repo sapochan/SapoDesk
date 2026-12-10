@@ -1,0 +1,8 @@
+[
+  {"page": 1, "threads": [
+    {"no": 100, "resto": 0, "time": 1710000000, "com": "Primeiro &amp; <b>teste</b>", "replies": 2,
+     "tim": "1710000000123", "ext": ".png", "filename": "imagem",
+     "extra_files": [{"tim": 1710000000456, "ext": ".webm", "filename": "vídeo", "spoiler": 1}, []]}
+  ]},
+  {"page": 2, "threads": [{"no": 99, "replies": 0, "com": "Outro tópico"}]}
+]
