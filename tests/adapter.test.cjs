@@ -191,6 +191,280 @@ test('distingue redirecionamento para verificação, HTML camuflado e arquivo au
   assert.equal(calls, 2)
 })
 
+test('segue redirecionamento manual de mídia dentro do site oficial sem usar redirect follow automático', async () => {
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
+  const url = mediaUrl('chan-media://1500chan/b/src/1687903348822-1.gif')
+  const requests = []
+  const media = createMediaAccess(async (address, options) => {
+    requests.push({ address, redirect: options.redirect })
+    if (requests.length === 1) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://www.1500chan.org/b/src/1687903348822-1.gif' },
+      })
+    }
+    return new Response('gif', { headers: { 'Content-Type': 'image/gif' } })
+  })
+  const response = await media.get(url, AbortSignal.timeout(1000))
+  assert.equal(response.status, 200)
+  assert.deepEqual(requests.map(request => request.redirect), ['manual', 'manual'])
+  assert.equal(requests[1].address, 'https://www.1500chan.org/b/src/1687903348822-1.gif')
+  assert.equal(media.status(url.href), undefined)
+})
+
+test('aborta redirecionamento de mídia para outra origem antes de disparar requisição externa e cancela o corpo', async () => {
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
+  const url = mediaUrl('chan-media://1500chan/b/src/123.jpg')
+  let cancelled = false
+  let externalRequests = 0
+  const media = createMediaAccess(async address => {
+    if (!address.startsWith('https://1500chan.org/')) {
+      externalRequests++
+      return new Response('external')
+    }
+    const stream = new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])) },
+      cancel() { cancelled = true },
+    })
+    return new Response(stream, {
+      status: 302,
+      headers: { Location: 'https://example.org/file.jpg' },
+    })
+  })
+  await assert.rejects(media.get(url, AbortSignal.timeout(1000)), /fora do site oficial/)
+  assert.equal(externalRequests, 0)
+  assert.equal(cancelled, true)
+})
+
+test('bloqueia URLs externas na política pré-requisição da sessão e preserva guarda de postagem única', async () => {
+  const { createSiteFetch, evaluateSiteRequest } = require('../dist-electron/electron/adapter.js')
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
+
+  assert.deepEqual(evaluateSiteRequest({ url: 'https://example.org/leak.jpg', method: 'GET' }), { cancel: true, blockedExternal: true })
+  assert.deepEqual(evaluateSiteRequest({ url: 'https://1500chan.org:8443/b/src/1.jpg', method: 'GET' }), { cancel: true, blockedExternal: true })
+  assert.deepEqual(evaluateSiteRequest({ url: 'http://1500chan.org/404.html', method: 'GET' }), { redirectURL: 'https://1500chan.org/404.html' })
+  assert.deepEqual(evaluateSiteRequest({ url: 'http://1500chan.org/post.php', method: 'POST' }), { cancel: true, blockedExternal: true })
+  assert.deepEqual(evaluateSiteRequest({ url: 'https://1500chan.org/b/src/1.jpg', method: 'GET' }), {})
+
+  let attempts = 0
+  const allowOnce = id => id === 7 && ++attempts === 1
+  assert.deepEqual(evaluateSiteRequest({ url: 'https://1500chan.org/post.php', method: 'POST', webContentsId: 7 }, allowOnce), {})
+  assert.deepEqual(evaluateSiteRequest({ url: 'https://1500chan.org/post.php', method: 'POST', webContentsId: 7 }, allowOnce), { cancel: true })
+
+  let externalRequestsSent = 0
+  const safeFetch = createSiteFetch(async url => {
+    const decision = evaluateSiteRequest({ url, method: 'GET' })
+    if (decision.cancel) throw new Error('net::ERR_BLOCKED_BY_CLIENT')
+    if (!url.startsWith('https://1500chan.org/')) externalRequestsSent++
+    return new Response(null, { status: 302, headers: { Location: 'https://cdn.external.example/track.jpg' } })
+  })
+  const media = createMediaAccess(safeFetch)
+  const target = mediaUrl('chan-media://1500chan/b/src/123.jpg')
+  await assert.rejects(media.get(target, AbortSignal.timeout(1000)), /fora do site oficial/)
+  assert.equal(externalRequestsSent, 0)
+})
+
+test('classifica redirecionamento manual para /404.html e HTML sem aspas como verificação e bloqueia rajada concorrente', async () => {
+  const { createMediaAccess, mediaUrl, isVerificationHtml } = require('../dist-electron/electron/media-origin.js')
+  assert.equal(isVerificationHtml('<form method=post action=/contact.php><input type=text name=captcha></form>'), true)
+  const first = mediaUrl('chan-media://1500chan/b/thumb/111.jpg')
+  const second = mediaUrl('chan-media://1500chan/b/thumb/222.jpg')
+  const reported = []
+  let networkCalls = 0
+  const media = createMediaAccess(async () => {
+    networkCalls++
+    return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
+  }, blocked => reported.push(blocked.pathname))
+  assert.equal((await media.get(first, AbortSignal.timeout(1000))).status, 428)
+  assert.equal((await media.get(second, AbortSignal.timeout(1000))).status, 428)
+  assert.equal(networkCalls, 1)
+  assert.deepEqual(reported, ['/b/thumb/111.jpg', '/b/thumb/222.jpg'])
+  assert.equal(media.status(second.href), 'verification')
+})
+
+test('centraliza detecção de sessão restrita em descoberta, catálogo e fio', async () => {
+  const events = []
+  const verificationHtml = '<html><body><title>Not Found</title><form action="/contact.php" method="post"><input name="captcha"></form></body></html>'
+  let mode = 'html-mask'
+  const adapter = createAdapter(async url => {
+    const pathname = new URL(url).pathname
+    if (mode === 'redirect-mask') {
+      return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
+    }
+    if (pathname === '/' || pathname.endsWith('.json')) {
+      return new Response(verificationHtml, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    }
+    return new Response('', { status: 404 })
+  }, context => events.push(context.board ?? 'root'))
+
+  const discovery = await adapter.discover()
+  assert.equal(discovery.source, 'historical')
+  await assert.rejects(adapter.catalog('pc'), /página HTML/)
+  mode = 'redirect-mask'
+  await assert.rejects(adapter.thread('clô', 100), /verificação/)
+  assert.deepEqual(events, ['root', 'pc', 'clô'])
+})
+
+test('gerencia janela única de verificação, exige prova real de mídia, respeita cancelamento e trata expiração posterior', async () => {
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
+  const { createSessionAccess } = require('../dist-electron/electron/session-access.js')
+  const verificationHtml = '<form action="/contact.php"><input name="captcha"></form>'
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  let serverRestricted = false
+  let windowsOpened = 0
+  let currentWindow = null
+  const emitted = []
+
+  let session
+  const media = createMediaAccess(async (_address, options) => {
+    if (serverRestricted) {
+      return new Response(verificationHtml, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    }
+    const isRange = options.headers && (options.headers.Range || (options.headers.get && options.headers.get('Range')))
+    return new Response(pngBytes, {
+      status: isRange ? 206 : 200,
+      headers: { 'Content-Type': 'image/png', 'Content-Range': 'bytes 0-7/8' },
+    })
+  }, url => session.reportRestricted({ url }))
+
+  session = createSessionAccess({
+    probeDebounceMs: 10,
+    minProbeIntervalMs: 10,
+    probeMedia: (url, signal) => media.probe(url, signal),
+    async openVerificationWindow(callbacks) {
+      windowsOpened++
+      let open = true
+      currentWindow = {
+        callbacks,
+        isOpen: () => open,
+        focus() {},
+        close() {
+          if (!open) return
+          open = false
+          callbacks.onClosed()
+        },
+      }
+      return currentWindow
+    },
+    onRestored() { media.resetVerification() },
+    onEvent(event) { emitted.push(event) },
+  })
+
+  const thumbA = mediaUrl('chan-media://1500chan/b/thumb/100.png')
+  const thumbB = mediaUrl('chan-media://1500chan/b/thumb/101.png')
+
+  // 1. Sessão válida / sem máscara: nenhuma janela aberta
+  assert.equal((await media.get(thumbA, AbortSignal.timeout(1000))).status, 200)
+  assert.equal(windowsOpened, 0)
+  assert.equal(session.current().state, 'ok')
+
+  // 2. Sessão expira ou começa limpa: rajada de falhas abre apenas UMA janela oficial
+  serverRestricted = true
+  assert.equal((await media.get(thumbA, AbortSignal.timeout(1000))).status, 428)
+  assert.equal((await media.get(thumbB, AbortSignal.timeout(1000))).status, 428)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(windowsOpened, 1)
+  assert.equal(session.current().state, 'verifying')
+  assert.equal(session.current().windowOpen, true)
+
+  // 3. Mudança de cookie preliminar enquanto mídia ainda devolve HTML de verificação NÃO libera falso positivo
+  session.onCookieChanged(false)
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(session.current().state, 'verifying')
+  assert.equal(currentWindow.isOpen(), true)
+
+  // 4. Usuário fecha janela sem concluir o desafio: não reabre em loop
+  currentWindow.close()
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(session.current().state, 'verification-required')
+  assert.equal(session.current().windowOpen, false)
+  assert.equal((await media.get(thumbA, AbortSignal.timeout(1000))).status, 428)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(windowsOpened, 1) // continua 1, sem loop
+
+  // 5. Usuário reabre verificação manualmente e conclui desafio oficial; probe confirma mídia real
+  await session.openManual()
+  assert.equal(windowsOpened, 2)
+  serverRestricted = false
+  currentWindow.callbacks.onFinishLoad(false)
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(session.current().state, 'restored')
+  assert.equal(session.current().revision, 1)
+  assert.equal(session.current().windowOpen, false)
+  assert.equal((await media.get(thumbA, AbortSignal.timeout(1000))).status, 200)
+
+  // 6. Limpeza de cookies isolada não abre janela artificial; nova restrição futura volta a abrir automaticamente
+  session.onCookieChanged(true)
+  assert.equal(windowsOpened, 2)
+  serverRestricted = true
+  assert.equal((await media.get(thumbB, AbortSignal.timeout(1000))).status, 428)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(windowsOpened, 3)
+  assert.equal(session.current().state, 'verifying')
+
+  serverRestricted = false
+  session.onCookieChanged(false)
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(session.current().state, 'restored')
+  assert.equal(session.current().revision, 2)
+  assert.ok(emitted.some(event => event.state === 'restored' && event.revision === 2))
+})
+
+test('confirma restauração via mídia real do catálogo quando o bloqueio inicial ocorreu antes de carregar miniaturas', async () => {
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
+  const { createSessionAccess } = require('../dist-electron/electron/session-access.js')
+  const verificationHtml = '<form action="/contact.php"><input name="captcha"></form>'
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  let catalogRestricted = true
+  let mediaRestricted = true
+
+  let session
+  const fetch = async url => {
+    const pathname = new URL(url).pathname
+    if (pathname.endsWith('/catalog.json')) {
+      return catalogRestricted
+        ? new Response(verificationHtml, { status: 200, headers: { 'Content-Type': 'text/html' } })
+        : new Response(fixture('catalog.json'), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return mediaRestricted
+      ? new Response(verificationHtml, { status: 200, headers: { 'Content-Type': 'text/html' } })
+      : new Response(pngBytes, { status: 206, headers: { 'Content-Type': 'image/png' } })
+  }
+  const media = createMediaAccess(fetch, url => session.reportRestricted({ url }))
+  const adapter = createAdapter(fetch, context => session.reportRestricted({ board: context.board }))
+
+  session = createSessionAccess({
+    probeDebounceMs: 10,
+    minProbeIntervalMs: 10,
+    probeMedia: (url, signal) => media.probe(url, signal),
+    async findProbeMedia(board) {
+      const threads = await adapter.catalog(board ?? 'clô')
+      const thumb = threads[0]?.op.attachments[0]?.thumbnail
+      return thumb ? mediaUrl(thumb) : undefined
+    },
+    async openVerificationWindow() {
+      return { isOpen: () => true, focus() {}, close() {} }
+    },
+    onRestored() { media.resetVerification(); adapter.resetCooldown() },
+    onEvent() {},
+  })
+
+  await assert.rejects(adapter.catalog('clô'), /página HTML/)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(session.current().state, 'verifying')
+
+  // Catálogo liberado, mas mídia ainda bloqueada: NÃO pode confirmar acesso pleno!
+  catalogRestricted = false
+  assert.equal(await session.retryNow(), false)
+  assert.equal(session.current().state, 'verifying')
+
+  // Mídia real liberada: agora sim confirma restauração
+  mediaRestricted = false
+  assert.equal(await session.retryNow(), true)
+  assert.equal(session.current().state, 'restored')
+  assert.equal(session.current().revision, 1)
+})
+
 test('lê restrições do formulário e só confirma respostas com ID e destino válidos', () => {
   const { parseFormOptions, confirmation } = require('../dist-electron/electron/posting.js')
   const form = '<form name="post" action="/post.php"><select name="email"><option>sage</option></select><select name="flag"><option value="br">Brasil</option></select><input type=file name=file><script>init_file_selector(4)</script><li>Allowed file types: png, pdf.</li><li>Maximum size per file: 12.5 MB, 4000 x 3000.</li></form>'

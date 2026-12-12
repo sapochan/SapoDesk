@@ -4,7 +4,7 @@ import { MediaViewer, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { defaultRules, importVanillaRules, insertText, previewPieces, quoteText, wrapText, type FormattingRule } from './composer-tools'
-import { tabKey, useLocal, type Target } from './state'
+import { MediaRecoveryContext, tabKey, useLocal, type Target } from './state'
 
 type TextEntry = { id: string; title: string; text: string; abbreviation?: string }
 type Cursor = { start: number; end: number }
@@ -30,6 +30,8 @@ export function useComposer() {
   const focus = useRef<Record<string, boolean>>({})
   const pendingOptions = useRef(new Set<string>())
   const checkedOptions = useRef(new Set<string>())
+  const loadedOptions = useRef(options)
+  loadedOptions.current = options
 
   useEffect(() => { void request(() => window.chan.passwordAvailable()).then(result => setSecure(result.ok && result.value)) }, [])
 
@@ -94,9 +96,14 @@ export function useComposer() {
   function rememberText(value: string) {
     if (value.trim()) setTextHistory(items => [value, ...items.filter(item => item !== value)].slice(0, 40))
   }
+  function resetUnloadedOptions() {
+    for (const key of [...checkedOptions.current]) {
+      if (!loadedOptions.current[key]) checkedOptions.current.delete(key)
+    }
+  }
 
   return { drafts, update, append, rules, setRules, settings, setSettings, texts, setTexts, textHistory, rememberText,
-    floating, activate, quote, layout, setLayout, options, loadOptions, posts, postingEvent, passwords, setPasswords,
+    floating, activate, quote, layout, setLayout, options, loadOptions, resetUnloadedOptions, posts, postingEvent, passwords, setPasswords,
     secure, cursor, focus }
 }
 
@@ -552,6 +559,7 @@ export function ComposerPair({ target, active, viewport, openLibrary }: {
   target: Target; active: boolean; viewport: RefObject<HTMLDivElement | null>; openLibrary: () => void
 }) {
   const state = useDrafts()
+  const mediaRevision = useContext(MediaRecoveryContext)
   const key = tabKey(target)
   const isReply = target.threadId !== undefined
   const [embedded, setEmbedded] = useState(isReply)
@@ -572,7 +580,7 @@ export function ComposerPair({ target, active, viewport, openLibrary }: {
 
   useEffect(() => {
     if (active && (embedded || showFloating)) void state.loadOptions({ board, threadId })
-  }, [active, board, embedded, showFloating, threadId])
+  }, [active, board, embedded, mediaRevision, showFloating, threadId])
 
   useEffect(() => {
     const node = floatingElement.current

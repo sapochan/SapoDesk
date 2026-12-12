@@ -7,6 +7,12 @@ const api: ChanClient = {
   thread: (board, id) => ipcRenderer.invoke('chan:thread', board, id),
   openSite: (board, threadId) => ipcRenderer.invoke('chan:open-site', board, threadId),
   verification: () => ipcRenderer.invoke('chan:verify'),
+  sessionState: () => ipcRenderer.invoke('chan:session-state'),
+  sessionEvents: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof handler>[0]) => handler(value)
+    ipcRenderer.on('chan:session-event', listener)
+    return () => { ipcRenderer.removeListener('chan:session-event', listener) }
+  },
   copyMediaText: text => ipcRenderer.invoke('chan:copy-media-text', text),
   openMedia: (url, reverse) => ipcRenderer.invoke('chan:open-media', url, reverse),
   downloadMedia: (url, name) => ipcRenderer.invoke('chan:download-media', url, name),

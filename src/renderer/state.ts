@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { createContext, useEffect, useState } from 'react'
 import type { Post, Thread, ThreadSummary } from '../shared/domain'
+
+export const MediaRecoveryContext = createContext(0)
 
 export type Target = { board: string; threadId?: number }
 export type Tab = Target & { pinned?: boolean }

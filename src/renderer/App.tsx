@@ -3,13 +3,13 @@ import { DeleteDialog } from './DeleteDialog'
 import type { DeletionTarget, PersonalPost, PostingEvent } from '../shared/composer'
 import { ComposerContext, ComposerPair, ComposerSettings, useComposer } from './Composer'
 import { MediaLibrary } from './MediaLibrary'
-import type { Attachment, Board, BoardDiscovery, ChanClient, Quote, Thread, ThreadSummary } from '../shared/domain'
+import type { Attachment, Board, BoardDiscovery, ChanClient, Quote, SessionEvent, Thread, ThreadSummary } from '../shared/domain'
 import { boardCode } from '../shared/site'
 import { Catalog, type CatalogPreferences } from './Catalog'
 import { lookupPost, Panel, request } from './Panel'
 import { Icon, Menu, MenuAction } from './ui'
 import { ThreadPosts } from './reading'
-import { minimumInterval, savedKey, tabKey, useLocal, type Position, type Saved, type Tab, type Target } from './state'
+import { MediaRecoveryContext, minimumInterval, savedKey, tabKey, useLocal, type Position, type Saved, type Tab, type Target } from './state'
 
 declare global {
   interface Window { chan: ChanClient }
@@ -51,6 +51,9 @@ export function App() {
   const [manager, setManager] = useState<Manager>()
   const [discovery, setDiscovery] = useState<BoardDiscovery>()
   const [discovering, setDiscovering] = useState(false)
+  const [sessionAccess, setSessionAccess] = useState<SessionEvent>()
+  const [mediaRevision, setMediaRevision] = useState(0)
+  const [errorRetry, setErrorRetry] = useState(0)
   const [manual, setManual] = useState('')
   const [notice, setNotice] = useState('')
   const [undo, setUndo] = useState<Saved>()
@@ -65,6 +68,9 @@ export function App() {
   const [collapsed, setCollapsed] = useLocal('sidebar-collapsed', false)
   const dragging = useRef<string | undefined>(undefined)
   const knownRef = useRef(known)
+  const discoveryRef = useRef(discovery)
+  discoveryRef.current = discovery
+  const sessionEventHandler = useRef<(event: SessionEvent) => void>(() => {})
 
   const discover = useCallback(async () => {
     setDiscovering(true)
@@ -82,6 +88,28 @@ export function App() {
 
   const shownActive = tabs.some(tab => tabKey(tab) === active) ? active : tabs[0] ? tabKey(tabs[0]) : ''
   useEffect(() => window.chan.postingEvents(event => eventHandler.current(event)), [])
+
+  sessionEventHandler.current = event => {
+    setSessionAccess(event)
+    if (event.state === 'restored' && event.revision > 0) {
+      composer.resetUnloadedOptions()
+      setMediaRevision(event.revision)
+      setErrorRetry(event.revision)
+      if (discoveryRef.current?.source === 'historical') void discover()
+      setNotice(current => !current || /verifica|acesso restrito|página html/i.test(current)
+        ? (event.message ?? '') : current)
+    }
+  }
+
+  useEffect(() => {
+    const unsubscribe = window.chan.sessionEvents?.(event => sessionEventHandler.current(event))
+    void request(() => window.chan.sessionState()).then(result => {
+      if (result.ok && (result.value.state !== 'ok' || result.value.revision > 0)) {
+        sessionEventHandler.current(result.value)
+      }
+    })
+    return () => { unsubscribe?.() }
+  }, [])
 
   eventHandler.current = event => {
     composer.postingEvent(event)
@@ -351,7 +379,9 @@ export function App() {
     { key: 'settings', label: 'Configurações', icon: 'settings' },
   ]
 
-  return <ComposerContext.Provider value={composer}><div className={collapsed ? 'workspace compact' : 'workspace'}>
+  const verificationPending = sessionAccess?.state === 'verifying' || sessionAccess?.state === 'verification-required'
+
+  return <MediaRecoveryContext.Provider value={mediaRevision}><ComposerContext.Provider value={composer}><div className={collapsed ? 'workspace compact' : 'workspace'}>
     <aside className="sidebar">
       <div className="sidebar-top"><h1>1500<span>chan</span></h1>
         <button className="icon-button" aria-label={collapsed ? 'Mostrar barra lateral' : 'Recolher barra lateral'}
@@ -435,12 +465,22 @@ export function App() {
         </div>
         <button className="icon-button reopen-tab" disabled={!closed.length} title="Reabrir a última aba fechada" aria-label="Reabrir aba" onClick={() => { if (closed[0]) open(closed[0]) }}><Icon name="history" /></button>
       </div>
-      {(notice || undo || undoBoard || !!undoMedia.length) && <div className="feedback activity" role="status">
-        {notice || (undoBoard ? 'Board /' + undoBoard.code + '/ ocultada.' : undo ? undo.post !== undefined ? 'Post ocultado.' : 'Fio ocultado.' : 'Anexos ocultados.')}
-        {undo && <button onClick={() => restore(undo)}>Desfazer ocultação</button>}
-        {undoBoard && <button onClick={() => restoreBoard(undoBoard.code)}>Desfazer ocultação da board</button>}
-        {!!undoMedia.length && <button onClick={() => setMedia(undoMedia, false)}>Desfazer ocultação de mídia</button>}
-        {notice && <button onClick={() => setNotice('')}>Dispensar</button>}
+      {(verificationPending || notice || undo || undoBoard || !!undoMedia.length) && <div className="feedback activity" role="status">
+        {verificationPending
+          ? (sessionAccess.message ?? (sessionAccess.windowOpen
+            ? 'Conclua a verificação na janela oficial para liberar as mídias.'
+            : 'O site solicita verificação oficial para carregar as mídias.'))
+          : notice || (undoBoard ? 'Board /' + undoBoard.code + '/ ocultada.' : undo ? undo.post !== undefined ? 'Post ocultado.' : 'Fio ocultado.' : 'Anexos ocultados.')}
+        {verificationPending && <button onClick={() => void request(() => window.chan.verification()).then(result => { if (!result.ok) setNotice(result.error) })}>
+          {sessionAccess.windowOpen ? 'Focar verificação' : 'Abrir verificação'}
+        </button>}
+        {verificationPending && <button onClick={() => void request(() => window.chan.retryMedia()).then(result => { if (!result.ok) setNotice(result.error) })}>
+          Tentar após verificar
+        </button>}
+        {!verificationPending && undo && <button onClick={() => restore(undo)}>Desfazer ocultação</button>}
+        {!verificationPending && undoBoard && <button onClick={() => restoreBoard(undoBoard.code)}>Desfazer ocultação da board</button>}
+        {!verificationPending && !!undoMedia.length && <button onClick={() => setMedia(undoMedia, false)}>Desfazer ocultação de mídia</button>}
+        {!verificationPending && notice && <button onClick={() => setNotice('')}>Dispensar</button>}
       </div>}
       {manager === 'media' && <MediaLibrary close={() => setManager(undefined)} folder={mediaFolder} setFolder={setMediaFolder}
         destination={libraryTarget ? labelFor(libraryTarget) : undefined}
@@ -524,7 +564,7 @@ export function App() {
         const entry = { target: { board: tab.board, threadId: tab.threadId }, label: labelFor(tab) }
         const isFavorite = favorites.some(item => savedKey(item) === savedKey(entry))
         return <Panel key={key} target={tab} active={!manager && shownActive === key} loadInBackground={preload.includes(key)} interval={interval}
-          position={positions[key]} revision={revisions[key]} jump={jump?.key === key ? jump.post : undefined} consumeJump={consumeJump}
+          position={positions[key]} revision={revisions[key]} errorRetry={errorRetry} jump={jump?.key === key ? jump.post : undefined} consumeJump={consumeJump}
           save={save} onUnread={onUnread} onSnapshot={onSnapshot}>
           {({ data, busy, error, unread: firstUnread, refresh, jumpUnread, viewport }) => <>
             <header className="toolbar context-toolbar">
@@ -571,5 +611,5 @@ export function App() {
       })}
     </main>
     {deleting && <DeleteDialog target={deleting} dismiss={() => setDeleting(undefined)} confirmed={confirmedDeletion} />}
-  </div></ComposerContext.Provider>
+  </div></ComposerContext.Provider></MediaRecoveryContext.Provider>
 }

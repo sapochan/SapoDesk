@@ -17,8 +17,8 @@ export interface PanelState {
   viewport: React.RefObject<HTMLDivElement | null>
 }
 
-export function Panel({ target, active, loadInBackground, interval, revision, position, jump, consumeJump, save, onUnread, onSnapshot, children }: {
-  target: Target; active: boolean; loadInBackground: boolean; interval: number; revision?: number; position?: Position; jump?: number
+export function Panel({ target, active, loadInBackground, interval, revision, errorRetry, position, jump, consumeJump, save, onUnread, onSnapshot, children }: {
+  target: Target; active: boolean; loadInBackground: boolean; interval: number; revision?: number; errorRetry?: number; position?: Position; jump?: number
   consumeJump: () => void; save: (key: string, position: Position) => void
   onUnread: (key: string, count: number) => void; onSnapshot: (key: string, data: Thread | ThreadSummary[]) => void
   children: (state: PanelState) => ReactNode
@@ -39,6 +39,7 @@ export function Panel({ target, active, loadInBackground, interval, revision, po
   const failures = useRef(0)
   const requestGeneration = useRef(0)
   const latestRevision = useRef(revision)
+  const latestErrorRetry = useRef(errorRetry)
   const savedPosition = useRef(position)
   const frame = useRef(0)
   const thread = data && !Array.isArray(data) ? data : undefined
@@ -91,6 +92,15 @@ export function Panel({ target, active, loadInBackground, interval, revision, po
     latestRevision.current = revision
     void refresh()
   }, [busy, revision, refresh])
+
+  useEffect(() => {
+    if (!errorRetry || latestErrorRetry.current === errorRetry || inFlight.current) return
+    latestErrorRetry.current = errorRetry
+    if (!error && (data || (!active && !loadInBackground))) return
+    failures.current = 0
+    cooldown.current = 0
+    void refresh()
+  }, [active, data, error, errorRetry, loadInBackground, refresh])
 
   useEffect(() => {
     if (!data) return

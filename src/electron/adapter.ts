@@ -2,9 +2,65 @@ import type { BoardDiscovery, Thread } from '../shared/domain'
 import { boardPath, postNumber, ROOT, siteUrl } from '../shared/site'
 import { historicalBoards } from './historical-boards'
 import { navigationBoards, sidebarUrl } from './html'
+import { isVerificationHtml, isVerificationLocation, verificationUrl } from './media-origin'
 import { parseCatalog, parseThread } from './vichan'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
+export type VerificationListener = (context: { board?: string }) => void
+
+export interface SiteRequestDetails {
+  url: string
+  method: string
+  resourceType?: string
+  webContentsId?: number
+}
+
+export function evaluateSiteRequest(
+  details: SiteRequestDetails,
+  allowReviewPost?: (webContentsId: number) => boolean,
+): { cancel?: boolean; redirectURL?: string; blockedExternal?: boolean } {
+  const isTransportOrMainFrame = details.webContentsId === undefined || details.resourceType === 'mainFrame'
+  let parsed: URL
+  try {
+    parsed = new URL(details.url)
+  } catch {
+    return { cancel: true, blockedExternal: isTransportOrMainFrame }
+  }
+  const officialHost = ['1500chan.org', 'www.1500chan.org'].includes(parsed.host) && !parsed.username && !parsed.password
+  if (isTransportOrMainFrame) {
+    if (!officialHost) return { cancel: true, blockedExternal: true }
+    if (parsed.protocol === 'http:' && (!parsed.port || parsed.port === '80')) {
+      if (details.method === 'GET' || details.method === 'HEAD') {
+        parsed.protocol = 'https:'
+        parsed.port = ''
+        return { redirectURL: parsed.href }
+      }
+      return { cancel: true, blockedExternal: true }
+    }
+    if (parsed.protocol !== 'https:' || (parsed.port && parsed.port !== '443')) {
+      return { cancel: true, blockedExternal: true }
+    }
+  }
+  if (details.webContentsId !== undefined && details.method === 'POST' && officialHost
+      && parsed.protocol === 'https:' && parsed.pathname === '/post.php' && allowReviewPost) {
+    if (!allowReviewPost(details.webContentsId)) return { cancel: true }
+  }
+  return {}
+}
+
+export function createSiteFetch(rawFetch: Fetch, consumeExternalBlock?: () => boolean): Fetch {
+  return async (address, init) => {
+    const valid = siteUrl(address)
+    try {
+      return await rawFetch(valid.href, init)
+    } catch (error) {
+      if (consumeExternalBlock?.() || (error instanceof Error && /ERR_BLOCKED_BY_CLIENT/i.test(error.message))) {
+        throw new Error('Endereço fora do site oficial.')
+      }
+      throw error
+    }
+  }
+}
 
 export async function siteGet(fetch: Fetch, initial: URL, signal: AbortSignal, headers?: HeadersInit) {
   let url = siteUrl(initial.href)
@@ -12,9 +68,23 @@ export async function siteGet(fetch: Fetch, initial: URL, signal: AbortSignal, h
     const response = await fetch(url.href, {
       method: 'GET', credentials: 'include', redirect: 'manual', headers, signal,
     })
+    if (response.url && isVerificationLocation(response.url)) {
+      return { response, url: new URL(verificationUrl) }
+    }
+    if (response.url) {
+      try {
+        url = siteUrl(response.url)
+      } catch (invalid) {
+        await response.body?.cancel().catch(() => {})
+        throw invalid
+      }
+    }
     const location = response.headers.get('location')
     if (![301, 302, 303, 307, 308].includes(response.status) || !location) return { response, url }
-    await response.body?.cancel()
+    await response.body?.cancel().catch(() => {})
+    if (isVerificationLocation(location)) {
+      return { response: new Response(null, { status: 403 }), url: new URL(verificationUrl) }
+    }
     url = siteUrl(location, url.href)
   }
   throw new Error('O site retornou redirecionamentos demais.')
@@ -30,8 +100,13 @@ export function retryAfter(value: string | null, now = Date.now()): number {
   return Number.isFinite(date) ? Math.max(0, date - now) : 0
 }
 
-function checkStatus(response: Response) {
-  if (response.status === 401 || response.status === 403 || response.headers.get('cf-mitigated') === 'challenge') {
+function isRestrictedStatus(response: Response): boolean {
+  return response.status === 401 || response.status === 403 || response.headers.get('cf-mitigated') === 'challenge'
+}
+
+function checkStatus(response: Response, onVerification?: () => void) {
+  if (isRestrictedStatus(response)) {
+    onVerification?.()
     throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
   }
   if (response.ok) return
@@ -46,7 +121,19 @@ function checkStatus(response: Response) {
 
 const maxDocumentBytes = 12 * 1024 * 1024
 
-async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string) {
+async function readPreview(reader: ReadableStreamDefaultReader<Uint8Array> | undefined): Promise<string> {
+  if (!reader) return ''
+  const decoder = new TextDecoder()
+  let text = ''
+  while (text.length < 96 * 1024) {
+    const chunk = await reader.read()
+    if (chunk.done) break
+    text += decoder.decode(chunk.value, { stream: true })
+  }
+  return text + decoder.decode()
+}
+
+async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string, onVerification?: () => void) {
   const signal = AbortSignal.timeout(15000)
   try {
     const headers = new Headers({ Accept: kind === 'json' ? 'application/json' : 'text/html' })
@@ -56,9 +143,15 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
     const reader = response.body?.getReader()
     try {
       if (etag && response.status === 304) return { body: '', url: result.url.href, etag, unchanged: true }
-      checkStatus(response)
+      checkStatus(response, onVerification)
+      if (isVerificationLocation(result.url.href)) {
+        onVerification?.()
+        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
+      }
       const type = response.headers.get('content-type') ?? ''
       if (kind === 'json' && /text\/html/i.test(type)) {
+        const preview = await readPreview(reader)
+        if (isVerificationHtml(preview)) onVerification?.()
         throw new SiteError('O site devolveu uma página HTML. Confira o acesso no site oficial.', 120000)
       }
       if (!reader) throw new Error('O site devolveu uma resposta vazia.')
@@ -72,7 +165,12 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
         if (size > maxDocumentBytes) throw new Error('A resposta excedeu o tamanho aceito.')
         body += decoder.decode(chunk.value, { stream: true })
       }
-      return { body: body + decoder.decode(), url: result.url.href, etag: response.headers.get('etag') ?? undefined, unchanged: false }
+      const fullBody = body + decoder.decode()
+      if (kind === 'html' && isVerificationHtml(fullBody)) {
+        onVerification?.()
+        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
+      }
+      return { body: fullBody, url: result.url.href, etag: response.headers.get('etag') ?? undefined, unchanged: false }
     } finally {
       await reader?.cancel().catch(() => {})
     }
@@ -91,7 +189,7 @@ function parseJson(body: string): unknown {
   }
 }
 
-export function createAdapter(fetch: Fetch) {
+export function createAdapter(fetch: Fetch, onVerification?: VerificationListener) {
   let blockedUntil = 0
   const threadCache = new Map<string, { thread: Thread; etag: string }>()
   async function limited<T>(read: () => Promise<T>) {
@@ -105,12 +203,13 @@ export function createAdapter(fetch: Fetch) {
     }
   }
   return {
+    resetCooldown() { blockedUntil = 0 },
     invalidate(board: string, id: number) { threadCache.delete(boardPath(board) + '/res/' + postNumber(id) + '.json') },
     async discover(): Promise<BoardDiscovery> {
       try {
-        const home = await limited(() => document(fetch, new URL(ROOT), 'html'))
+        const home = await limited(() => document(fetch, new URL(ROOT), 'html', undefined, () => onVerification?.({})))
         const sidebar = sidebarUrl(home.body, home.url)
-        const navigation = sidebar ? await limited(() => document(fetch, sidebar, 'html')) : home
+        const navigation = sidebar ? await limited(() => document(fetch, sidebar, 'html', undefined, () => onVerification?.({}))) : home
         const boards = navigationBoards(navigation.body, navigation.url)
         if (boards.length) return { boards, source: 'navigation' }
         throw new Error('Nenhuma board encontrada na navegação pública.')
@@ -123,13 +222,13 @@ export function createAdapter(fetch: Fetch) {
     },
     async catalog(board: string) {
       const path = boardPath(board) + '/catalog.json'
-      const { body } = await limited(() => document(fetch, siteUrl(path), 'json'))
+      const { body } = await limited(() => document(fetch, siteUrl(path), 'json', undefined, () => onVerification?.({ board })))
       return parseCatalog(parseJson(body), board)
     },
     async thread(board: string, id: number) {
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'
       const cached = threadCache.get(path)
-      const result = await limited(() => document(fetch, siteUrl(path), 'json', cached?.etag))
+      const result = await limited(() => document(fetch, siteUrl(path), 'json', cached?.etag, () => onVerification?.({ board })))
       if (cached && result.unchanged) return cached.thread
       const thread = parseThread(parseJson(result.body), board, id)
       threadCache.delete(path)

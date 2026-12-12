@@ -76,16 +76,27 @@ export interface Thread {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number }
 
+export type SessionAccessState = 'ok' | 'verification-required' | 'verifying' | 'restored'
+
+export interface SessionEvent {
+  state: SessionAccessState
+  windowOpen: boolean
+  revision: number
+  message?: string
+}
+
 export interface ChanClient {
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
   thread(board: string, id: number): Promise<Result<Thread>>
   openSite(board?: string, threadId?: number): Promise<Result<void>>
   verification(): Promise<Result<void>>
+  sessionState(): Promise<Result<SessionEvent>>
+  sessionEvents(handler: (event: SessionEvent) => void): () => void
   copyMediaText(text: string): Promise<Result<void>>
   openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
   downloadMedia(url: string, name: string): Promise<Result<boolean>>
-  retryMedia(): Promise<Result<void>>
+  retryMedia(): Promise<Result<boolean>>
   mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
   formOptions(target: PostingTarget): Promise<Result<FormOptions>>
   publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>

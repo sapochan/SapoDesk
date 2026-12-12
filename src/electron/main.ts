@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, shell, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, net, shell, ipcMain, protocol, session, type IpcMainInvokeEvent, type Session } from 'electron'
 import { constants } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Result } from '../shared/domain'
 import { boardCode, officialPage, PARTITION, postNumber, siteUrl } from '../shared/site'
-import { createAdapter, SiteError } from './adapter'
+import { createAdapter, createSiteFetch, evaluateSiteRequest, SiteError, type Fetch } from './adapter'
 import { compatibleMediaType, imageTypes, videoTypes } from './vichan'
 import { extension, mimeByExtension, validFilename } from '../shared/composer'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
 import { createPosting } from './posting'
-import { createMediaAccess, mediaUrl, verificationUrl } from './media-origin'
+import { createMediaAccess, isVerificationHtml, mediaUrl, verificationUrl } from './media-origin'
+import { createSessionAccess, type VerificationWindowCallbacks } from './session-access'
 
 const mediaScheme = 'chan-media'
 protocol.registerSchemesAsPrivileged([mediaScheme, 'chan-file'].map(scheme => ({
@@ -25,13 +26,26 @@ const rendererUrl = development ? 'http://127.0.0.1:5173/' : pathToFileURL(rende
 const isolated = { sandbox: true, contextIsolation: true, nodeIntegration: false }
 let mainWindow: BrowserWindow | null = null
 const officialWindows = new Map<string, BrowserWindow>()
+const verificationAttachments = new WeakMap<BrowserWindow, VerificationWindowCallbacks>()
 
-function createOfficialWindow(target: string, review = false, hidden = false) {
+async function pageHasVerificationChallenge(window: BrowserWindow): Promise<boolean> {
+  if (window.isDestroyed()) return false
+  try {
+    siteUrl(window.webContents.getURL())
+    const html: unknown = await window.webContents.executeJavaScript('document.documentElement?.outerHTML?.slice(0, 98304) ?? ""')
+    return typeof html === 'string' && isVerificationHtml(html)
+  } catch {
+    return false
+  }
+}
+
+function createOfficialWindow(target: string, review = false, hidden = false, onNonReviewLoad?: (window: BrowserWindow) => void) {
   const key = (review ? 'review:' : '') + target
   const existing = officialWindows.get(key)
-  if (existing) {
+  if (existing && !existing.isDestroyed()) {
+    if (!hidden && !existing.isVisible()) existing.show()
     existing.focus()
-    return { window: existing, loaded: Promise.resolve() }
+    return { window: existing, loaded: Promise.resolve(), reused: true }
   }
   const window = new BrowserWindow({
     width: 1080, height: 800, show: !hidden, title: '1500chan · Site oficial',
@@ -45,14 +59,28 @@ function createOfficialWindow(target: string, review = false, hidden = false) {
     return { action: 'deny' }
   })
   const guard = (event: Electron.Event, url: string) => {
-    try { siteUrl(url) } catch { event.preventDefault() }
+    try { siteUrl(url) } catch {
+      event.preventDefault()
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol === 'http:' && ['1500chan.org', 'www.1500chan.org'].includes(parsed.host)
+            && !parsed.username && !parsed.password && (!parsed.port || parsed.port === '80')) {
+          parsed.protocol = 'https:'
+          parsed.port = ''
+          if (!window.isDestroyed()) void window.loadURL(parsed.href).catch(() => {})
+        }
+      } catch { /* Destino fora do site oficial bloqueado. */ }
+    }
   }
   window.webContents.on('will-navigate', event => guard(event, event.url))
   window.webContents.on('will-redirect', event => {
     if (event.isMainFrame) guard(event, event.url)
   })
+  if (!review && onNonReviewLoad) {
+    window.webContents.on('did-finish-load', () => onNonReviewLoad(window))
+  }
   window.on('closed', () => officialWindows.delete(key))
-  return { window, loaded: navigateOfficial(window, target) }
+  return { window, loaded: navigateOfficial(window, target), reused: false }
 }
 
 function navigateOfficial(window: BrowserWindow, target: string) {
@@ -73,6 +101,83 @@ function createWindow() {
   window.webContents.on('will-redirect', event => event.preventDefault())
   window.on('closed', () => { mainWindow = null })
   void (development ? window.loadURL(rendererUrl) : window.loadFile(rendererFile)).catch(console.error)
+}
+
+function createManualSessionFetch(siteSession: Session): Fetch {
+  const fallback = siteSession.fetch.bind(siteSession)
+  return async (url, init = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase()
+    if (init.redirect !== 'manual' || (method !== 'GET' && method !== 'HEAD')) {
+      return fallback(url, init)
+    }
+    return new Promise<Response>((resolve, reject) => {
+      if (init.signal?.aborted) {
+        reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'))
+        return
+      }
+      const req = net.request({ url, method, session: siteSession, redirect: 'manual', useSessionCookies: true })
+      if (init.headers) {
+        const entries = init.headers instanceof Headers
+          ? init.headers.entries()
+          : Array.isArray(init.headers) ? init.headers : Object.entries(init.headers)
+        for (const [name, value] of entries) {
+          if (value !== undefined) req.setHeader(name, String(value))
+        }
+      }
+      let settled = false
+      const onAbort = () => {
+        if (settled) return
+        settled = true
+        req.abort()
+        reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+      }
+      init.signal?.addEventListener('abort', onAbort, { once: true })
+      const finish = (action: () => void) => {
+        if (settled) return
+        settled = true
+        init.signal?.removeEventListener('abort', onAbort)
+        action()
+      }
+      const toHeaders = (raw: Record<string, string | string[]> | undefined) => {
+        const headers = new Headers()
+        for (const [name, value] of Object.entries(raw ?? {})) {
+          if (Array.isArray(value)) value.forEach(item => headers.append(name, item))
+          else if (typeof value === 'string') headers.set(name, value)
+        }
+        return headers
+      }
+      req.on('redirect', (statusCode, _method, redirectUrl, responseHeaders) => {
+        const headers = toHeaders(responseHeaders)
+        if (redirectUrl && !headers.has('location')) headers.set('location', redirectUrl)
+        finish(() => resolve(new Response(null, { status: statusCode, headers })))
+        req.abort()
+      })
+      req.on('response', response => {
+        const headers = toHeaders(response.headers)
+        const status = response.statusCode ?? 200
+        if ([204, 205, 304].includes(status) || method === 'HEAD') {
+          response.on('data', () => {})
+          finish(() => resolve(new Response(null, { status, headers })))
+          return
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            response.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)))
+            response.on('end', () => { try { controller.close() } catch { /* Stream encerrado. */ } })
+            response.on('error', error => { try { controller.error(error) } catch { /* Stream encerrado. */ } })
+          },
+          cancel() {
+            req.abort()
+          },
+        })
+        finish(() => resolve(new Response(stream, { status, headers })))
+      })
+      req.on('error', error => {
+        finish(() => reject(new TypeError(error.message)))
+      })
+      req.end()
+    })
+  }
 }
 
 function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>) {
@@ -98,8 +203,97 @@ void app.whenReady().then(() => {
   siteSession.on('will-download', event => event.preventDefault())
 
   siteSession.setSpellCheckerLanguages(['pt-BR'].filter(language => siteSession.availableSpellCheckerLanguages.includes(language)))
-  const fetch = siteSession.fetch.bind(siteSession)
-  const media = createMediaAccess(fetch)
+  let blockedExternalCount = 0
+  let allowReviewPost: ((webContentsId: number) => boolean) | undefined
+  siteSession.webRequest.onBeforeRequest((details, done) => {
+    const decision = evaluateSiteRequest(details, allowReviewPost)
+    if (decision.blockedExternal) blockedExternalCount++
+    if (decision.cancel) done({ cancel: true })
+    else if (decision.redirectURL) done({ redirectURL: decision.redirectURL })
+    else done({})
+  })
+  const fetch = createSiteFetch(createManualSessionFetch(siteSession), () => {
+    if (!blockedExternalCount) return false
+    blockedExternalCount--
+    return true
+  })
+
+  let sessionAccess: ReturnType<typeof createSessionAccess> | undefined
+  const media = createMediaAccess(fetch, url => sessionAccess?.reportRestricted({ url }))
+  const adapter = createAdapter(fetch, context => sessionAccess?.reportRestricted({ board: context.board }))
+
+  const notifySiteWindowLoad = (window: BrowserWindow) => {
+    if (!sessionAccess?.isRestricted() || verificationAttachments.has(window)) return
+    void pageHasVerificationChallenge(window).then(stillChallenge => {
+      sessionAccess?.onOfficialPageLoaded(stillChallenge)
+    })
+  }
+
+  sessionAccess = createSessionAccess({
+    probeMedia: (url, signal) => media.probe(url, signal),
+    async findProbeMedia(board) {
+      const candidates = [...new Set([board, 'b', 'pc', 'mod'].filter((code): code is string => Boolean(code)))]
+      for (const code of candidates) {
+        try {
+          const threads = await adapter.catalog(code)
+          for (const summary of threads) {
+            for (const file of summary.op.attachments) {
+              const address = !file.spoiler && file.thumbnail ? file.thumbnail : file.url
+              if (address) return mediaUrl(address)
+            }
+          }
+          return mediaUrl('https://1500chan.org/static/spoiler.png')
+        } catch { /* Tenta a próxima board candidata se disponível. */ }
+      }
+      return undefined
+    },
+    async openVerificationWindow(callbacks) {
+      const { window, loaded } = createOfficialWindow(verificationUrl, false, false, notifySiteWindowLoad)
+      const firstAttachment = !verificationAttachments.has(window)
+      verificationAttachments.set(window, callbacks)
+      if (firstAttachment) {
+        let initialLoadSettled = false
+        window.webContents.on('did-finish-load', () => {
+          if (!initialLoadSettled) return
+          const active = verificationAttachments.get(window)
+          if (!active) return
+          void pageHasVerificationChallenge(window).then(stillChallenge => active.onFinishLoad(stillChallenge))
+        })
+        window.once('closed', () => {
+          const active = verificationAttachments.get(window)
+          verificationAttachments.delete(window)
+          active?.onClosed()
+        })
+        await loaded
+        initialLoadSettled = true
+        const stillChallenge = await pageHasVerificationChallenge(window)
+        if (!stillChallenge) callbacks.onFinishLoad(false)
+      } else {
+        await loaded
+      }
+      return {
+        isOpen: () => !window.isDestroyed(),
+        focus: () => {
+          if (window.isDestroyed()) return
+          if (!window.isVisible()) window.show()
+          window.focus()
+        },
+        close: () => {
+          if (!window.isDestroyed()) window.close()
+        },
+      }
+    },
+    onRestored() {
+      media.resetVerification()
+      adapter.resetCooldown()
+    },
+    onEvent(event) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('chan:session-event', event)
+      }
+    },
+  })
+
   const downloadOriginal = async (value: unknown) => {
     const url = mediaUrl(value)
     if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
@@ -126,8 +320,10 @@ void app.whenReady().then(() => {
     return { bytes: Buffer.concat(chunks), filename }
   }
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
-  siteSession.cookies.on('changed', (_event, cookie) => {
-    if (/^(?:\.)?(?:www\.)?1500chan\.org$/i.test(cookie.domain ?? '')) media.resetVerification()
+  siteSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
+    if (/^(?:\.)?(?:www\.)?1500chan\.org$/i.test(cookie.domain ?? '')) {
+      sessionAccess?.onCookieChanged(removed)
+    }
   })
   register('chan:copy-media-text', async value => {
     if (typeof value !== 'string' || value.length > 1000) throw new Error('Texto inválido.')
@@ -142,7 +338,7 @@ void app.whenReady().then(() => {
       await shell.openExternal(external)
       return
     }
-    await createOfficialWindow(target.href).loaded
+    await createOfficialWindow(target.href, false, false, notifySiteWindowLoad).loaded
   })
   register('chan:download-media', async (value, name) => {
     const filename = validFilename(name)
@@ -157,12 +353,13 @@ void app.whenReady().then(() => {
     })
     return true
   })
-  const adapter = createAdapter(fetch)
-  const posting = createPosting(app.getPath('userData'), siteSession, fetch, (url, hidden) => createOfficialWindow(url, true, hidden),
+  const posting = createPosting(app.getPath('userData'), siteSession, fetch,
+    (url, hidden) => createOfficialWindow(url, true, hidden),
     library.cached, event => {
       if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
       mainWindow?.webContents.send('chan:posting-event', event)
-    })
+    }, board => sessionAccess?.reportRestricted({ board }))
+  allowReviewPost = posting.allowPostRequest
   const removeOwn = createDeletion(fetch, async () => {
     const contents = mainWindow?.webContents
     if (!contents || contents.getURL() !== rendererUrl) return []
@@ -174,8 +371,9 @@ void app.whenReady().then(() => {
     adapter.invalidate(deleted.board, deleted.threadId)
     return deleted
   })
-  register('chan:verify', () => createOfficialWindow(verificationUrl).loaded)
-  register('chan:retry-media', async () => media.resetVerification())
+  register('chan:verify', () => sessionAccess!.openManual())
+  register('chan:session-state', async () => sessionAccess!.current())
+  register('chan:retry-media', () => sessionAccess!.retryNow())
   register('chan:media-status', async url => media.status(url))
   register('chan:form-options', posting.options)
   register('chan:review', (target, draft, password, remember) => posting.review(target, draft, password, remember))
@@ -196,7 +394,7 @@ void app.whenReady().then(() => {
   register('chan:discover', () => adapter.discover())
   register('chan:catalog', board => adapter.catalog(boardCode(board)))
   register('chan:thread', (board, id) => adapter.thread(boardCode(board), postNumber(id)))
-  register('chan:open-site', (board, id) => createOfficialWindow(officialPage(board, id)).loaded)
+  register('chan:open-site', (board, id) => createOfficialWindow(officialPage(board, id), false, false, notifySiteWindowLoad).loaded)
 
   protocol.handle(mediaScheme, async request => {
     try {

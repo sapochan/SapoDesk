@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { Attachment, ThreadSummary } from '../shared/domain'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { Comment, StaticGif } from './reading'
-import { catalogItems, savedKey, tabKey, type Saved, type Sort, type Target } from './state'
+import { catalogItems, MediaRecoveryContext, savedKey, tabKey, type Saved, type Sort, type Target } from './state'
 
 export type CatalogPreferences = { sort: Sort; layout: 'grid' | 'list'; size: number; hideLocked?: boolean }
 const sorts: [Sort, string][] = [
@@ -11,20 +11,35 @@ const sorts: [Sort, string][] = [
 ]
 
 function Cover({ file, animateGif }: { file: Attachment; animateGif: boolean }) {
+  const mediaRevision = useContext(MediaRecoveryContext)
   const [failed, setFailed] = useState(false)
   const [detail, setDetail] = useState<'verification' | 'missing' | 'temporary' | 'unsupported'>()
-  const source = file.spoiler ? 'chan-media://1500chan/static/spoiler.png' : file.thumbnail
+  const [retry, setRetry] = useState('')
+  const failureGen = useRef(0)
+  const appliedRevision = useRef(mediaRevision)
+  const baseSource = file.spoiler ? 'chan-media://1500chan/static/spoiler.png' : file.thumbnail
+  const source = baseSource + retry
+  useEffect(() => {
+    if (mediaRevision === appliedRevision.current) return
+    appliedRevision.current = mediaRevision
+    if (!failed || detail === 'missing' || detail === 'unsupported') return
+    failureGen.current++
+    setRetry('?retry=' + mediaRevision)
+    setFailed(false)
+    setDetail(undefined)
+  }, [detail, failed, mediaRevision])
   function fail() {
     setFailed(true)
-    if (!file.spoiler) void request(() => window.chan.mediaStatus(source)).then(result => {
-      if (result.ok) setDetail(result.value)
+    const current = ++failureGen.current
+    if (!file.spoiler) void request(() => window.chan.mediaStatus(baseSource)).then(result => {
+      if (current === failureGen.current && result.ok) setDetail(result.value)
     })
   }
   return <div className={'catalog-media' + (failed ? ' catalog-media-failed' : '')}>
     {failed ? <span>{file.spoiler ? 'Spoiler' : detail === 'verification' ? 'Miniatura exige verificação'
       : detail === 'missing' ? 'Miniatura ausente' : detail === 'unsupported' ? 'Miniatura sem suporte' : 'Miniatura indisponível'}</span>
-      : !animateGif && /\.gif$/i.test(source)
-        ? <div className="cover cover-static"><StaticGif url={source} name={file.name} onError={fail} /></div>
+      : !animateGif && /\.gif$/i.test(baseSource)
+        ? <div className="cover cover-static"><StaticGif key={source} url={source} name={file.name} onError={fail} /></div>
         : <img className="cover" loading="lazy" src={source} alt={file.spoiler ? 'Anexo com spoiler' : file.name} onError={fail} />}
   </div>
 }

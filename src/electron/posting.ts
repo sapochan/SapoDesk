@@ -5,6 +5,7 @@ import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { extension, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
 import { retryAfter, siteGet, type Fetch } from './adapter'
+import { isVerificationHtml, isVerificationLocation } from './media-origin'
 
 const flavor = /flag|estadobola/i
 const elements = (node: Tree.Node): Tree.Element[] => [
@@ -92,7 +93,8 @@ interface Review {
 
 export function createPosting(dataPath: string, session: Session, fetch: Fetch,
   open: (url: string, hidden: boolean) => { window: BrowserWindow; loaded: Promise<void> },
-  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void) {
+  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void,
+  onVerification?: (board: string) => void) {
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
@@ -100,16 +102,15 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
   const encryption = () => safeStorage.isEncryptionAvailable()
     && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
 
-  session.webRequest.onBeforeRequest({ urls: ['https://1500chan.org/post.php*', 'https://www.1500chan.org/post.php*'] },
-    (details, done) => {
-      const review = reviews.get(details.webContentsId ?? -1)
-      if (!review || details.method !== 'POST') return done({})
-      if (!review.staged || review.attempted || Date.now() < availableAt) return done({ cancel: true })
-      review.attempted = true
-      review.since = Date.now()
-      notify({ target: review.target, state: 'progress', percent: 0 })
-      done({})
-    })
+  function allowPostRequest(webContentsId: number): boolean {
+    const review = reviews.get(webContentsId)
+    if (!review) return true
+    if (!review.staged || review.attempted || Date.now() < availableAt) return false
+    review.attempted = true
+    review.since = Date.now()
+    notify({ target: review.target, state: 'progress', percent: 0 })
+    return true
+  }
 
   function emit(review: Review, state: 'review' | 'closed' | 'uncertain' | 'error', message: string) {
     if ((state === 'error' || state === 'uncertain') && !review.window.isDestroyed()) review.window.show()
@@ -168,6 +169,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
   }
 
   return {
+    allowPostRequest,
     encryption,
     async storedPassword() {
       if (!encryption()) return ''
@@ -178,9 +180,20 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
     },
     async options(input: unknown) {
       const target = verifiedTarget(input)
-      const { response } = await siteGet(fetch, new URL(officialPage(target.board, target.threadId)), AbortSignal.timeout(15000))
-      if (!response.ok || response.headers.get('cf-mitigated') === 'challenge') throw new Error('Confira a verificação no site oficial.')
-      return parseFormOptions(await response.text())
+      const { response, url } = await siteGet(fetch, new URL(officialPage(target.board, target.threadId)), AbortSignal.timeout(15000))
+      if (!response.ok || response.headers.get('cf-mitigated') === 'challenge' || isVerificationLocation(url.href)) {
+        await response.body?.cancel().catch(() => {})
+        if (response.status === 401 || response.status === 403 || response.headers.get('cf-mitigated') === 'challenge' || isVerificationLocation(url.href)) {
+          onVerification?.(target.board)
+        }
+        throw new Error('Confira a verificação no site oficial.')
+      }
+      const html = await response.text()
+      if (isVerificationHtml(html)) {
+        onVerification?.(target.board)
+        throw new Error('Confira a verificação no site oficial.')
+      }
+      return parseFormOptions(html)
     },
     async review(input: unknown, value: unknown, pass: unknown, remember: unknown, direct = false) {
       const target = verifiedTarget(input)

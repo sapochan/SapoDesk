@@ -1,11 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { DeletionTarget, PersonalPost } from '../shared/composer'
 import type { Attachment, Post, Quote, Thread } from '../shared/domain'
 import { repeatedNumber, visibleReplies } from '../shared/thread-tree'
 import { durationLabel, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
-import { postElementId, savedKey, tabKey, type Saved, type Target } from './state'
+import { MediaRecoveryContext, postElementId, savedKey, tabKey, type Saved, type Target } from './state'
 
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const relative = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
@@ -64,10 +64,13 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   file: Attachment; viewport: RefObject<HTMLDivElement | null>; animateGif: boolean
   hide: () => void; reuse: () => void; save: () => void
 }) {
+  const mediaRevision = useContext(MediaRecoveryContext)
+  const appliedRevision = useRef(mediaRevision)
   const [expanded, setExpanded] = useState(false)
   const [originalError, setOriginalError] = useState(false)
   const [failure, setFailure] = useState<'verification' | 'missing' | 'temporary' | 'unsupported'>()
   const waitForFailure = useRef(0)
+  const waitForThumbFailure = useRef(0)
   const fail = () => {
     remember()
     setOriginalError(true)
@@ -86,8 +89,9 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   const imageUrl = file.url + revision
   function failThumb() {
     setThumbError(true)
+    const last = ++waitForThumbFailure.current
     if (file.thumbnail) void request(() => window.chan.mediaStatus(file.thumbnail))
-      .then(result => { if (result.ok) setThumbFailure(result.value) })
+      .then(result => { if (last === waitForThumbFailure.current && result.ok) setThumbFailure(result.value) })
   }
   const mediaAction = async (action: () => ReturnType<typeof window.chan.copyMediaText> | ReturnType<typeof window.chan.downloadMedia>) => {
     const result = await action().catch(() => ({ ok: false as const, error: 'Operação indisponível.' }))
@@ -106,6 +110,29 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
     if (Math.abs(offset - anchorOffset.current) > 1) viewport.current.scrollTop += offset - anchorOffset.current
     anchorOffset.current = null
   }, [expanded, ready, originalError])
+
+  useEffect(() => {
+    if (mediaRevision === appliedRevision.current) return
+    appliedRevision.current = mediaRevision
+    const retryThumb = thumbError && thumbFailure !== 'missing' && thumbFailure !== 'unsupported'
+    const retryOriginal = originalError && failure !== 'missing' && failure !== 'unsupported'
+    if (!retryThumb && !retryOriginal) return
+    remember()
+    const stamp = '?retry=' + mediaRevision
+    if (retryThumb) {
+      waitForThumbFailure.current++
+      setThumbRevision(stamp)
+      setThumbError(false)
+      setThumbFailure(undefined)
+    }
+    if (retryOriginal) {
+      waitForFailure.current++
+      setRevision(stamp)
+      setReady(false)
+      setOriginalError(false)
+      setFailure(undefined)
+    }
+  }, [failure, mediaRevision, originalError, thumbError, thumbFailure])
 
   function toggle() {
     remember()
@@ -155,15 +182,25 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
           {(failure === 'verification' || thumbFailure === 'verification') && <MenuAction icon="external" onClick={() => { close(); void request(() => window.chan.verification()) }}>Abrir verificação</MenuAction>}
           <MenuAction icon="refresh" onClick={async () => {
             close()
-            if (failure === 'verification' || thumbFailure === 'verification') await request(() => window.chan.retryMedia())
-            setRevision('?retry=' + Date.now())
+            if (failure === 'verification' || thumbFailure === 'verification') {
+              const restored = await request(() => window.chan.retryMedia())
+              if (restored.ok && restored.value) return
+            }
+            remember()
+            const stamp = '?retry=' + Date.now()
+            if (originalError) {
+              waitForFailure.current++
+              setRevision(stamp)
+              setReady(false)
+              setOriginalError(false)
+              setFailure(undefined)
+            }
             if (thumbError) {
-              setThumbRevision('?retry=' + Date.now())
+              waitForThumbFailure.current++
+              setThumbRevision(stamp)
               setThumbError(false)
               setThumbFailure(undefined)
             }
-            setOriginalError(false)
-            setFailure(undefined)
           }}>{failure === 'verification' || thumbFailure === 'verification' ? 'Tentar após verificar' : 'Tentar novamente'}</MenuAction>
         </>}</Menu>
       </small>}
