@@ -1,7 +1,7 @@
 import { extension, mimeByExtension } from '../shared/composer'
-import type { Attachment, Post, Thread, ThreadSummary } from '../shared/domain'
-import { boardPath, postNumber, ROOT } from '../shared/site'
-import { commentParts, plainText } from './html'
+import type { Attachment, BoardPage, Post, Thread, ThreadSummary } from '../shared/domain'
+import { boardPageIndex, boardPath, postNumber, ROOT } from '../shared/site'
+import { commentParts, embeddedMedia, plainText } from './html'
 
 export const imageTypes: Readonly<Record<string, string>> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
@@ -85,12 +85,14 @@ function parsePost(raw: Record<string, unknown>, board: string, threadId: number
     ? Number(raw.time) : NaN
   const base = new URL(boardPath(board) + '/res/' + threadId + '.html', ROOT).href
   const files = [raw, ...(Array.isArray(raw.extra_files) ? raw.extra_files : [])]
+  const embed = embeddedMedia(string(raw.embed))
   return {
     id: postNumber(raw.no),
     author: plainText(string(raw.name)),
     authorId: typeof raw.id === 'string' ? plainText(raw.id).trim().slice(0, 40) || undefined : undefined,
     subject: plainText(string(raw.sub)),
     embedded: !!string(raw.embed),
+    embed,
     timestamp: time > 0 && time <= 8.64e12 ? time * 1000 : null,
     comment: commentParts(string(raw.com), base, { board, threadId }),
     attachments: files.flatMap(file => attachment(file, board) ?? []),
@@ -120,6 +122,44 @@ export function parseCatalog(input: unknown, board: string): ThreadSummary[] {
     }
   }
   return [...threads.values()]
+}
+
+/**
+ * Página nativa da board (`/{board}/{n}.json`, n baseado em zero): `{ threads: [{ posts: [OP, ...respostas recentes] }] }`.
+ * O OP traz `omitted_posts` (respostas não listadas). O resultado é apenas uma prévia, nunca um fio completo.
+ */
+export function parseBoardPage(input: unknown, board: string, page: number, hasNext: boolean): BoardPage {
+  boardPageIndex(page)
+  // O Vichan serializa uma página vazia como [].
+  if (Array.isArray(input) && input.length === 0) return { board, page, hasNext, threads: [] }
+  const seen = new Set<number>()
+  const threads = list(record(input).threads).map(entry => {
+    const posts = list(record(entry).posts).map(record)
+    if (!posts.length) throw new Error('A página contém um fio sem post inicial.')
+    const opRaw = posts[0]
+    const id = postNumber(opRaw.no)
+    if (opRaw.resto !== undefined && opRaw.resto !== 0 && opRaw.resto !== '0') {
+      throw new Error('O primeiro post de um fio da página não é o post inicial.')
+    }
+    if (seen.has(id)) throw new Error('A página repete um fio.')
+    seen.add(id)
+    const replyIds = new Set<number>()
+    const replies = posts.slice(1).map(raw => {
+      const number = postNumber(raw.no)
+      if (number === id || replyIds.has(number) || (raw.resto !== undefined && raw.resto !== id && raw.resto !== String(id))) {
+        throw new Error('A página contém respostas inconsistentes.')
+      }
+      replyIds.add(number)
+      return parsePost(raw, board, id)
+    })
+    const omitted = numeric(opRaw.omitted_posts)
+    const total = numeric(opRaw.replies) ?? numeric((omitted ?? NaN) + replies.length)
+    return {
+      thread: { board, id, op: parsePost(opRaw, board, id), replies },
+      totalReplies: total === undefined ? null : Math.max(total, replies.length),
+    }
+  })
+  return { board, page, hasNext, threads }
 }
 
 export function parseThread(input: unknown, board: string, id: number): Thread {

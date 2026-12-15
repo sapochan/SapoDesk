@@ -1,9 +1,9 @@
-import type { BoardDiscovery, Thread } from '../shared/domain'
-import { boardPath, postNumber, ROOT, siteUrl } from '../shared/site'
+import type { Board, BoardDiscovery, Thread } from '../shared/domain'
+import { boardPageIndex, boardPath, maxBoardPage, postNumber, ROOT, siteUrl } from '../shared/site'
 import { historicalBoards } from './historical-boards'
 import { navigationBoards, sidebarUrl } from './html'
 import { isVerificationHtml, isVerificationLocation, verificationUrl } from './media-origin'
-import { parseCatalog, parseThread } from './vichan'
+import { parseBoardPage, parseCatalog, parseThread } from './vichan'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 export type VerificationListener = (context: { board?: string }) => void
@@ -91,8 +91,14 @@ export async function siteGet(fetch: Fetch, initial: URL, signal: AbortSignal, h
 }
 
 export class SiteError extends Error {
-  constructor(message: string, readonly retryAfterMs: number, readonly globalCooldown = false) { super(message) }
+  constructor(
+    message: string, readonly retryAfterMs: number,
+    readonly globalCooldown = false, readonly verificationRequired = false,
+  ) { super(message) }
 }
+
+class MissingDocument extends Error {}
+class UnexpectedHtml extends SiteError {}
 
 export function retryAfter(value: string | null, now = Date.now()): number {
   if (value && /^\d+$/.test(value)) return Math.min(Number(value) * 1000, Number.MAX_SAFE_INTEGER - now)
@@ -107,7 +113,7 @@ function isRestrictedStatus(response: Response): boolean {
 function checkStatus(response: Response, onVerification?: () => void) {
   if (isRestrictedStatus(response)) {
     onVerification?.()
-    throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
+    throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
   }
   if (response.ok) return
   const delay = retryAfter(response.headers.get('retry-after'))
@@ -115,7 +121,7 @@ function checkStatus(response: Response, onVerification?: () => void) {
     throw new SiteError('Limite de requisições atingido. Aguarde antes de atualizar.', Math.max(delay, 60000), true)
   }
   if (response.status === 503 && delay) throw new SiteError('O site está temporariamente indisponível.', delay, true)
-  if (response.status === 404) throw new Error('Board ou fio indisponível (404).')
+  if (response.status === 404) throw new MissingDocument('Board ou fio indisponível (404).')
   throw new Error('O site retornou HTTP ' + response.status + '.')
 }
 
@@ -143,16 +149,17 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
     const reader = response.body?.getReader()
     try {
       if (etag && response.status === 304) return { body: '', url: result.url.href, etag, unchanged: true }
-      checkStatus(response, onVerification)
       if (isVerificationLocation(result.url.href)) {
         onVerification?.()
-        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
+        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
       }
+      checkStatus(response, onVerification)
       const type = response.headers.get('content-type') ?? ''
       if (kind === 'json' && /text\/html/i.test(type)) {
         const preview = await readPreview(reader)
-        if (isVerificationHtml(preview)) onVerification?.()
-        throw new SiteError('O site devolveu uma página HTML. Confira o acesso no site oficial.', 120000)
+        const restricted = isVerificationHtml(preview)
+        if (restricted) onVerification?.()
+        throw new UnexpectedHtml('O site devolveu uma página HTML. Confira o acesso no site oficial.', 120000, false, restricted)
       }
       if (!reader) throw new Error('O site devolveu uma resposta vazia.')
       const decoder = new TextDecoder()
@@ -168,7 +175,7 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
       const fullBody = body + decoder.decode()
       if (kind === 'html' && isVerificationHtml(fullBody)) {
         onVerification?.()
-        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000)
+        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
       }
       return { body: fullBody, url: result.url.href, etag: response.headers.get('etag') ?? undefined, unchanged: false }
     } finally {
@@ -220,10 +227,42 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
         }
       }
     },
+    async validateBoard(board: string): Promise<Board> {
+      const path = boardPath(board) + '/0.json'
+      const { body, url } = await limited(() => document(fetch, siteUrl(path), 'json', undefined, () => onVerification?.({ board })))
+      if (new URL(url).pathname !== path) throw new Error('O site abriu outra página para esse código.')
+      parseBoardPage(parseJson(body), board, 0, false)
+      return { code: board, name: 'Adicionada manualmente' }
+    },
     async catalog(board: string) {
       const path = boardPath(board) + '/catalog.json'
       const { body } = await limited(() => document(fetch, siteUrl(path), 'json', undefined, () => onVerification?.({ board })))
       return parseCatalog(parseJson(body), board)
+    },
+    async boardPage(board: string, index: unknown) {
+      const page = boardPageIndex(index)
+      const notify = () => onVerification?.({ board })
+      const path = (index: number) => boardPath(board) + '/' + index + '.json'
+      const read = async (path: string) => parseJson((await limited(() => document(fetch, siteUrl(path), 'json', undefined, notify))).body)
+      const current = parseBoardPage(await read(path(page)), board, page, false)
+      if (page === maxBoardPage) return current
+      try {
+        const pages = await read(boardPath(board) + '/threads.json')
+        if (Array.isArray(pages) && pages.every(entry => Number.isSafeInteger(entry?.page)
+          && entry.page >= 0 && Array.isArray(entry.threads))) {
+          return { ...current, hasNext: pages.some(entry => entry.page === page + 1) }
+        }
+      } catch (error) {
+        if (error instanceof SiteError && (!(error instanceof UnexpectedHtml) || error.verificationRequired)) throw error
+      }
+      // Sem metadados utilizáveis, consulta apenas a próxima página.
+      try {
+        const next = parseBoardPage(await read(path(page + 1)), board, page + 1, false)
+        return { ...current, hasNext: next.threads.length > 0 }
+      } catch (error) {
+        if (error instanceof MissingDocument) return current
+        throw error
+      }
     },
     async thread(board: string, id: number) {
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'

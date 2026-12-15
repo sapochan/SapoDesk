@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Post, Quote, Result, Thread, ThreadSummary } from '../shared/domain'
+import type { BoardPage, Post, Quote, Result, Thread, ThreadSummary } from '../shared/domain'
 import { postElementId, reconcileThread, tabKey, type Position, type Target } from './state'
 
 export async function request<T>(operation: () => Promise<Result<T>>): Promise<Result<T>> {
@@ -9,6 +9,7 @@ export async function request<T>(operation: () => Promise<Result<T>>): Promise<R
 
 export interface PanelState {
   data?: Thread | ThreadSummary[]
+  boardPage?: BoardPage
   busy: boolean
   error: string
   unread?: number
@@ -17,17 +18,27 @@ export interface PanelState {
   viewport: React.RefObject<HTMLDivElement | null>
 }
 
-export function Panel({ target, active, loadInBackground, interval, revision, errorRetry, position, jump, consumeJump, save, onUnread, onSnapshot, children }: {
+export function Panel({ target, active, loadInBackground, interval, revision, errorRetry, position, jump, consumeJump, save, onUnread, onSnapshot, children, boardPageNumber, positionKey, sharedCatalog, sharedCatalogBusy, sharedCatalogError, loadCatalog }: {
   target: Target; active: boolean; loadInBackground: boolean; interval: number; revision?: number; errorRetry?: number; position?: Position; jump?: number
   consumeJump: () => void; save: (key: string, position: Position) => void
   onUnread: (key: string, count: number) => void; onSnapshot: (key: string, data: Thread | ThreadSummary[]) => void
   children: (state: PanelState) => ReactNode
+  boardPageNumber?: number; positionKey?: string
+  sharedCatalog?: ThreadSummary[]; sharedCatalogBusy?: boolean; sharedCatalogError?: string
+  loadCatalog?: (board: string, force?: boolean) => Promise<Result<ThreadSummary[]>>
 }) {
   const key = tabKey(target)
   const { board, threadId } = target
-  const [data, setData] = useState<Thread | ThreadSummary[]>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [localData, setData] = useState<Thread | ThreadSummary[]>()
+  const [boardPage, setBoardPage] = useState<BoardPage>()
+  const traditional = threadId === undefined && boardPageNumber !== undefined
+  const shared = !traditional && threadId === undefined && !!loadCatalog
+  const data = shared ? sharedCatalog : localData
+  const ready = traditional ? !!boardPage : !!data
+  const [localBusy, setBusy] = useState(false)
+  const [localError, setError] = useState('')
+  const busy = shared ? localBusy || !!sharedCatalogBusy : localBusy
+  const error = shared ? sharedCatalogError ?? localError : localError
   const [notice, setNotice] = useState('')
   const [read, setRead] = useState(position?.read ?? 0)
   const viewport = useRef<HTMLDivElement>(null)
@@ -45,9 +56,9 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   const thread = data && !Array.isArray(data) ? data : undefined
   const unread = useMemo(() => thread?.replies.filter(post => post.id > read) ?? [], [thread, read])
 
-  const refresh = useCallback(async (automatic = false) => {
+  const refresh = useCallback(async (automatic = false, force = true) => {
     if (inFlight.current) return
-    if (Date.now() < cooldown.current) {
+    if (!shared && Date.now() < cooldown.current) {
       if (!automatic) setError('Aguarde o intervalo indicado pelo servidor antes de tentar novamente.')
       return
     }
@@ -55,9 +66,11 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
     const generation = ++requestGeneration.current
     setBusy(true)
     setError('')
-    const result: Result<Thread | ThreadSummary[]> = threadId === undefined
-      ? await request(() => window.chan.catalog(board))
-      : await request(() => window.chan.thread(board, threadId))
+    const result: Result<Thread | ThreadSummary[] | BoardPage> = traditional
+      ? await request(() => window.chan.boardPage(board, boardPageNumber!))
+      : threadId === undefined
+        ? await (loadCatalog ? loadCatalog(board, force) : request(() => window.chan.catalog(board)))
+        : await request(() => window.chan.thread(board, threadId))
     if (requestGeneration.current !== generation) return
     inFlight.current = false
     setBusy(false)
@@ -65,15 +78,23 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
       const incoming = result.value
       failures.current = 0
       cooldown.current = 0
-      setData(previous => Array.isArray(incoming) ? incoming
-        : reconcileThread(previous && !Array.isArray(previous) ? previous : undefined, incoming))
-      if (!Array.isArray(incoming)) setRead(value => Math.max(value, incoming.op.id))
+      if (!Array.isArray(incoming) && 'threads' in incoming) {
+        if (!traditional || incoming.board !== board || incoming.page !== boardPageNumber) {
+          setError('A resposta não corresponde à página solicitada.')
+          return
+        }
+        setBoardPage(incoming)
+      } else {
+        if (!loadCatalog || threadId !== undefined) setData(previous => Array.isArray(incoming) ? incoming
+          : reconcileThread(previous && !Array.isArray(previous) ? previous : undefined, incoming))
+        if (!Array.isArray(incoming)) setRead(value => Math.max(value, incoming.op.id))
+      }
     } else {
       setError(result.error)
       failures.current++
       cooldown.current = Date.now() + Math.max(result.retryAfterMs ?? 0, Math.min(300000, 5000 * 2 ** failures.current))
     }
-  }, [board, threadId])
+  }, [board, threadId, traditional, boardPageNumber, loadCatalog, shared])
 
   useEffect(() => () => {
     requestGeneration.current++
@@ -84,7 +105,7 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   useEffect(() => {
     if ((!active && !loadInBackground) || initialAttempt.current) return
     initialAttempt.current = true
-    void refresh()
+    void refresh(false, false)
   }, [active, loadInBackground, refresh])
 
   useEffect(() => {
@@ -96,16 +117,16 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   useEffect(() => {
     if (!errorRetry || latestErrorRetry.current === errorRetry || inFlight.current) return
     latestErrorRetry.current = errorRetry
-    if (!error && (data || (!active && !loadInBackground))) return
+    if (!error && (ready || (!active && !loadInBackground))) return
     failures.current = 0
     cooldown.current = 0
     void refresh()
-  }, [active, data, error, errorRetry, loadInBackground, refresh])
+  }, [active, busy, ready, error, errorRetry, loadInBackground, refresh])
 
   useEffect(() => {
-    if (!data) return
+    if (!data || (Array.isArray(data) && loadCatalog)) return
     onSnapshot(key, data)
-  }, [data, key, onSnapshot])
+  }, [data, key, onSnapshot, loadCatalog])
 
   useEffect(() => {
     if (threadId !== undefined) onUnread(key, unread.length)
@@ -146,7 +167,7 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
     const next = { top: element.scrollTop, anchor, offset, read: seen }
     savedPosition.current = next
     setRead(value => Math.max(value, seen))
-    save(key, next)
+    save(positionKey ?? key, next)
   }
 
   function captureSoon() {
@@ -159,7 +180,7 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
       wasActive.current = false
       return
     }
-    if (!data || wasActive.current || !viewport.current) return
+    if (!ready || wasActive.current || !viewport.current) return
     wasActive.current = true
     const element = viewport.current
     const last = savedPosition.current
@@ -200,7 +221,7 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
 
   return <div className="panel" hidden={!active} ref={viewport} onScroll={captureSoon}>
     {notice && <p className="feedback" role="status">{notice}</p>}
-    {children({ data, busy, error, unread: unread[0]?.id, viewport, refresh: () => { void refresh() },
+    {children({ data, boardPage, busy, error, unread: unread[0]?.id, viewport, refresh: () => { void refresh() },
       jumpUnread: () => { if (unread[0]) jumpTo(unread[0].id) } })}
   </div>
 }

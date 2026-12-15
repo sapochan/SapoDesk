@@ -125,6 +125,18 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
       approvedRoot = path
       return basename(path) || path
     },
+    async status() {
+      try {
+        const path = await root()
+        return { configured: true, name: basename(path) || path }
+      } catch {
+        return { configured: false }
+      }
+    },
+    async clear() {
+      approvedRoot = undefined
+      await unlink(config).catch(error => { if (error?.code !== 'ENOENT') throw error })
+    },
     async list(relativePath: unknown, offset: unknown, search: unknown, sort: unknown, prioritized: unknown, tagged: unknown) {
       const path = await safePath(relativePath)
       const directory = relativeParts(relativePath).join('/')

@@ -13,6 +13,9 @@ export const tabKey = ({ board, threadId }: Target) => board + ':' + (threadId ?
 export const savedKey = ({ target, post }: Saved) => tabKey(target) + ':' + (post ?? '')
 export const postElementId = (id: number) => 'post-' + id
 
+export const HideImagesContext = createContext(false)
+export const DownloadFeedbackContext = createContext<(message: string, error?: boolean) => void>(() => {})
+
 export function useLocal<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try {

@@ -15,7 +15,6 @@ export const defaultRules: FormattingRule[] = [
   { label: 'Spoiler', prefix: '**', suffix: '**', key: 's', multiline: false, line: false },
   { label: 'Código', prefix: '[code]', suffix: '[/code]', key: 'f', multiline: true, line: false },
   { label: 'Título', prefix: '==', suffix: '==', key: 'r', multiline: false, line: true },
-  { label: 'Greentext', prefix: '>', suffix: '', key: 'g', multiline: false, line: true },
 ]
 
 export function insertText(body: string, start: number, end: number, text: string) {
@@ -39,7 +38,7 @@ export function wrapText(body: string, start: number, end: number, rule: Formatt
 
 export function quoteText(postId: number, selection?: string): string {
   return '>>' + postId + '\n' + (selection?.trim()
-    ? selection.trim().split(/\r?\n/).map(line => '>' + line).join('\n') + '\n' : '')
+    ? selection.replace(/\r\n?/g, '\n').split('\n').map(line => '>' + line).join('\n') + '\n' : '')
 }
 
 type RenderPiece = { text: string; kind?: string; parts?: RenderPiece[]; prefix?: string; suffix?: string }
@@ -74,7 +73,7 @@ export function previewPieces(value: string, depth = 0, allowGreentext = true): 
     if (allowGreentext && atLine && tail.startsWith('>') && !tail.startsWith('>>')) {
       const end = value.indexOf('\n', pos)
       const content = value.slice(pos, end < 0 ? value.length : end)
-      insert({ text: content, kind: 'greentext' }, content.length)
+      insert({ text: content, kind: 'greentext', parts: previewPieces(content, depth + 1, false) }, content.length)
       continue
     }
     let found = false

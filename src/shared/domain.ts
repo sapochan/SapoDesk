@@ -1,3 +1,4 @@
+import type { MediaEmbed } from './embed'
 import type { DeletionTarget, Draft, DraftFile, FormOptions, LocalListing, PostingEvent, PostingTarget } from './composer'
 
 export interface Board {
@@ -52,6 +53,7 @@ export interface Post {
   authorId?: string
   subject: string
   embedded?: boolean
+  embed?: MediaEmbed
   timestamp: number | null
   comment: CommentPart[]
   attachments: Attachment[]
@@ -74,7 +76,15 @@ export interface Thread {
   replies: Post[]
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number }
+/** Native board-page preview, never a complete thread snapshot. */
+export interface BoardPage {
+  board: string
+  page: number // zero-based, in native server order
+  hasNext: boolean
+  threads: { thread: Thread; totalReplies: number | null }[]
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; verificationRequired?: boolean }
 
 export type SessionAccessState = 'ok' | 'verification-required' | 'verifying' | 'restored'
 
@@ -85,15 +95,23 @@ export interface SessionEvent {
   message?: string
 }
 
+export interface LibraryStatus {
+  configured: boolean
+  name?: string
+}
+
 export interface ChanClient {
+  validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
+  boardPage(board: string, page: number): Promise<Result<BoardPage>>
   thread(board: string, id: number): Promise<Result<Thread>>
-  openSite(board?: string, threadId?: number): Promise<Result<void>>
+  openSite(board?: string, threadId?: number, view?: number | 'catalog'): Promise<Result<void>>
   verification(): Promise<Result<void>>
   sessionState(): Promise<Result<SessionEvent>>
   sessionEvents(handler: (event: SessionEvent) => void): () => void
   copyMediaText(text: string): Promise<Result<void>>
+  openEmbed(url: string): Promise<Result<void>>
   openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
   downloadMedia(url: string, name: string): Promise<Result<boolean>>
   retryMedia(): Promise<Result<boolean>>
@@ -109,6 +127,8 @@ export interface ChanClient {
   addAttachment(name: string, bytes: ArrayBuffer): Promise<Result<DraftFile>>
   importAttachment(url: string, name?: string): Promise<Result<DraftFile>>
   chooseLibrary(): Promise<Result<string | undefined>>
+  libraryStatus(): Promise<Result<LibraryStatus>>
+  clearLibrary(): Promise<Result<void>>
   listLibrary(relative: string, offset: number, search: string, sort: string, prioritized?: string[], tagged?: string[]): Promise<Result<LocalListing>>
   libraryDuplicates(relative: string): Promise<Result<string[][]>>
   attachLibrary(relative: string[]): Promise<Result<DraftFile[]>>

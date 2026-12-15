@@ -2,10 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { ChanClient } from '../shared/domain'
 
 const api: ChanClient = {
+  validateBoard: code => ipcRenderer.invoke('chan:validate-board', code),
   discover: () => ipcRenderer.invoke('chan:discover'),
   catalog: board => ipcRenderer.invoke('chan:catalog', board),
   thread: (board, id) => ipcRenderer.invoke('chan:thread', board, id),
-  openSite: (board, threadId) => ipcRenderer.invoke('chan:open-site', board, threadId),
+  boardPage: (board, page) => ipcRenderer.invoke('chan:board-page', board, page),
+  openSite: (board, threadId, view) => ipcRenderer.invoke('chan:open-site', board, threadId, view),
   verification: () => ipcRenderer.invoke('chan:verify'),
   sessionState: () => ipcRenderer.invoke('chan:session-state'),
   sessionEvents: handler => {
@@ -14,6 +16,7 @@ const api: ChanClient = {
     return () => { ipcRenderer.removeListener('chan:session-event', listener) }
   },
   copyMediaText: text => ipcRenderer.invoke('chan:copy-media-text', text),
+  openEmbed: url => ipcRenderer.invoke('chan:open-embed', url),
   openMedia: (url, reverse) => ipcRenderer.invoke('chan:open-media', url, reverse),
   downloadMedia: (url, name) => ipcRenderer.invoke('chan:download-media', url, name),
   retryMedia: () => ipcRenderer.invoke('chan:retry-media'),
@@ -33,6 +36,8 @@ const api: ChanClient = {
   addAttachment: (name, bytes) => ipcRenderer.invoke('chan:add-attachment', name, bytes),
   importAttachment: (url, name) => ipcRenderer.invoke('chan:import-attachment', url, name),
   chooseLibrary: () => ipcRenderer.invoke('chan:choose-library'),
+  libraryStatus: () => ipcRenderer.invoke('chan:library-status'),
+  clearLibrary: () => ipcRenderer.invoke('chan:clear-library'),
   listLibrary: (path, offset, query, sort, prioritized, tagged) => ipcRenderer.invoke('chan:list-library', path, offset, query, sort, prioritized, tagged),
   libraryDuplicates: path => ipcRenderer.invoke('chan:library-duplicates', path),
   attachLibrary: paths => ipcRenderer.invoke('chan:attach-library', paths),

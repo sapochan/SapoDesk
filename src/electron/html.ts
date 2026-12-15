@@ -1,3 +1,4 @@
+import { parseEmbed } from '../shared/embed'
 import { parse, parseFragment, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import type { Board, CommentPart, CommentStyle, Quote } from '../shared/domain'
 import { boardCode, postNumber, siteUrl } from '../shared/site'
@@ -105,6 +106,29 @@ function safeLink(value: string | undefined, base: string) {
     const url = new URL(value, base)
     if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href
   } catch { /* Endereço inválido. */ }
+}
+
+export function embeddedMedia(value: string) {
+  const direct = parseEmbed(value, true)
+  if (direct) return direct
+  // O vanilla também usa um contêiner com data-video para o player do YouTube.
+  function read(node: Tree.Node): ReturnType<typeof parseEmbed> {
+    if ('tagName' in node) {
+      if (node.tagName === 'iframe') return parseEmbed(attribute(node, 'src') ?? '', true)
+      if (ignoredTags.has(node.tagName)) return
+      if ((attribute(node, 'class') ?? '').split(/\s+/).includes('video-container')) {
+        const id = attribute(node, 'data-video') ?? ''
+        if (/^[\w-]{11}$/.test(id)) return { provider: 'youtube', id }
+      }
+    }
+    if ('childNodes' in node) {
+      for (const child of node.childNodes) {
+        const embed = read(child)
+        if (embed) return embed
+      }
+    }
+  }
+  return value.includes('<') ? read(parseFragment(value)) : undefined
 }
 
 export function commentParts(html: string, base: string, local: Omit<Quote, 'postId'>): CommentPart[] {

@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 
 const server = await createServer()
 await server.listen()
-const child = spawn(electron, ['.', '--vite-dev'], { stdio: 'inherit' })
+const child = spawn(electron, ['.', '--vite-dev', '--vite-port=' + server.config.server.port], { stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => child.kill(signal))
 }

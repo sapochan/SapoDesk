@@ -23,8 +23,9 @@ function VideoThumbnail({ url }: { url: string }) {
   }} />
 }
 
-export function MediaLibrary({ close, add, folder, setFolder, destination }: {
+export function MediaLibrary({ close, add, folder, setFolder, destination, onConfigured }: {
   close: () => void; add: (files: DraftFile[]) => void; folder: string; setFolder: (folder: string) => void; destination?: string
+  onConfigured?: (name: string) => void
 }) {
   const [rows, setRows] = useState<LocalEntry[]>([])
   const [viewing, setViewing] = useState<string>()
@@ -33,6 +34,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination }: {
   const [more, setMore] = useState(false)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useLocal('library-sort', 'name')
+  const [thumbSize, setThumbSize] = useLocal('library-thumb-size', 140)
   const [tagFilter, setTagFilter] = useState('')
   const [tags, setTags] = useLocal<Record<string, string[]>>('library-tags', {})
   const [used, setUsed] = useLocal<Record<string, { count: number; date: number }>>('library-usage', {})
@@ -107,15 +109,20 @@ export function MediaLibrary({ close, add, folder, setFolder, destination }: {
 
   async function chooseFolder() {
     const result = await request(() => window.chan.chooseLibrary())
-    if (result.ok && result.value) { setFolder(''); setRootId(''); setNotice(''); setRevision(value => value + 1) }
-    else if (!result.ok) setNotice(result.error)
+    if (result.ok && result.value) {
+      setFolder('')
+      setRootId('')
+      setNotice('')
+      setRevision(value => value + 1)
+      onConfigured?.(result.value)
+    } else if (!result.ok) setNotice(result.error)
   }
   const parents = folder ? folder.split('/') : []
 
   return <section className="manager library">
     <header className="toolbar">
-      <h1>Pasta de mídia</h1>
-      <button className="ghost" onClick={close}>Voltar às abas</button>
+      <h1>/b/ folder</h1>
+      <button className="ghost" onClick={close}>Voltar ao leitor</button>
     </header>
     <div className="content">
       <div className="library-toolbar">
@@ -153,6 +160,12 @@ export function MediaLibrary({ close, add, folder, setFolder, destination }: {
           <option value="name">Nome</option><option value="size">Tamanho</option><option value="date">Modificação</option>
           <option value="recent">Uso recente</option><option value="used">Frequência de uso</option>
         </select>
+        <div className="segmented" role="group" aria-label="Tamanho das miniaturas">
+          <button type="button" className="icon-button" title="Diminuir miniaturas" aria-label="Diminuir miniaturas"
+            disabled={thumbSize <= 96} onClick={() => setThumbSize(size => Math.max(96, size - 22))}><Icon name="minimize" /></button>
+          <button type="button" className="icon-button" title="Aumentar miniaturas" aria-label="Aumentar miniaturas"
+            disabled={thumbSize >= 240} onClick={() => setThumbSize(size => Math.min(240, size + 22))}><Icon name="plus" /></button>
+        </div>
         <Menu label="Filtrar arquivos" icon="filter">{() => <div className="menu-fields">
           <label>Etiqueta <input aria-label="Filtrar por etiqueta" value={tagFilter} onChange={event => setTagFilter(event.target.value)} /></label>
         </div>}</Menu>
@@ -175,7 +188,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination }: {
       </div>}
       {notice && <p className="feedback" role="status">{notice}</p>}
       {!shown.length && !pending && root && <p className="muted">Nenhum arquivo nesta visualização.</p>}
-      <div className="library-grid">{shown.map(entry => {
+      <div className="library-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumbSize}px, 1fr))` }}>{shown.map(entry => {
         const selected = picked.includes(entry.relative)
         return <article key={entry.relative} className={'library-file' + (selected ? ' selected-file' : '')}>
           {entry.directory ? <button className="library-folder" onClick={() => { setNotice(''); setFolder(entry.relative) }}>

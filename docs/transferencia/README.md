@@ -21,7 +21,7 @@ Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências 
 
 ## Ponto de retomada
 
-**04.2 parcial.** Baseline Git relatado `a2be7b6` (79 arquivos, 20 testes), depois patch de transporte em `media-origin.ts` e dois testes (22/22, tipos/build aprovados), ainda não commitado no último relato. A máscara oficial concluída manualmente pelo usuário liberou o carregamento das mídias. A centralização da detecção, abertura única da verificação oficial e recuperação automática de anexos não foi concluída. Não repetir a investigação já realizada. Começar pelo estado real do repo e R-042A/S-NEXT; depois novo layout e restantes da fase. A última intenção do usuário foi assinar Pro, sem confirmação de assinatura ou de execução posterior.
+**04.2 parcial.** O commit `05102ae` consolida o R-042A. A árvore de trabalho inclui R-042B, a revisão da rail pela referência 24, registro manual de boards, correção do salvamento e R-042C.1. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
 
 ## Precedência e rastreabilidade
 
@@ -54,6 +54,7 @@ O pacote original de referências visuais deve permanecer disponível em `docs/r
 | 21-visualizador.html | F-GAL, F-MEDIA |
 | 22-compositor.html | F-CMP, F-OPT, F-FMT, F-ATT, F-EMB |
 | 23-filtros.html | F-FILT, F-NSFW |
+| 24-navbar-boards.html | F-NAV, D-NAV |
 
 O `referencia-original.svg` é normativo para visual principal com as correções posteriores; `index.html` navega pelas 23 demos. Dados de exemplo, ações simuladas, bibliotecas candidatas e sugestões de parâmetros não representam funcionalidade real nem novos requisitos. O dicionário natalino integral está em FUNCIONALIDADES para preservar seu conteúdo mesmo se o pacote visual não estiver montado.
 

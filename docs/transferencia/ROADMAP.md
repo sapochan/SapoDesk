@@ -27,8 +27,9 @@ A numeração abaixo é uma organização desta transferência, não novos compr
 | Lote | Conteúdo e aceite |
 |---|---|
 | R-042A | S-GIT/S-TRANS: conferir baseline `a2be7b6`, patch não commitado e limpeza de logs. Preservar trabalho existente. F-SES: implementar gestão automática da sessão e recuperação após verificação oficial, validar casos S-NEXT. Fechar pendências de transporte realmente observadas; não fazer outra investigação estática completa. Consolidar checkpoint quando validado. |
-| R-042B | F-UI, F-NAV, F-PREV, F-CMP e F-STATS: reproduzir interface aprovada, catálogo independente, Todas boards default, rail, cabeçalho, stats, topo/fim, resposta rápida contextual. Conferir tab dedup/lote e nativo default /b opt-in. Teste visual em janela estreita/ampla. |
-| R-042C | Restantes concretos da 04.2: F-PUB/F-DEL/F-OPT/F-FMT/F-QUO/F-ID/F-TREE/F-ATT/F-INSP/F-LIB/F-EMB/F-UPD/F-TOAST/F-NOT/F-XMAS/F-STATS/F-PREV conforme matriz. Corrigir só o que falta; entregar base de notificações e acompanhamento automático de quotes, sem antecipar suíte completa da 08. |
+| R-042B | F-UI, F-NAV, F-PREV, F-CMP e F-STATS: reproduzir interface aprovada, catálogo independente, rail de fixadas e seletor da referência 24, cabeçalho, stats, topo/fim, resposta rápida contextual. Conferir tab dedup/lote e nativo default /b opt-in. Teste visual em janela estreita/ampla. |
+| R-042C.1 | F-FMT, F-EMB, F-OPT, F-QUO, F-ID, F-STATS e prévias recursivas de F-PREV. Validar envio/exclusão em fixtures. |
+| R-042C.2 | Pendências da 04.2 conforme STATUS. Inclui F-UPD, F-NOT e F-XMAS. |
 | R-042D | Validação final do checklist STATUS, relatório de paridade nativa dirigido e correções de regressão. Registrar limitações externas (se houver) sem declarar entrega total indevidamente. Prosseguir com lotes independentes quando bloqueio real não impedir trabalho útil. |
 
 A última proposta na conversa foi adiar F-SES se Luna não conseguisse implementá-la, mas não houve encerramento formal. O usuário optou por buscar um modelo mais capaz. Portanto F-SES continua o ponto de retomada recomendado; fallback manual funcionando evita bloqueio absoluto do restante. Não voltar à fase 01 ou recriar a aplicação.

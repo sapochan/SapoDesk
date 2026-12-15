@@ -575,3 +575,288 @@ test('confirma a exclusão de fio somente após 404 novo e preserva rejeição p
   assert.equal((await remove(target, 'correta')).kind, 'thread')
   assert.equal(sends, 2)
 })
+
+test('R-042B: fixa seleção inicial e preserva escolhas, ordem e boards ocultas', () => {
+  const {
+    resolveBoards, pinBoard, unpinBoard, reorderPinnedBoards, filterBoards,
+  } = require('../dist-electron/shared/navigation.js')
+  const discovered = [
+    { code: 'b', name: 'Random' },
+    { code: 'pc', name: 'Programação & Computação' },
+    { code: 'clô', name: 'Cloaca' },
+    { code: 'mod', name: 'Moderação' },
+    { code: 'nova', name: 'Nova board' },
+  ]
+  const hidden = [{ code: 'mod', name: 'Moderação' }]
+
+  // Os favoritos legados continuam fixados, e as demais boards ficam disponíveis no seletor.
+  let state = { order: [], unpinned: [] }
+  let resolved = resolveBoards(discovered, hidden, state, ['clô'])
+  assert.deepEqual(resolved.visible.map(b => b.code), ['b', 'pc', 'clô', 'nova'])
+  assert.deepEqual(resolved.pinned.map(b => b.code), ['clô', 'b', 'pc'])
+  assert.deepEqual(resolved.unpinned.map(b => b.code), ['nova'])
+
+  // 2. Reordenação por arraste persiste a ordem escolhida
+  state = reorderPinnedBoards(resolved.pinned, state, 'pc', 'clô')
+  resolved = resolveBoards(discovered, hidden, state)
+  assert.deepEqual(resolved.pinned.map(b => b.code), ['pc', 'clô', 'b'])
+
+  // Desafixar mantém a board disponível no seletor.
+  state = unpinBoard(state, 'clô')
+  resolved = resolveBoards(discovered, hidden, state)
+  assert.deepEqual(resolved.pinned.map(b => b.code), ['pc', 'b'])
+  assert.deepEqual(resolved.unpinned.map(b => b.code), ['clô', 'nova'])
+  assert.deepEqual(filterBoards(resolved.visible, 'inexistente').map(b => b.code), [])
+  assert.deepEqual(filterBoards(resolved.visible, 'clô').map(b => b.code), ['clô'])
+
+  // 4. Re-fixar restaura a board na lista fixada
+  state = pinBoard(state, 'clô')
+  resolved = resolveBoards(discovered, hidden, state)
+  assert.deepEqual(resolved.pinned.map(b => b.code), ['pc', 'b', 'clô'])
+})
+
+test('R-042B: calcula estatísticas neutras do fio, fechamento em lote de abas, destino global e compositor flutuante', () => {
+  const {
+    threadStatistics, closeTabsBatch, officialTargetForView, shouldShowFloatingComposer,
+  } = require('../dist-electron/shared/navigation.js')
+  const { hasDraftContent, emptyDraft } = require('../dist-electron/shared/composer.js')
+
+  // 1. Estatísticas: omite IDs quando a board não fornece poster_id e conta únicos quando fornece
+  const withoutIds = {
+    board: 'pc', id: 10,
+    op: { id: 10, attachments: [{ url: 'a' }], comment: [] },
+    replies: [
+      { id: 11, attachments: [], comment: [] },
+      { id: 12, attachments: [{ url: 'b' }, { url: 'c' }], comment: [] },
+    ],
+  }
+  assert.equal(threadStatistics(withoutIds).label, '2 respostas · 3 mídias')
+
+  const withIds = {
+    ...withoutIds,
+    op: { ...withoutIds.op, authorId: 'aa11' },
+    replies: [
+      { ...withoutIds.replies[0], authorId: 'bb22' },
+      { ...withoutIds.replies[1], authorId: 'aa11' },
+    ],
+  }
+  assert.equal(threadStatistics(withIds).label, '2 respostas · 3 mídias · 2 IDs')
+
+  // 2. Ações em lote preservam abas fixadas
+  const tabs = [
+    { board: 'b', threadId: 1, pinned: true },
+    { board: 'pc', threadId: 2 },
+    { board: 'pc', threadId: 3 },
+    { board: 'clô', threadId: 4 },
+  ]
+  const unread = { 'pc:3': 5 }
+  assert.deepEqual(
+    closeTabsBatch(tabs, 'pc:2', 'others', unread).remaining.map(t => t.threadId),
+    [1, 2],
+  )
+  assert.deepEqual(
+    closeTabsBatch(tabs, 'pc:2', 'right', unread).remaining.map(t => t.threadId),
+    [1, 2],
+  )
+  assert.deepEqual(
+    closeTabsBatch(tabs, 'pc:2', 'read', unread).remaining.map(t => t.threadId),
+    [1, 3],
+  )
+  assert.deepEqual(
+    closeTabsBatch(tabs, 'pc:2', 'unpinned', unread).remaining.map(t => t.threadId),
+    [1],
+  )
+
+  // 3. Abrir no site contextual fica indisponível em telas locais sem equivalente remoto
+  assert.equal(officialTargetForView('settings', { board: 'pc', threadId: 10 }, 'b'), null)
+  assert.deepEqual(officialTargetForView(undefined, { board: 'pc', threadId: 10 }, 'b'), { board: 'pc', threadId: 10 })
+  assert.deepEqual(officialTargetForView(undefined, undefined, 'b'), { board: 'b' })
+
+  // 4. Compositor flutuante: nunca abre vazio ao rolar, esconde ao esvaziar e respeita fechamento manual
+  assert.equal(hasDraftContent(emptyDraft), false)
+  assert.equal(hasDraftContent({ ...emptyDraft, body: 'texto' }), true)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: false, dismissed: false, explicitEmpty: false }), false)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: false, dismissed: false, explicitEmpty: true }), true)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: true, dismissed: false, explicitEmpty: false }), true)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: true, hasContent: true, dismissed: false, explicitEmpty: false }), false)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: true, dismissed: true, explicitEmpty: false }), false)
+})
+
+const pageJson = {
+  threads: [
+    { posts: [
+      { no: 200, resto: 0, sub: 'Primeiro', com: '<b>OP</b> completo', time: 1710000000, tim: '17100000001', ext: '.png', filename: 'a', fsize: 10, w: 10, h: 10, tn_w: 5, tn_h: 5, omitted_posts: 7, omitted_images: 1 },
+      { no: 205, resto: 200, com: '&gt;&gt;200 recente', time: 1710000100 },
+      { no: 206, resto: 200, com: 'outra', time: 1710000200, tim: '17100002', ext: '.jpg', filename: 'b' },
+    ] },
+    { posts: [{ no: 150, resto: 0, com: 'sem omitidas informadas', time: 1709000000 }] },
+  ],
+}
+
+test('página nativa da board: prévia real com OP, respostas recentes, omitidas e total desconhecido', () => {
+  const { parseBoardPage } = require('../dist-electron/electron/vichan.js')
+  const result = parseBoardPage(pageJson, 'pc', 0, true)
+  assert.equal(result.page, 0)
+  assert.equal(result.hasNext, true)
+  assert.deepEqual(result.threads.map(item => item.thread.id), [200, 150])
+  assert.deepEqual(result.threads[0].thread.replies.map(post => post.id), [205, 206])
+  assert.equal(result.threads[0].totalReplies, 9) // 7 omitidas + 2 exibidas
+  assert.equal(result.threads[1].totalReplies, null) // nunca inferido
+  assert.equal(result.threads[0].thread.op.attachments.length, 1)
+  assert.equal(result.threads[0].thread.op.comment[0].styles[0], 'bold')
+  assert.equal(result.threads[0].thread.replies[0].comment[0].quote.postId, 200)
+})
+
+test('página nativa da board rejeita respostas malformadas, fios repetidos e página inválida', () => {
+  const { parseBoardPage } = require('../dist-electron/electron/vichan.js')
+  assert.throws(() => parseBoardPage(pageJson, 'pc', -1, false), /Página inválida/)
+  assert.throws(() => parseBoardPage({}, 'pc', 0, false), /Formato/)
+  assert.throws(() => parseBoardPage({ threads: [{ posts: [] }] }, 'pc', 0, false), /sem post inicial/)
+  assert.throws(() => parseBoardPage({ threads: [{ posts: [{ no: 1, resto: 5 }] }] }, 'pc', 0, false), /não é o post inicial/)
+  assert.throws(() => parseBoardPage({ threads: [{ posts: [{ no: 1 }, { no: 2, resto: 9 }] }] }, 'pc', 0, false), /inconsistentes/)
+  assert.throws(() => parseBoardPage({ threads: [{ posts: [{ no: 1 }] }, { posts: [{ no: 1 }] }] }, 'pc', 0, false), /repete/)
+})
+
+test('página nativa aceita índice vazio e mantém o total informado pelo site', () => {
+  const { parseBoardPage } = require('../dist-electron/electron/vichan.js')
+  assert.deepEqual(parseBoardPage([], 'pc', 0, false).threads, [])
+  assert.throws(() => parseBoardPage([{ no: 1 }], 'pc', 0, false), /Formato/)
+  const input = { threads: [{ posts: [{ no: 1, replies: '12' }, { no: 2, resto: 1 }] }] }
+  assert.equal(parseBoardPage(input, 'pc', 0, false).threads[0].totalReplies, 12)
+})
+
+test('adapter.boardPage usa uma página e threads.json, sem requisitar fios completos, e reporta restrição', async () => {
+  const urls = []
+  const adapter = createAdapter(async url => {
+    urls.push(new URL(url).pathname)
+    const path = new URL(url).pathname
+    if (path === '/pc/1.json' || path === '/pc/2.json') return Response.json(pageJson)
+    if (path === '/pc/threads.json') return Response.json([{ page: 0, threads: [] }, { page: 1, threads: [] }, { page: 2, threads: [] }])
+    throw new Error('endpoint inesperado ' + path)
+  })
+  const page = await adapter.boardPage('pc', 1)
+  assert.equal(page.hasNext, true)
+  assert.deepEqual([...urls].sort(), ['/pc/1.json', '/pc/threads.json'])
+  assert.equal((await adapter.boardPage('pc', 2)).hasNext, false)
+  await assert.rejects(adapter.boardPage('pc', 1000), /inválida/)
+  for (const index of [null, '0', false, 0.5]) await assert.rejects(adapter.boardPage('pc', index), /inválida/)
+
+  // Sem threads.json: confirma a próxima página com uma requisição real.
+  const fallback = createAdapter(async url => {
+    const path = new URL(url).pathname
+    if (path === '/pc/0.json') return Response.json(pageJson)
+    if (path === '/pc/1.json') return Response.json({ threads: [] })
+    return new Response('', { status: 404 })
+  })
+  assert.equal((await fallback.boardPage('pc', 0)).hasNext, false)
+
+  // Restrição: HTML de verificação notifica o coordenador e não vira dado.
+  const notified = []
+  const restricted = createAdapter(async () => new Response('<form action="/contact.php"><input name="captcha"></form>',
+    { headers: { 'Content-Type': 'text/html' } }), context => notified.push(context.board))
+  await assert.rejects(restricted.boardPage('pc', 0), { message: /HTML/, verificationRequired: true })
+  assert.deepEqual(notified, ['pc'])
+  const offline = createAdapter(async () => { throw new TypeError('offline') })
+  await assert.rejects(offline.boardPage('pc', 0), /Falha de conexão/)
+})
+
+test('paginação consulta os índices nativos e distingue página ausente de falha temporária', async () => {
+  const read = entries => createAdapter(async url => entries(new URL(url).pathname))
+  const byIndex = read(path => path.endsWith('threads.json')
+    ? Response.json([{ page: 2, threads: [] }, { page: 3, threads: [] }]) : Response.json(pageJson))
+  assert.equal((await byIndex.boardPage('pc', 2)).hasNext, true)
+  const withHtml = next => read(path => path.endsWith('threads.json')
+    ? new Response('<h1>Indisponível</h1>', { headers: { 'Content-Type': 'text/html' } })
+    : path.endsWith('/0.json') ? Response.json(pageJson) : next())
+  assert.equal((await withHtml(() => Response.json(pageJson)).boardPage('pc', 0)).hasNext, true)
+  assert.equal((await withHtml(() => new Response(null, { status: 404 })).boardPage('pc', 0)).hasNext, false)
+  await assert.rejects(withHtml(() => new Response(null, { status: 500 })).boardPage('pc', 0), /HTTP 500/)
+  await assert.rejects(withHtml(() => new Response(null, { status: 429 })).boardPage('pc', 0), {
+    retryAfterMs: 60000, verificationRequired: false,
+  })
+})
+
+test('Abrir no site corresponde à página tradicional da board', () => {
+  const { officialPage } = require('../dist-electron/shared/site.js')
+  assert.equal(officialPage('pc', undefined, 0), 'https://1500chan.org/pc/')
+  assert.equal(officialPage('pc', undefined, 2), 'https://1500chan.org/pc/3.html')
+  assert.equal(officialPage('pc', undefined, 'catalog'), 'https://1500chan.org/pc/catalog.html')
+  assert.equal(officialPage('pc', 100, 2), 'https://1500chan.org/pc/res/100.html')
+  assert.throws(() => officialPage('pc', undefined, '../post.php'), /inválida/)
+})
+
+test('registro manual exige índice nativo no mesmo código e propaga restrição oficial', async () => {
+  const calls = []
+  const restricted = []
+  const adapter = createAdapter(async url => {
+    const path = new URL(url).pathname
+    calls.push(path)
+    if (path === '/joao109/0.json') return Response.json({ threads: [] })
+    if (path === '/teste/0.json') return new Response(null, { status: 302, headers: { location: '/404.html' } })
+    if (path === '/404.html') return new Response('Verificação', { status: 404 })
+    if (path === '/alias/0.json') return new Response(null, { status: 302, headers: { location: '/joao109/0.json' } })
+    return Response.json({ error: 'indisponível' })
+  }, value => restricted.push(value))
+  assert.equal((await adapter.validateBoard('joao109')).code, 'joao109')
+  await assert.rejects(adapter.validateBoard('teste'), error => error.verificationRequired)
+  await assert.rejects(adapter.validateBoard('alias'), /outra página/)
+  await assert.rejects(adapter.validateBoard('fake'), /Formato Vichan/)
+  await assert.rejects(adapter.validateBoard('../outro'), /Código/)
+  assert.deepEqual(restricted, [{ board: 'teste' }])
+  assert.deepEqual(calls, ['/joao109/0.json', '/teste/0.json', '/alias/0.json', '/joao109/0.json', '/fake/0.json'])
+})
+
+test('embeds nativos extraem somente IDs permitidos e o envio usa um modo de mídia', () => {
+  const { embeddedMedia } = require('../dist-electron/electron/html.js')
+  const { embedPlayer } = require('../dist-electron/shared/embed.js')
+  const { emptyDraft, submissionMedia } = require('../dist-electron/shared/composer.js')
+  const file = { id: 'cache', original: 'foto.png' }
+  const draft = { ...emptyDraft, files: [file], embed: 'https://youtu.be/dQw4w9WgXcQ?si=exemplo', spoiler: true }
+  assert.deepEqual(submissionMedia({ ...draft, mediaMode: 'embed' }), {
+    embed: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', files: [], spoiler: false,
+  })
+  assert.deepEqual(submissionMedia({ ...draft, mediaMode: 'file' }), { embed: '', files: [file], spoiler: true })
+  assert.equal(draft.files.length, 1)
+  assert.throws(() => submissionMedia({ ...draft, mediaMode: 'embed', embed: 'https://voca.ro.exemplo/abc' }), /link válido/)
+  assert.deepEqual(embeddedMedia('<div class="video-container" data-video="dQw4w9WgXcQ"></div>'),
+    { provider: 'youtube', id: 'dQw4w9WgXcQ' })
+  const audio = embeddedMedia('<iframe src="//vocaroo.com/embed/abc123?autoplay=1" onload="x"></iframe>')
+  assert.equal(embedPlayer(audio), 'https://vocaroo.com/embed/abc123')
+  assert.equal(embeddedMedia('<iframe src="https://www.youtube.com.evil/embed/dQw4w9WgXcQ"></iframe>'), undefined)
+})
+
+test('formulário distingue no_country, escolha de bandeira, nonoko e controles desativados', () => {
+  const { parseFormOptions } = require('../dist-electron/electron/posting.js')
+  const form = fields => parseFormOptions('<form name="post" action="/post.php">' + fields + '</form>')
+  const config = form('<input type=checkbox name=no_country checked><select name=user_flag><option value="">Padrão</option><option value=sp>São Paulo</option></select><select name=email><option value=sage>Sage</option><option value=nonoko>Nonoko</option></select><input name=embed disabled>')
+  assert.deepEqual(config.noCountry, { checked: true })
+  assert.deepEqual(config.flags, [{ value: 'sp', label: 'São Paulo' }])
+  assert.deepEqual(config.email, ['sage', 'nonoko'])
+  assert.equal(config.embed, false)
+  assert.equal(form('<input type=hidden name=no_country value=1>').noCountry, undefined)
+})
+
+test('formatação do compositor e citações multilinha seguem os delimitadores nativos', () => {
+  const { defaultRules, insertText, previewPieces, quoteText } = require('../src/renderer/composer-tools.ts')
+  assert.equal(defaultRules.length, 7)
+  assert.equal(defaultRules.some(rule => rule.key === 'g'), false)
+  const selection = 'uma linha\r\noutra\n\nfim'
+  const quote = quoteText(122, selection)
+  assert.equal(quote, '>>122\n>uma linha\n>outra\n>\n>fim\n')
+  assert.equal(insertText('a\nb', 2, 2, quote).body, 'a\n' + quote + 'b')
+  const preview = previewPieces(`>>122\n>'''texto'''\n[code]>>122[/code]`).filter(part => part.kind)
+  assert.deepEqual(preview.map(part => part.kind), ['reference', 'greentext', 'code'])
+  assert.equal(preview[1].parts.find(part => part.kind)?.kind, 'bold')
+})
+
+test('cores de IDs reproduzem as amostras oficiais do índice /pc/ e a exceção STAFF', () => {
+  const { authorIdColors } = require('../dist-electron/shared/author-id.js')
+  const examples = [
+    ['51e41', 'rgb(81, 228, 1)', '#000'],
+    ['ad179', 'rgb(173, 23, 9)', '#fff'],
+    ['afec6', 'rgb(175, 236, 6)', '#000'],
+    ['5d899', 'rgb(93, 137, 9)', '#fff'],
+    ['STAFF', undefined, '#fff'],
+  ]
+  for (const [id, backgroundColor, color] of examples) assert.deepEqual(authorIdColors(id), { backgroundColor, color })
+})

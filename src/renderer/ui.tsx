@@ -1,14 +1,14 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 export function Icon({ name }: { name: string }) {
   const glyphs: Record<string, string> = {
     bookmark: '☆', media: '▧', history: '◷', hidden: '⊘', settings: '⚙︎', external: '↗',
-    panel: '◫', search: '⌕', refresh: '↻', close: '×', pin: '◆', 'pin-outline': '◇', more: '⋯',
+    panel: '◫', sidebar: '◧', search: '⌕', refresh: '↻', close: '×', pin: '◆', 'pin-outline': '◇', more: '⋯',
     back: '‹', next: '›', down: '↓', plus: '+', grid: '▦', list: '≡', attach: '⌑',
-    edit: '✎', folder: '▱', minimize: '−', filter: '☷', text: '¶', arrow: '↑',
+    edit: '✎', folder: '▱', minimize: '−', filter: '☷', text: '¶', arrow: '↑', chevron: '⌄',
   }
-  return <span className={'glyph glyph-' + name} aria-hidden="true">{glyphs[name]}</span>
+  return <span className={'glyph glyph-' + name} aria-hidden="true">{glyphs[name] ?? '·'}</span>
 }
 
 export function Menu({ label, icon = 'more', text, className, children }: {
@@ -79,4 +79,44 @@ export function MenuAction({ children, onClick, icon, danger }: {
   return <button type="button" className={'menu-action' + (danger ? ' danger' : '')} onClick={onClick}>
     {icon && <Icon name={icon} />}{children}
   </button>
+}
+
+export function ScrollButtons({ viewport, active }: { viewport: RefObject<HTMLElement | null>; active: boolean }) {
+  const [bounds, setBounds] = useState({ atTop: true, atBottom: true })
+
+  useEffect(() => {
+    const node = viewport.current
+    if (!active || !node) return
+    const check = () => {
+      const atTop = node.scrollTop <= 2
+      const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 2
+      setBounds(previous => previous.atTop === atTop && previous.atBottom === atBottom ? previous : { atTop, atBottom })
+    }
+    check()
+    node.addEventListener('scroll', check, { passive: true })
+    const observer = new ResizeObserver(check)
+    observer.observe(node)
+    if (node.firstElementChild) observer.observe(node.firstElementChild)
+    const onKey = (event: KeyboardEvent) => {
+      if ((!event.ctrlKey && !event.metaKey) || (event.key !== 'Home' && event.key !== 'End')) return
+      const focused = document.activeElement as HTMLElement | null
+      if (focused && (['INPUT', 'TEXTAREA', 'SELECT'].includes(focused.tagName) || focused.isContentEditable)) return
+      event.preventDefault()
+      node.scrollTo({ top: event.key === 'Home' ? 0 : node.scrollHeight })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      node.removeEventListener('scroll', check)
+      observer.disconnect()
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [active, viewport])
+
+  if (!active) return null
+  return <div className="scroll-jump-group" role="group" aria-label="Rolagem rápida">
+    <button type="button" className="scroll-jump" disabled={bounds.atTop} title="Ir ao topo (Ctrl+Home)" aria-label="Ir ao topo"
+      onClick={() => viewport.current?.scrollTo({ top: 0 })}><Icon name="arrow" /></button>
+    <button type="button" className="scroll-jump" disabled={bounds.atBottom} title="Ir ao final (Ctrl+End)" aria-label="Ir ao final"
+      onClick={() => { if (viewport.current) viewport.current.scrollTo({ top: viewport.current.scrollHeight }) }}><Icon name="down" /></button>
+  </div>
 }

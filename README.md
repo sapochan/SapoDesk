@@ -7,7 +7,9 @@ npm ci
 npm run dev
 ```
 
-Escolha uma board na barra lateral ou informe um código como `pc`. Clique com o botão do meio para abrir um fio em segundo plano. Arraste abas para reordená-las, ou use Alt e as setas com o foco na aba. A barra lateral reúne favoritos, conteúdo oculto e configurações. O intervalo de atualização fica em **Configurações → Leitura**. Se a leitura pedir verificação, abra **Site oficial**, siga o fluxo apresentado pelo site e volte para **Atualizar lista de boards** ou **Atualizar**. O site e as leituras usam a mesma partição persistente do aplicativo. Prepare o texto e os anexos no compositor e clique em **Publicar**. Se o site pedir verificação ou revisão, continue na janela oficial.
+Em desenvolvimento, a porta padrão é `5174`. Para usar outra porta, execute `PORT=5176 npm run dev`.
+
+Abra uma board fixada na barra lateral ou use **Explorar boards** (ícone de grade) para buscar e registrar um código. Clique com o botão do meio para abrir um fio em segundo plano. Arraste abas para reordená-las, ou use Alt e as setas com o foco na aba. A barra lateral reúne favoritos, conteúdo oculto e configurações. O intervalo de atualização fica em **Configurações → Leitura**. Se a leitura pedir verificação, abra **Site oficial**, siga o fluxo apresentado pelo site e volte para **Atualizar lista de boards** ou **Atualizar**. O site e as leituras usam a mesma partição persistente do aplicativo. Prepare o texto e os anexos no compositor e clique em **Publicar**. Se o site pedir verificação ou revisão, continue na janela oficial.
 
 ```sh
 npm test

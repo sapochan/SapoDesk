@@ -2,7 +2,7 @@ import { safeStorage, type BrowserWindow, type Session } from 'electron'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import { extension, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
+import { extension, submissionMedia, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
 import { retryAfter, siteGet, type Fetch } from './adapter'
 import { isVerificationHtml, isVerificationLocation } from './media-origin'
@@ -22,7 +22,7 @@ export function parseFormOptions(html: string): FormOptions {
     && attr(element, 'action') === '/post.php')
   if (!form) throw new Error('O formulário oficial não está disponível. Confira se o site pede verificação.')
   const nodes = elements(form)
-  const control = (name: string) => nodes.find(node => attr(node, 'name') === name && attr(node, 'type') !== 'hidden')
+  const control = (name: string) => nodes.find(node => attr(node, 'name') === name && attr(node, 'type') !== 'hidden' && attr(node, 'disabled') === undefined)
   const options = (select?: Tree.Element) => select ? elements(select).filter(node => node.tagName === 'option')
     .map(node => ({ value: attr(node, 'value') ?? text(node).trim(), label: text(node).trim() })) : []
   const visible = text(form)
@@ -30,12 +30,16 @@ export function parseFormOptions(html: string): FormOptions {
   const size = /(?:Maximum size per file|Tamanho m[aá]ximo por arquivo)\s*:\s*([\d.,]+)\s*(Ki?B|Mi?B|Gi?B)(?:[^\d]+(\d+)\s*x\s*(\d+))?/i.exec(visible)
   const fileSelectors = nodes.filter(node => attr(node, 'type') === 'file')
   const count = /init_file_selector\(\s*(\d+)\s*\)/.exec(visible)
+  const email = control('email')
+  const noCountry = control('no_country')
   const flag = nodes.find(node => node.tagName === 'select' && flavor.test(attr(node, 'name') ?? ''))
   return {
     email: [...new Set([
-      ...options(control('email')).map(option => option.value).filter(value => /^(?:sage|nonoko|noko)$/.test(value)),
+      ...(email?.tagName === 'input' && ['text', undefined].includes(attr(email, 'type')) ? ['sage', 'nonoko', 'noko'] : []),
+      ...options(email).map(option => option.value).filter(value => /^(?:sage|nonoko|noko)$/.test(value)),
       ...['sage', 'nonoko', 'noko'].filter(name => attr(control(name) ?? form, 'type') === 'checkbox'),
     ])],
+    noCountry: noCountry && attr(noCountry, 'type') === 'checkbox' ? { checked: attr(noCountry, 'checked') !== undefined } : undefined,
     flags: options(flag).filter(option => option.value),
     spoiler: !!control('spoiler'), embed: !!control('embed'), password: !!control('password'),
     files: Math.max(fileSelectors.length, Math.min(24, Number(count?.[1] ?? 0))),
@@ -60,6 +64,8 @@ function draftInput(value: unknown): Draft {
   }
   if (!Array.isArray(draft.files) || draft.files.length > 24) throw new Error('Anexos inválidos.')
   return { body: string(draft.body, 200000), subject: string(draft.subject, 100), embed: string(draft.embed, 120),
+    mediaMode: draft.mediaMode === 'embed' || draft.mediaMode === 'file' ? draft.mediaMode : undefined,
+    noCountry: typeof draft.noCountry === 'boolean' ? draft.noCountry : undefined,
     email: string(draft.email, 24), flag: string(draft.flag, 200), spoiler: draft.spoiler === true, files: draft.files }
 }
 
@@ -199,6 +205,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
       const target = verifiedTarget(input)
       if (availableAt > Date.now()) throw new Error('Aguarde o intervalo solicitado pelo servidor antes de publicar.')
       const draft = draftInput(value)
+      const media = submissionMedia(draft)
       const destination = officialPage(target.board, target.threadId)
       if (opening.has(destination)) throw new Error('A revisão do formulário já está sendo preparada.')
       const existing = [...reviews.values()].find(item => officialPage(item.target.board, item.target.threadId) === destination)
@@ -216,7 +223,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
         }
         let total = 0
         const files = []
-        for (const requested of draft.files) {
+        for (const requested of media.files) {
           const { info, path } = await cached(requested.id)
           const name = validFilename(requested.outgoing ?? info.outgoing ?? info.original)
           if (extension(name) !== (info.format ?? extension(info.original))) throw new Error('A extensão do anexo precisa corresponder ao original.')
@@ -244,7 +251,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
         }
         const payload = { board: target.board, thread: String(target.threadId ?? ''), draft: {
           body: draft.body, subject: draft.subject, email: draft.email, flag: draft.flag,
-          embed: draft.embed, spoiler: draft.spoiler, password,
+          embed: media.embed, spoiler: media.spoiler, noCountry: draft.noCountry, password,
         }, files, token, origin: current.origin }
         const status = await window.webContents.executeJavaScript(`
           ((p) => {
@@ -265,8 +272,15 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
             }
             const flag = [...form.querySelectorAll('select')].find(control => /flag|estadobola/i.test(control.name))
             const modeControl = ['sage', 'nonoko', 'noko'].includes(p.draft.email) ? form.elements.namedItem(p.draft.email) : null
-            const modeApplied = modeControl?.type === 'checkbox' ? set(p.draft.email, true) : set('email', p.draft.email)
+            const modes = ['sage', 'nonoko', 'noko']
+            for (const mode of modes) {
+              const checkbox = form.elements.namedItem(mode)
+              if (checkbox?.type === 'checkbox' && !checkbox.disabled) checkbox.checked = mode === p.draft.email
+            }
+            const modeApplied = modeControl?.type === 'checkbox'
+              ? set('email', '') && set(p.draft.email, true) : set('email', p.draft.email)
             if (!set('body', p.draft.body) || !set('subject', p.draft.subject) || !modeApplied
+                || (p.draft.noCountry !== undefined && !set('no_country', p.draft.noCountry))
                 || !set('spoiler', p.draft.spoiler) || !set('embed', p.draft.embed) || !set('password', p.draft.password)
                 || (p.draft.flag && (!flag || !set(flag.name, p.draft.flag)))) return 'campos'
             if (p.files.length) {
@@ -320,7 +334,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
           if (status === 'formulario' || status === 'origem') {
             throw new Error('O formulário de publicação não está disponível. Verifique a página oficial e prepare o envio novamente.')
           }
-          throw new Error('O formulário oficial não aceitou todos os campos ou anexos. Feche a revisão para preparar novamente.')
+          throw new Error('O formulário oficial não aceitou todos os campos ou anexos. Feche a revisão e atualize Formatos e limites antes de tentar novamente.')
         }
         review.staged = true
         review.timer = setInterval(() => { void monitor(review) }, 700)

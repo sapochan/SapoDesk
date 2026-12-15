@@ -1,6 +1,7 @@
+import { embedLink, parseEmbed } from '../shared/embed'
 import { app, BrowserWindow, clipboard, dialog, Menu, net, shell, ipcMain, protocol, session, type IpcMainInvokeEvent, type Session } from 'electron'
 import { constants } from 'node:fs'
-import { open, writeFile } from 'node:fs/promises'
+import { lstat, open, unlink } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +23,9 @@ protocol.registerSchemesAsPrivileged([mediaScheme, 'chan-file'].map(scheme => ({
 
 const development = process.argv.includes('--vite-dev')
 const rendererFile = join(__dirname, '../../dist/index.html')
-const rendererUrl = development ? 'http://127.0.0.1:5173/' : pathToFileURL(rendererFile).href
+const devPort = Number(process.argv.find(arg => arg.startsWith('--vite-port='))?.slice(12) ?? 5174)
+if (development && (!Number.isInteger(devPort) || devPort < 1 || devPort > 65535)) throw new Error('Porta de desenvolvimento inválida.')
+const rendererUrl = development ? `http://127.0.0.1:${devPort}/` : pathToFileURL(rendererFile).href
 const isolated = { sandbox: true, contextIsolation: true, nodeIntegration: false }
 let mainWindow: BrowserWindow | null = null
 const officialWindows = new Map<string, BrowserWindow>()
@@ -190,7 +193,8 @@ function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>
       return { ok: true, value: await handle(...args) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Operação indisponível.',
-        retryAfterMs: error instanceof SiteError ? error.retryAfterMs : undefined }
+        retryAfterMs: error instanceof SiteError ? error.retryAfterMs : undefined,
+        verificationRequired: error instanceof SiteError ? error.verificationRequired : undefined }
     }
   })
 }
@@ -303,7 +307,7 @@ void app.whenReady().then(() => {
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     if (!response.ok || !response.body || !compatibleMediaType(type, mime)) {
       await response.body?.cancel()
-      throw new Error(response.status === 428 ? 'O site solicita verificação para este arquivo.' : 'O original não está disponível para importar.')
+      throw new Error(response.status === 428 ? 'O site solicita verificação para este arquivo.' : 'O original não está disponível. Abra o anexo no site e tente novamente.')
     }
     const reader = response.body.getReader()
     const chunks: Uint8Array[] = []
@@ -317,6 +321,7 @@ void app.whenReady().then(() => {
         chunks.push(chunk.value)
       }
     } finally { await reader.cancel().catch(() => {}) }
+    if (!size) throw new Error('O servidor enviou um arquivo vazio. Tente novamente.')
     return { bytes: Buffer.concat(chunks), filename }
   }
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
@@ -328,6 +333,11 @@ void app.whenReady().then(() => {
   register('chan:copy-media-text', async value => {
     if (typeof value !== 'string' || value.length > 1000) throw new Error('Texto inválido.')
     clipboard.writeText(value)
+  })
+  register('chan:open-embed', async value => {
+    const embed = typeof value === 'string' && parseEmbed(value)
+    if (!embed) throw new Error('Link de mídia inválido.')
+    await shell.openExternal(embedLink(embed))
   })
   register('chan:open-media', async (value, reverse) => {
     const target = mediaUrl(value)
@@ -341,16 +351,37 @@ void app.whenReady().then(() => {
     await createOfficialWindow(target.href, false, false, notifySiteWindowLoad).loaded
   })
   register('chan:download-media', async (value, name) => {
-    const filename = validFilename(name)
+    const url = mediaUrl(value)
+    if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
+    let filename: string
+    try { filename = validFilename(name) }
+    catch {
+      filename = validFilename(decodeURIComponent(url.pathname.split('/').at(-1)!))
+    }
     const window = mainWindow
     if (!window) return false
-    const selected = await dialog.showSaveDialog(window, { title: 'Salvar mídia', defaultPath: filename })
+    const selected = await dialog.showSaveDialog(window, { title: 'Salvar mídia', defaultPath: join(app.getPath('downloads'), filename) })
     if (selected.canceled || !selected.filePath) return false
-    const { bytes } = await downloadOriginal(value)
-    await writeFile(selected.filePath, bytes, { flag: 'wx' }).catch(error => {
-      if (error?.code === 'EEXIST') throw new Error('Já existe um arquivo nesse destino.')
-      throw error
+    const { bytes } = await downloadOriginal(url.href)
+    const path = selected.filePath
+    const output = await open(path, 'wx').catch(error => {
+      if (error?.code === 'EEXIST') throw new Error('Já existe um arquivo nesse destino. Escolha outro nome.')
+      throw new Error('Não foi possível criar o arquivo. Escolha uma pasta com permissão de gravação.')
     })
+    try {
+      await output.writeFile(bytes)
+      await output.sync()
+      if ((await output.stat()).size !== bytes.length) throw new Error('Gravação incompleta.')
+      await output.close()
+    } catch {
+      const written = await output.stat().catch(() => undefined)
+      const destination = await lstat(path).catch(() => undefined)
+      if (written && destination && written.dev === destination.dev && written.ino === destination.ino) {
+        await unlink(path).catch(() => {})
+      }
+      await output.close().catch(() => {})
+      throw new Error('Não foi possível concluir a gravação. Verifique o espaço disponível e tente novamente.')
+    }
     return true
   })
   const posting = createPosting(app.getPath('userData'), siteSession, fetch,
@@ -384,6 +415,8 @@ void app.whenReady().then(() => {
   register('chan:add-attachment', library.addAttachment)
   register('chan:import-attachment', library.importAttachment)
   register('chan:choose-library', library.chooseLibrary)
+  register('chan:library-status', library.status)
+  register('chan:clear-library', library.clear)
   register('chan:list-library', library.list)
   register('chan:library-duplicates', library.duplicates)
   register('chan:attach-library', library.attach)
@@ -391,10 +424,12 @@ void app.whenReady().then(() => {
   register('chan:mkdir-library', library.createFolder)
   register('chan:rename-library', library.rename)
   register('chan:open-library', library.open)
+  register('chan:validate-board', code => adapter.validateBoard(boardCode(code)))
   register('chan:discover', () => adapter.discover())
   register('chan:catalog', board => adapter.catalog(boardCode(board)))
   register('chan:thread', (board, id) => adapter.thread(boardCode(board), postNumber(id)))
-  register('chan:open-site', (board, id) => createOfficialWindow(officialPage(board, id), false, false, notifySiteWindowLoad).loaded)
+  register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
+  register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
 
   protocol.handle(mediaScheme, async request => {
     try {
@@ -439,6 +474,19 @@ void app.whenReady().then(() => {
     }
   })
 
+  // Páginas file: não enviam Referer. Identifique o aplicativo somente na navegação do player.
+  const appId = app.getName().toLowerCase()
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(appId)) {
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*'] },
+      (details, done) => {
+        const headers = details.requestHeaders
+        if (details.webContentsId === mainWindow?.webContents.id && details.resourceType === 'subFrame') {
+          for (const name of Object.keys(headers)) if (name.toLowerCase() === 'referer') delete headers[name]
+          headers.Referer = 'https://' + appId + '/'
+        }
+        done({ requestHeaders: headers })
+      })
+  }
   session.defaultSession.setSpellCheckerLanguages(['pt-BR'].filter(language =>
     session.defaultSession.availableSpellCheckerLanguages.includes(language)))
   protocol.handle('chan-file', async request => {

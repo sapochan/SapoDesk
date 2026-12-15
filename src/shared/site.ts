@@ -29,11 +29,23 @@ export function boardPath(board: string): string {
   return '/' + encodeURIComponent(boardCode(board))
 }
 
-export function officialPage(board: unknown, threadId: unknown): string {
+export const maxBoardPage = 999
+
+export function boardPageIndex(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > maxBoardPage) {
+    throw new Error('Página inválida.')
+  }
+  return value
+}
+
+export function officialPage(board?: unknown, threadId?: unknown, view?: unknown): string {
   if (board === undefined) {
     if (threadId !== undefined) throw new Error('Informe a board do fio.')
     return ROOT
   }
   const path = boardPath(boardCode(board)) + '/'
-  return new URL(threadId === undefined ? path : path + 'res/' + postNumber(threadId) + '.html', ROOT).href
+  if (threadId !== undefined) return new URL(path + 'res/' + postNumber(threadId) + '.html', ROOT).href
+  if (view === 'catalog') return new URL(path + 'catalog.html', ROOT).href
+  const page = view === undefined ? 0 : boardPageIndex(view)
+  return new URL(page === 0 ? path : path + (page + 1) + '.html', ROOT).href
 }

@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental:** 11/12/2026 (atualizado após implementação e validação local/Electron do lote **R-042A**: `F-SES` + `S-TRANS`, mantido no working tree sem novo commit conforme orientação).
+**Corte documental:** 13/12/2026. O R-042A está no checkpoint `05102ae`. O R-042B, a revisão da navegação e o R-042C.1 estão na árvore de trabalho para revisão.
 
 ## Legenda de evidência
 
@@ -18,7 +18,11 @@
 1. A sessão original da 04.2 foi interrompida por limite de uso. Apesar disso, produziu `04.2-ajustes-funcionais.md` com relatório de implementação e validação. Não havia commits locais quando a conta Free assumiu: `master`, 79 itens untracked. Não era possível reconstruir diffs por fase.
 2. Checkpoint criado pela conta Free: **`a2be7b6`**, `chore: baseline SapoDesk before phase 04.2`, 79 arquivos, identidade configurada. Inclui fonte, documentação, testes e referências visuais. `.gitignore` exclui dependências, builds, referências externas, credenciais/chaves/bancos de dados e temporários/sessão. Árvore limpa naquele momento. `git diff --cached --check` detectou espaços finais em três roadmaps; arquivos preservados. Nome do commit não significa que 04.2 estava ausente: ele capturou o estado já parcialmente implementado.
 3. Baseline validado: `npm test` 20/20, `npm run typecheck` e `npm run build` aprovados (relato, não reexecução nesta consolidação).
-4. **Lote R-042A consolidado (11/12/2026):** transporte manual via `net.request` (`redirect: 'manual'`, `useSessionCookies: true`) + guarda pré-requisição unificada (`webRequest.onBeforeRequest`) eliminando `redirect: 'follow'` e impedindo qualquer requisição a origens externas antes da conexão; coordenador `src/electron/session-access.ts` integrado a `adapter.ts`, `media-origin.ts`, `main.ts`, `preload.ts`, `posting.ts` e renderer (`App`, `Panel`, `Catalog`, `reading`, `Composer`, `state`), com **27/27** testes aprovados, `tsc --noEmit`, `vite build` e validação Electron em perfil isolado (`1250×800` e `690×650`, incluindo bloqueio pré-voo de redirect externo e reinício com sessão persistida). Sessão real do usuário preservada intacta.
+4. **Checkpoint R-042A commitado (`05102ae`, 11/12/2026):** `feat(session): consolidate R-042A media transport and centralized verification` — transporte manual via `net.request` (`redirect: 'manual'`, `useSessionCookies: true`) + guarda pré-requisição unificada (`webRequest.onBeforeRequest`) eliminando `redirect: 'follow'` e bloqueando origens externas antes da conexão; coordenador `src/electron/session-access.ts` integrado e validado (**27/27** testes + E2E Electron isolado).
+5. **R-042B revisado em `master` sobre `05102ae`, sem commit.** A árvore recebida já continha a interface de três áreas, as mudanças do compositor e da biblioteca e a integração de página de board do parser ao preload. A retomada corrigiu o redimensionamento lateral, a restauração da rolagem em grade, a reconsulta de catálogo após verificação, a leitura dos índices nativos e o destino de **Abrir no site** para o catálogo. O relatório da [fase 04.2](../04.2-ajustes-funcionais.md) documenta as evidências e os limites da validação.
+
+6. **Revisão da navegação, salvamento e R-042C.1 em `master` sobre `05102ae`, sem commit.** A [referência 24](../referencias-visuais/24-navbar-boards.html) substitui a rail de todas as boards pela seleção inicial pequena e pelo seletor flutuante da grade. `PORT=5176 npm run dev` foi validado com Vite, Electron e IPC de sessão na mesma porta. O [relatório 04.2](../04.2-ajustes-funcionais.md) detalha as evidências.
+
 
 ## S-SES e S-TRANS — prioridade imediata, evidência cronológica
 
@@ -32,31 +36,31 @@ Amostras reais registradas (podem já não existir; usar exemplos equivalentes s
 
 ## S-MAP — matriz de implementação versus requisitos
 
-Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). As evidências de arquivo referem-se apenas aos anexos de código enviados na contextualização (`Pasted text(4).txt` main, `Pasted text (2)(1).txt` App, `Pasted text (3)(1).txt` testes). Relatórios históricos do executor e capturas são evidência complementar. Para item P/? conferir o código existente antes de implementar.
+Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). Os itens revisados na retomada do R-042B refletem a árvore atual. Os demais conservam a evidência de anexos, relatórios e capturas anteriores. Para item P/? conferir o código existente antes de implementar.
 
 | ID funcional | Estado conhecido | Evidência / lacuna |
 |---|---|---|
 | F-SES | I, VF, VU Electron isolado; VR manual anterior (VR automática ao vivo pendente) | Ciclo centralizado implementado em `session-access.ts` + `main.ts` + renderer; 27/27 testes e E2E Electron isolado (perfil limpo + reinício) aprovados. |
-| F-NAV | I/P, VF/VU | App: discovery, busca/código, lista histórica, esconder/restaurar board, abas fixáveis, reordenação, foco de chave existente, reabrir fechada, scroll, contagens e favoritos; `Catalog` recebe sort/layout/size/pins/hidden. Testes de descoberta e catálogo. Nova rail com Todas e pin/unpin de board ainda não presente na cópia; conferir hover, texto truncado, Shift+clique, filtro de trancados e lote, split, Ctrl+K. |
+| F-NAV | I, VF, VU Electron | Rail de fixadas, seletor por grade com busca, registro manual validado pela sessão oficial, persistência, remoção, rolagem e catálogos independentes. A fixture cobre registro, recarga, descoberta, fixação, ocultação, restauração e remoção. |
 | F-PUB | I, VF; VR somente fluxo anterior | Fase 04.1: usuário publicou “Teste.” em `/mod/`, fio 52224, post #56555, via revisão oficial/segundo clique; cliente fechou janela, atualizou, navegou e marcou Você. Fase 04.2 relata envio direto sintético, preservação de rascunho e confirmação; `chan:publish`, postingEvents e histórico no App. **Publicação direta real e criação real de fio ainda não confirmadas.** |
 | F-DEL | I, VF | `createDeletion`, `DeleteDialog`, histórico atualizado após resultado; fixtures de exclusão de anexos, fio desaparecido e senha inválida. Exclusão real não testada; confirmar post próprio, confirmação, prova de sucesso e proteção de senha. |
-| F-CMP | I/P, VF/VU | 04: rascunhos por destino, composer compartilhado e prévia; 04.2 centralizado, padrão 820px, testado em 690×650 e 1250×800 com fixtures. Verificar hide automático vazio, fechamento manual, sincronização e geometria persistida entre reinícios; contador, snippets e detalhes de usabilidade. |
-| F-OPT | I relatada, VF parcial | 04.2 Sage/spoiler diretos; Estadobolas opções da board e reativação da última; verificar `no_country`, nonoko, disponibilidade e exclusões mútuas em formulário real. |
-| F-FMT | I/P, VF | Prévia negrito/itálico/sublinhado/riscado/spoiler/código/título/greentext/quotes/links; sete delimitadores confirmados pelo relatório; regras de cores não localizadas na configuração padrão; import JSON customizado relatado, render seguro de cores recebidas. Não presumir todas as variantes nativas validadas. |
-| F-QUO | I relatada, P | App encaminha post e seleção ao composer; relatório 04 confirma quote no cursor, não comprova todos os casos de seleção/multilinha/árvore. |
-| F-ID | I parcial/VF | RGB final repetido (2+ dígitos, ciclo 2 s, reduced motion) relatado e função `repeatedNumber` testada; ID highlight/múltiplos/hover/IDs novos requer conferir `reading.tsx`. Captura RGB não prova demais requisitos. |
-| F-TREE | I, VF/VU | `replyTree`/`visibleReplies`, pai maior referência anterior, recolher/isolar, não duplicar testados; modo árvore visto. Checkbox único e layout novo pendentes; testar atualizações/scroll. |
+| F-CMP | I, VF/VU Electron (`1250×800` e `690×650`) | Compositor embutido centralizado (800 px padrão) e resposta rápida flutuante compartilhando rascunho sem duplicar controles; persistência de posição e dimensões; auto-ocultação quando vazio, respeito a fechamento manual sem perder rascunho, contador e snippets. |
+| F-OPT | I, VF, VU Electron | Sage, Spoiler, Nonoko e seleção de bandeira condicionados ao formulário. Checkbox `no_country` suprime a bandeira automática e foi conferida no código oficial vichan e por fixture. Disponibilidade ao vivo em cada board segue pendente. |
+| F-FMT | I, VF | Sete padrões confirmados no JavaScript capturado do 1500chan. Prévia e realce de sintaxe testados. Ctrl+G e Greentext padrão removidos. Delimitadores personalizados de cores continuam sem confirmação. |
+| F-QUO | I, VF, VU Electron | Número do post insere a referência no cursor e inclui seleção do post como greentext. Fixture cobre a interação e teste cobre seleção multilinha e preservação do texto adjacente. |
+| F-ID | I, VF, VU Electron, VR para amostras | Cores de fundo e texto conferidas em 62 IDs únicos de `/pc/0.json` usando a rotina oficial capturada. Contagem `(n)` no hover inclui OP e respostas do fio, atualiza quando chegam respostas e preserva cores e RGB do número. Múltiplos destaques verificados no Electron. |
+| F-TREE | I, VF/VU Electron | Checkbox único rotulado **Modo árvore** no cabeçalho do fio; `Recolher ramos · Expandir` alinhado à direita da linha de estatísticas somente quando ativo; isolamento de cadeia e preservação de âncora de leitura. |
 | F-MEDIA | I/P, VF/VU Electron isolado, VR manual anterior | S-TRANS endurecido + recarga automática de miniaturas (catálogo/fio) e originais expandidos após confirmação por probe real de mídia; falta observar GIF/vídeo/seek ao vivo pós-recuperação automática. |
 | F-ATT / F-INSP | I/P, VF/VU | Múltiplos sufixos/remoção/metadata parser testados; main tem copiar URL/nome, abrir, download/reuso, App oculta/restaura; relatada inspeção de cópia de saída e local. Conferir cada metadado, multi, spoiler, reordenação, formatos e casos de erro. |
-| F-LIB | I/P, VF/VU | Fase 04 biblioteca existente, selecionar raiz, tags, duplicatas, uso e renomear; Electron confirmou rascunho/restauração, duplicata e symlink recusado. App mostra atalho de pasta mesmo sem pasta; nova preferência de seletor nativo e visibilidade condicional não confirmadas. Import URL na 04 limitada ao próprio chan. |
-| F-EMB | ? / P | Embed identificado na UI em captura, não prova reprodução nem envio exclusivo. Conferir composer e renderer, YouTube/Vocaroo e campo nativo, preservação de modos. |
-| F-STATS | I/P | Ocultar/restaurar board presente em App, trancados em preferências; novo contador de respostas/mídias/IDs e ocultação global de imagens não comprovados. |
+| F-LIB | I, VF/VU Electron | Seletor nativo do sistema por padrão (`attach-source = native`); `/b/ folder` opt-in em Configurações → Anexos e mídias com atalhos na rail, compositor e anexos exibidos somente quando há pasta configurada, botões `−`/`+` de miniatura e desativação sem apagar originais. Extensões avançadas na Fase 07 (`F-LIB2`). |
+| F-EMB | I, VF, VU Electron | Modos Arquivo e Embutir exclusivos no envio com preservação do rascunho inativo. A fixture cobre submissão, URLs e isolamento do player. Reprodução de áudio/vídeo com os provedores ao vivo segue pendente. |
+| F-STATS | I, VF, VU Electron | Estatísticas neutras, restauração de ocultações e preferência global de imagens em Configurações. Fixture cobre ocultação global e comportamento de spoiler na prévia. |
 | F-UPD | I/P, VF | Cache ETag/304 e Retry-After testados; App `Panel` interval, refresh, unread/snapshots. Falta confirmar polling de catálogos, toggle/contagem regressiva independentes, segundo plano e dedup com watch/arquivo. |
-| F-TOAST | P | App exibe `feedback activity` persistente e desfazer; toast temporário com X/timeout sem deslocar layout não implementado nessa cópia. |
+| F-TOAST | I, VU Electron | Aviso transitório no canto inferior direito, pausa em hover e foco, X, desfazer ocultação e expiração em cerca de cinco segundos. A notificação de verificação continua visível quando exige ação. |
 | F-NOT | P | App detecta quotes próprios nos snapshots, guarda chaves e notice. Não comprova central, sino/board, histórico detalhado e acompanhamento de fio fechado. |
 | F-XMAS | ? | Dicionário e decisão disponíveis; implementação não demonstrada. |
-| F-UI | P | 04.1 layout carvão/âmbar observado; App ainda uma sidebar antiga, duplicação Abrir página oficial/voltar, modo árvore por ícone. Usuário mostrou layout antigo. Redesenho três áreas e contratos posteriores pendentes. |
-| F-PREV | I/P | `open()` dedup por tabKey, cache prévias e lookup; conferir ações em lote, todos anexos/hover recursivo, viewport, scroll e leitura. |
+| F-UI | I, VU Electron (`1250×800` e `690×650`) | Três áreas conforme `referencia-original.svg`: rail recolhível, catálogo lateral redimensionável e leitor principal. Botão global **Abrir no site**, retorno compacto **‹ /board/**, checkbox **Modo árvore**, rodapé rolável no fluxo e botões `28×28` topo/fim. |
+| F-PREV | I, VF, VU Electron | Prévia recursiva com formatação, anexos, metadados, rolagem, limite de profundidade e prevenção de ciclos. Electron verifica entrada pelo ponteiro e encadeamento. Abas deduplicadas e ações em lote preservadas. |
 | F-ARC / F-RET / F-SAVE | Planejadas/? | Nenhum arquivo/validação de arquivamento integral fornecido. Não confundir snapshot em memória ou favoritos com cópia offline durável. |
 | F-SEARCH | Planejada/P | Importação do próprio chan existe; múltiplos provedores e interface completa não comprovados. |
 | F-EDIT / F-IMG / F-VID / F-GIF | Planejadas/? | Referências HTML, não código real. Não há validação de edição/exportação, pipeline/codec/licença; IA somente na fase 12. |
@@ -74,9 +78,11 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). As evidência
 
 ## S-NEXT — retomada concreta sem repetir diagnóstico
 
-1. **R-042A consolidado:** `S-TRANS` com bloqueio pré-requisição de redirects externos e `F-SES` centralizado, com **27/27** testes Node, checagem de tipos, build de produção e validação integrada Electron em perfil isolado (`1250×800` e `690×650`, incluindo perfil limpo, cancelamento sem loop, bloqueio pré-voo de redirect externo, prova real de mídia com recarga automática preservando scroll/rascunhos e reinício reutilizando sessão válida). Nenhum log diagnóstico temporário foi deixado no repositório e a sessão real do usuário permanece intacta.
-2. **Validação ao vivo coordenada (quando o usuário desejar):** abrir o cliente na sessão real (confirmando reuso transparente sem janela desnecessária) ou em perfil isolado `--user-data-dir` contra `1500chan.org` ao vivo caso a máscara seja apresentada, observando também GIF/vídeo/seeking (`Range`).
-3. **Ponto exato de continuação — Lote R-042B:** implementar o redesenho aprovado de três áreas (`F-UI` segundo `docs/referencias-visuais/referencia-original.svg`), navegação com todas as boards não ocultas fixadas por padrão + entrada permanente **Todas** (`F-NAV` / `D-NAV`), cabeçalho/estatísticas neutras do fio (`F-STATS`), controles discretos de topo/fim, auto-ocultação do compositor flutuante vazio (`F-CMP`), ações em lote/prévias de abas (`F-PREV`) e seletor nativo por padrão com `/b/ folder` opcional oculta quando não configurada (`F-LIB`). Em seguida, avançar para **R-042C** (restantes funcionais da 04.2, incluindo remoção do atalho `Greentext` em `composer-tools.ts`, `F-EMB`, `F-ID`, `F-UPD`, `F-TOAST`, `F-NOT`, `F-XMAS`) e **R-042D**.
+1. **R-042A consolidado e commitado em `05102ae`:** transporte manual com bloqueio pré-requisição de redirects externos e ciclo centralizado `F-SES` validados (**27/27** testes + Electron isolado).
+2. **R-042B na árvore de trabalho, aguardando revisão do usuário.** Passaram 35 testes, a checagem de tipos, o build e a validação Electron isolada em `1250×800` e `690×650`. O escopo das verificações consta no [relatório da fase 04.2](../04.2-ajustes-funcionais.md).
+3. **R-042C.1 e correção de salvamento concluídos na árvore para revisão.** Passaram 40 testes, tipos, build e checagem do diff. No Electron isolado em `690×650` e `1250×800`, foram conferidos seletor, registro manual, contagem de IDs em hover, cores, resposta nova destacada, citação, prévia recursiva, gravação real em arquivo temporário, cancelamento silencioso, destino existente, envio confirmado e exclusão. O diálogo nativo, os provedores externos e o servidor de postagem/exclusão foram simulados. Nenhum post real foi alterado.
+4. **Pendências.** A verificação de formas de publicação/configurações por board e a reprodução dos provedores ao vivo continuam sem validação. A página pública usada para conferir o formulário redirecionou para a verificação. R-042C.2 e etapas posteriores permanecem pendentes, incluindo F-UPD, F-NOT, F-XMAS e o gerenciador de downloads da Fase 11.
+
 
 ## Checklist de aceite da fase 04.2 (a executar conforme lacunas)
 
@@ -84,9 +90,10 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). As evidência
 - [ ] Publicar resposta diretamente ou fallback justificado; criar fio; exclusão post/anexos/fio próprios e erro de senha/incerteza. Teste real apenas com ação deliberada do usuário.
 - [ ] Composer e resposta rápida: rascunhos entre abas/reinício, posição/altura/largura, vazio/fechamento manual, citação no cursor com seleção, formatos/syntax/preview, Sage/nonoko/spoiler/Estadobolas, anexos e nomes.
 - [ ] Embeds nativos: reprodução e modo Arquivo/Embutir exclusivo, sem autoplay e respeitando capacidade da board.
-- [ ] Catálogo e leitor: boards Todas/fixar/desafixar/ocultar/ordenar/restaurar, catálogo independente do fio, pin/ordenação/busca/Shift+clique/trancados/expansão de texto, ID destaque e contagem, RGB, árvore, ramos, quote recursiva, scroll, abas/foco/lote.
+- [ ] Catálogo e leitor: Explorar boards/registro manual/fixar/desafixar/ocultar/ordenar/restaurar, catálogo independente do fio, pin/ordenação/busca/Shift+clique/trancados/expansão de texto, ID destaque e contagem, RGB, árvore, ramos, quote recursiva, scroll, abas/foco/lote.
 - [ ] Atualização manual/automática de catálogos/fios, intervalos independentes, contador, sem polling duplicado, não lidos e estados de erro. Estatísticas compactas reais.
-- [ ] Toast expira/dispensa/undo sem deslocar conteúdo; notificações quotes mesmo aba fechada, sino opcional, contexto/dedup/lidas, sem avisos banais.
+- [x] Toast expira, pode ser dispensado e permite desfazer a ocultação sem deslocar conteúdo.
+- [ ] Notificações de quotes mesmo com aba fechada, sino opcional, contexto, deduplicação e leitura.
 - [ ] Filtro natalino: toggle off/on sem modificar publicação ou armazenado, dicionário e limitações.
 - [ ] Layout fiel ao SVG e D-NAV; dois painéis recolhíveis, resize, narrow/wide, único checkbox, Catálogo, Abrir no site global, footer no fluxo, topo/fim sem cobrir controles.
 - [ ] Seletor nativo default e /b/ folder opt-in; inspeção sem anexar, atalho condicional, dados e arquivos de origem preservados.

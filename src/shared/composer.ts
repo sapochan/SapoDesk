@@ -1,3 +1,5 @@
+import { embedLink, parseEmbed } from './embed'
+
 export interface DraftFile {
   id: string
   original: string
@@ -26,6 +28,8 @@ export interface Draft {
   spoiler: boolean
   flag: string
   embed: string
+  mediaMode?: 'file' | 'embed'
+  noCountry?: boolean
   files: DraftFile[]
 }
 
@@ -36,6 +40,7 @@ export interface FormOptions {
   flags: { value: string; label: string }[]
   spoiler: boolean
   embed: boolean
+  noCountry?: { checked: boolean }
   password: boolean
   files: number
   formats: string[]
@@ -75,6 +80,34 @@ export interface LocalListing { root: string; rootId: string; entries: LocalEntr
 
 export const emptyDraft: Draft = {
   body: '', subject: '', email: '', flag: '', embed: '', spoiler: false, files: [],
+}
+
+export function draftMediaMode(draft: Draft): 'file' | 'embed' {
+  return draft.mediaMode ?? (draft.embed.trim() && !draft.files.length ? 'embed' : 'file')
+}
+
+export function submissionMedia(draft: Draft): Pick<Draft, 'embed' | 'files' | 'spoiler'> {
+  if (draftMediaMode(draft) === 'file') return { embed: '', files: draft.files, spoiler: draft.spoiler && !!draft.files.length }
+  const link = draft.embed.trim()
+  const embed = link ? parseEmbed(link) : undefined
+  if (link && !embed) throw new Error('Informe um link válido do YouTube ou Vocaroo.')
+  return { embed: embed ? embedLink(embed) : '', files: [], spoiler: false }
+}
+
+export function draftWithFormOptions(draft: Draft, options?: FormOptions): Draft {
+  if (!options) return draft
+  return {
+    ...draft,
+    email: options.email.includes(draft.email) ? draft.email : '',
+    flag: options.flags.some(flag => flag.value === draft.flag) ? draft.flag : '',
+    noCountry: options.noCountry ? draft.noCountry : undefined,
+    spoiler: options.spoiler && draft.spoiler,
+  }
+}
+
+export function hasDraftContent(draft?: Draft): boolean {
+  if (!draft) return false
+  return Boolean(draft.body.trim() || draft.subject.trim() || draft.embed.trim() || draft.files.length)
 }
 
 export const mimeByExtension: Readonly<Record<string, string>> = {
