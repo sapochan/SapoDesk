@@ -1,0 +1,139 @@
+import type { MediaEmbed } from './embed'
+import type { DeletionTarget, Draft, DraftFile, FormOptions, LocalListing, PostingEvent, PostingTarget } from './composer'
+
+export interface Board {
+  code: string
+  name: string
+}
+
+export interface BoardDiscovery {
+  boards: Board[]
+  source: 'navigation' | 'historical'
+  warning?: string
+}
+
+export interface Attachment {
+  name: string
+  kind: 'image' | 'video' | 'audio' | 'document'
+  url: string
+  thumbnail: string
+  spoiler: boolean
+  storedName?: string
+  uploadedName?: string
+  format?: string
+  size?: number
+  hash?: string
+  duration?: number
+  thumbnailWidth?: number
+  thumbnailHeight?: number
+  width?: number
+  height?: number
+}
+
+export interface Quote {
+  board: string
+  threadId: number
+  postId: number
+}
+
+export interface CommentPart {
+  text: string
+  quote?: Quote
+  styles?: CommentStyle[]
+  color?: string
+  backgroundColor?: string
+  href?: string
+}
+
+export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'heading'
+
+export interface Post {
+  id: number
+  author: string
+  authorId?: string
+  subject: string
+  embedded?: boolean
+  embed?: MediaEmbed
+  timestamp: number | null
+  comment: CommentPart[]
+  attachments: Attachment[]
+}
+
+export interface ThreadSummary {
+  board: string
+  id: number
+  op: Post
+  replies: number | null
+  activity: number | null
+  attachmentCount: number
+  locked?: boolean
+}
+
+export interface Thread {
+  board: string
+  id: number
+  op: Post
+  replies: Post[]
+}
+
+/** Native board-page preview, never a complete thread snapshot. */
+export interface BoardPage {
+  board: string
+  page: number // zero-based, in native server order
+  hasNext: boolean
+  threads: { thread: Thread; totalReplies: number | null }[]
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; verificationRequired?: boolean }
+
+export type SessionAccessState = 'ok' | 'verification-required' | 'verifying' | 'restored'
+
+export interface SessionEvent {
+  state: SessionAccessState
+  windowOpen: boolean
+  revision: number
+  message?: string
+}
+
+export interface LibraryStatus {
+  configured: boolean
+  name?: string
+}
+
+export interface ChanClient {
+  validateBoard(code: string): Promise<Result<Board>>
+  discover(): Promise<Result<BoardDiscovery>>
+  catalog(board: string): Promise<Result<ThreadSummary[]>>
+  boardPage(board: string, page: number): Promise<Result<BoardPage>>
+  thread(board: string, id: number): Promise<Result<Thread>>
+  openSite(board?: string, threadId?: number, view?: number | 'catalog'): Promise<Result<void>>
+  verification(): Promise<Result<void>>
+  sessionState(): Promise<Result<SessionEvent>>
+  sessionEvents(handler: (event: SessionEvent) => void): () => void
+  copyMediaText(text: string): Promise<Result<void>>
+  openEmbed(url: string): Promise<Result<void>>
+  openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
+  downloadMedia(url: string, name: string): Promise<Result<boolean>>
+  retryMedia(): Promise<Result<boolean>>
+  mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
+  formOptions(target: PostingTarget): Promise<Result<FormOptions>>
+  publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  reviewPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  postingEvents(handler: (event: PostingEvent) => void): () => void
+  deleteOwn(target: DeletionTarget, password: string): Promise<Result<DeletionTarget>>
+  forgetPassword(): Promise<Result<void>>
+  passwordAvailable(): Promise<Result<boolean>>
+  chooseAttachments(): Promise<Result<DraftFile[]>>
+  addAttachment(name: string, bytes: ArrayBuffer): Promise<Result<DraftFile>>
+  importAttachment(url: string, name?: string): Promise<Result<DraftFile>>
+  chooseLibrary(): Promise<Result<string | undefined>>
+  libraryStatus(): Promise<Result<LibraryStatus>>
+  clearLibrary(): Promise<Result<void>>
+  listLibrary(relative: string, offset: number, search: string, sort: string, prioritized?: string[], tagged?: string[]): Promise<Result<LocalListing>>
+  libraryDuplicates(relative: string): Promise<Result<string[][]>>
+  attachLibrary(relative: string[]): Promise<Result<DraftFile[]>>
+  saveLibrary(relative: string, url: string, name: string): Promise<Result<string>>
+  createFolder(relative: string, name: string): Promise<Result<void>>
+  renameLibrary(relative: string, name: string): Promise<Result<string>>
+  openLibrary(relative: string): Promise<Result<void>>
+}
