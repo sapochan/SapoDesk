@@ -2,7 +2,7 @@
   <img width="850" alt="SapoDesk" src="https://github.com/user-attachments/assets/1e6f8fc3-64de-4bbb-89d9-4bfd5c161385" />
 </p>
 
-O SapoDesk é um cliente não oficial para o 1500chan que reúne ferramentas de navegação, edição de mídias, arquivamento e personalização em uma única aplicação, preservando as funcionalidades do vanilla.
+O SapoDesk é um cliente para o 1500chan que reúne ferramentas de navegação, edição de mídias, arquivamento e personalização em uma única aplicação, preservando as funcionalidades do vanilla.
 
 ## Funcionalidades
 
