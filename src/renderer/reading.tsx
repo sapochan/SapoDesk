@@ -1,3 +1,4 @@
+import { editMedia } from './open-editor'
 import { christmas, christmasParts } from '../shared/christmas'
 import { YoutubeCover } from './YoutubeCover'
 import { ArchiveContext } from './ArchiveContext'
@@ -297,6 +298,12 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       event.dataTransfer.effectAllowed = 'copy'
       event.dataTransfer.setData('application/x-sapo-post', JSON.stringify({ url: file.url, name: original }))
     }}
+    onContextMenu={event => {
+      if (!file.url || !['image','video'].includes(file.kind)) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.querySelector<HTMLButtonElement>('.media-caption button[aria-expanded="false"]')?.click()
+    }}
     className={'attachment' + (showOriginal && ready ? ' expanded' : '')}
     style={{ '--thumb-width': (reservedWidth ?? limit) + 'px' } as CSSProperties}>
     <figcaption className="media-caption">
@@ -314,7 +321,19 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
         </div>
         {file.uploadedName && <MenuAction onClick={() => { close(); void mediaAction(() => window.chan.copyMediaText(file.uploadedName!)) }}>Copiar nome original</MenuAction>}
         <MenuAction onClick={() => { close(); void mediaAction(() => window.chan.copyMediaText((file.originalUrl ?? file.url).replace('chan-media://1500chan', 'https://1500chan.org'))) }}>Copiar URL da mídia</MenuAction>
+        {file.url && file.kind === 'image' && <MenuAction onClick={() => {
+          close()
+          void mediaAction(async () => {
+            const copy = await window.chan.editorCopyImage(file.url)
+            if (copy.ok) downloadFeedback('Imagem copiada.')
+            return copy
+          })
+        }}>Copiar imagem</MenuAction>}
         {!archived && <MenuAction icon="external" onClick={() => { close(); void mediaAction(() => window.chan.openMedia(file.url)) }}>Abrir original</MenuAction>}
+        {file.url && ['image','video'].includes(file.kind) && <MenuAction icon="cut"
+          onClick={() => { close(); editMedia({ input: { kind:'post', url:file.url } }) }}>Editar</MenuAction>}
+        {file.url && file.kind === 'video' && /^(mp4|webm)$/i.test(file.format || file.name.split('.').pop() || '') &&
+          <MenuAction icon="cut" onClick={() => { close(); editMedia({gif:true, input:{ kind:'post', url:file.url }}) }}>Converter em GIF</MenuAction>}
         {file.url && <MenuAction icon="down" onClick={() => { close(); void download(false) }}>Salvar como…</MenuAction>}
         {file.url && reuse && <MenuAction icon="attach" onClick={() => { close(); reuse() }}>Reutilizar no rascunho</MenuAction>}
         {file.url && save && <MenuAction icon="down" onClick={() => { close(); save() }}>Salvar na /b/ folder</MenuAction>}

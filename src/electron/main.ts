@@ -1,3 +1,4 @@
+import { mediaEditor } from './editor'
 import { imageImports } from './image-import'
 import { embedLink, parseEmbed } from '../shared/embed'
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron'
@@ -106,6 +107,8 @@ function createWindow(onClose: () => void) {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.webContents.on('will-redirect', event => event.preventDefault())
+  window.webContents.on('did-navigate', onClose)
+  window.webContents.on('render-process-gone', onClose)
   window.on('closed', () => { mainWindow = null; onClose() })
   void (development ? window.loadURL(rendererUrl) : window.loadFile(rendererFile)).catch(console.error)
 }
@@ -255,6 +258,21 @@ void app.whenReady().then(() => {
     }, archive.resolve)
   const { downloadOriginal } = downloads
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
+  const editor = mediaEditor(() => mainWindow, library, downloads)
+  register('chan:editor-open', editor.open)
+  register('chan:editor-open-drop', editor.openDrop)
+  register('chan:editor-add-frames', editor.addFrames)
+  register('chan:editor-copy-image', editor.copyImage)
+  register('chan:editor-copy-png', editor.copyPng)
+  register('chan:editor-choose-save', editor.chooseSave)
+  register('chan:editor-render', editor.render)
+  register('chan:editor-frame-image', editor.frameImage)
+  register('chan:editor-publish', editor.publish)
+  register('chan:editor-step', editor.step)
+  register('chan:editor-thumb', editor.thumb)
+  register('chan:editor-cancel', editor.cancel)
+  register('chan:editor-close', editor.close)
+  register('chan:editor-release', editor.release)
   const images = imageImports(rendererUrl, () => mainWindow, library, downloads)
   register('chan:image-search', images.search)
   register('chan:image-import', images.start)
@@ -367,7 +385,11 @@ void app.whenReady().then(() => {
       let path: string
       let mime: string
       if (url.host === 'import') return images.preview(request.url) ?? new Response(null, { status: 404 })
-      if (url.host === 'archive') {
+      if (url.host === 'editor' && parts.length === 1) {
+        const item = editor.resolve(parts[0])
+        path = item.path
+        mime = item.mime
+      } else if (url.host === 'archive') {
         const saved = archive.resolve(request.url)
         path = saved.path
         mime = saved.mime
@@ -399,7 +421,7 @@ void app.whenReady().then(() => {
       }
       const headers = new Headers({ 'Content-Type': mime, 'Content-Length': String(end - start + 1),
         'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff' })
-      if (url.host === 'archive') {
+      if (url.host === 'archive' || url.host === 'editor') {
         headers.set('Access-Control-Allow-Origin', development ? new URL(rendererUrl).origin : 'null')
         headers.set('Cache-Control', 'no-store')
       }
@@ -412,7 +434,8 @@ void app.whenReady().then(() => {
     }
   })
 
-  createWindow(images.close)
-  app.on('activate', () => { if (!mainWindow) createWindow(images.close) })
+  const close = () => { images.close(); void editor.closeAll() }
+  createWindow(close)
+  app.on('activate', () => { if (!mainWindow) createWindow(close) })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

@@ -224,6 +224,19 @@ textarea { min-height: 60px; }
   background: #20242c;
   color: #9da5b1;
 }
+.editor-tab { position: relative; overflow: hidden; }
+.editor-tab .tab-label svg { color: var(--accent); width: 15px; flex: none; }
+.editor-tab .tab-label i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: none; }
+.editor-tab small { flex: none; color: var(--accent); font-size: 10px; font-variant-numeric: tabular-nums; }
+.editor-tab progress {
+  position: absolute; inset: auto 0 0; width: 100%; height: 3px; pointer-events: none;
+  appearance: none; border: 0;
+}
+.editor-tab progress::-webkit-progress-bar { background: #3e424b; }
+.editor-tab progress::-webkit-progress-value { background: var(--accent); }
+.editor-tab progress:indeterminate::-webkit-progress-bar {
+  background: repeating-linear-gradient(120deg, var(--accent) 0 4px, #715d3d 4px 8px);
+}
 .tab:hover { background: #292e38; color: var(--text); }
 .tab.selected {
   background: #292d35;
@@ -241,7 +254,7 @@ textarea { min-height: 60px; }
   text-align: left;
   overflow: hidden;
 }
-.tab-label > span:first-of-type {
+.tab-label > span:first-of-type, .tab-label .editor-filename {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,0 +1,101 @@
+.media-editor .paint-tools { display:flex; flex-direction:column; gap:2px; padding:5px; overflow:auto; }
+.media-editor .paint-tools button {
+  display:flex; align-items:center; gap:7px; padding:3px 6px; font-size:12px; line-height:18px;
+  text-align:left; justify-content:flex-start; white-space:nowrap;
+}
+.paint-tools svg { width:16px; height:16px; flex:none; }
+.media-editor .paint-tools button:is(:nth-child(4),:nth-child(7),:nth-child(11),:nth-child(15)) {
+  margin-top:4px;
+}
+.media-editor .paint-stage {
+  display:grid; place-items:center; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+  position:relative; overflow:hidden; padding:0 0 30px; user-select:none; touch-action:none; cursor:crosshair; outline:0;
+}
+.paint-stage > span { position:absolute; }
+.paint-paper {
+  position:relative; background:repeating-conic-gradient(#393e47 0 25%, #292e35 0 50%) 0 0 / 16px 16px;
+  box-shadow:0 0 0 1px #0009, 0 2px 12px #0005;
+}
+.paint-board { display:block; width:100%; height:100%; }
+.media-editor .paint-select { cursor:default; }
+.media-editor .paint-pan { cursor:grab; }
+.media-editor .paint-pan:active { cursor:grabbing; }
+.media-editor .paint-text { cursor:text; }
+.media-editor .paint-zoom {
+  position:absolute; bottom:5px; display:flex; align-items:center; gap:2px; background:var(--nav);
+  padding:2px; border:1px solid var(--line); border-radius:5px; cursor:default;
+}
+.media-editor .paint-zoom button { padding:2px 8px; min-height:20px; line-height:16px; font-size:12px; }
+.paint-selection {
+  box-sizing:border-box; position:absolute; border:1px dashed #fff; box-shadow:0 0 0 1px #000a; pointer-events:none;
+}
+.paint-select .paint-selection,.paint-text .paint-selection { cursor:move; pointer-events:auto; }
+.paint-mask { box-shadow:0 0 0 1px #000a,0 0 0 50000px #0009; pointer-events:auto; cursor:move; }
+.paint-mask::after,.paint-mask::before {
+  position:absolute; inset:33.333% 0; border-block:1px solid #fff8; content:""; pointer-events:none;
+}
+.paint-mask::before { inset:0 33.333%; border:0; border-inline:1px solid #fff8; }
+.paint-selection i { position:absolute; width:10px; height:10px; border:1px solid #0009; background:var(--accent); cursor:nwse-resize; pointer-events:auto; }
+.paint-selection i[data-corner="nw"] { top:-5px; left:-5px; }
+.paint-selection i[data-corner="ne"] { top:-5px; right:-5px; cursor:nesw-resize; }
+.paint-selection i[data-corner="sw"] { bottom:-5px; left:-5px; cursor:nesw-resize; }
+.paint-selection i[data-corner="se"] { bottom:-5px; right:-5px; }
+.media-editor .paint-props { display:flex; flex-direction:column; gap:7px; overflow:auto; }
+.media-editor .paint-props > * { flex:none; min-width:0; }
+.media-editor .paint-props p { color:var(--secondary); font-size:12px; }
+.media-editor .paint-props label { display:flex; gap:5px; justify-content:space-between; align-items:center; }
+.media-editor .paint-props label:has([type=checkbox]) { justify-content:flex-start; }
+.media-editor .paint-props input[type=number] { width:74px; }
+.media-editor .paint-props input[type=range] { width:100%; margin-inline:0; }
+.media-editor .paint-props input[type=color] { width:56px; padding:0; cursor:pointer; }
+.media-editor .paint-props select { flex:1; min-width:0; }
+.media-editor .paint-props textarea { width:100%; resize:vertical; }
+.paint-row { display:flex; gap:4px; }
+.paint-row button { flex:1; min-width:0; }
+.paint-layer-actions { flex-wrap:wrap; }
+.media-editor .paint-layer-actions button { min-width:max-content; }
+.media-editor .paint-row .paint-swatch { padding:0; min-width:0; border:1px solid #fff4; height:21px; }
+.media-editor .paint-row .paint-swatch:hover { outline:1px solid var(--accent); }
+.paint-layers { margin-top:6px; border-top:1px solid var(--line); padding-top:8px; }
+.paint-layers h2 { margin-bottom:5px; }
+.media-editor .paint-layers button { flex:1; min-width:0; cursor:grab; text-align:left; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.paint-checks { display:flex; flex-wrap:wrap; gap:6px; }
+@container pane (max-width:900px) {
+  .media-editor .paint-tools { padding:3px; }
+  .media-editor .paint-tools button { padding:3px 2px; font-size:11px; justify-content:center; }
+  .paint-tools svg { display:none; }
+}
+@container pane (max-width:600px) {
+  .media-editor .paint-tools button { gap:0; font-size:0; line-height:0; padding:5px 0; }
+  .paint-tools svg { display:block; }
+  .media-editor .paint-zoom button { padding-inline:5px; font-size:11px; }
+  .media-editor .paint-props label { font-size:11px; }
+  .media-editor .paint-props input[type=number] { width:65px; }
+  .media-editor .paint-props input[type=color] { width:40px; }
+}
+
+.paint-geometry summary { cursor:pointer; color:var(--secondary); }
+.paint-geometry label { margin-block:5px; }
+.media-editor .paint-layer-actions button { padding:4px; flex:auto; }
+.paint-layers>div,.paint-order>div { display:flex; gap:3px; align-items:center; margin-top:3px; cursor:grab; }
+.paint-layers>div:has(:not(:checked)[type=checkbox]) button { opacity:.6; text-decoration:line-through; }
+.paint-order { max-height:130px; overflow:auto; }
+.paint-order span { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.media-editor .paint-order button { padding:4px 6px; }
+.media-editor .paint-compare {
+  grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(0,1fr);
+  padding:35px 8px 8px; gap:10px; cursor:default;
+}
+.media-editor .paint-compare.stacked { grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(2,minmax(0,1fr)); row-gap:36px; }
+.paint-original { position:relative; width:100%; height:100%; min-height:0; display:grid; place-items:center; }
+.paint-original img { width:100%; height:100%; min-height:0; object-fit:contain; position:absolute; inset:0; }
+.paint-compare :is(.paint-before,.paint-after) {
+  top:9px; left:25%; transform:translateX(-50%); color:var(--secondary); font-weight:600;
+}
+.paint-compare .paint-after { left:75%; }
+.paint-compare.stacked :is(.paint-before,.paint-after) { left:50%; }
+.paint-compare.stacked .paint-after { top:calc(50% + 3px); }
+@container pane (max-width: 680px) {
+  .media-editor .paint-row button { padding-inline:4px; }
+  .media-editor .paint-layer-actions button { padding:3px; font-size:11px; }
+}

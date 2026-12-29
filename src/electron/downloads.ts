@@ -64,7 +64,7 @@ export function createDownloads(profile: string, system: string, get: (url: URL,
     return { url, path: undefined }
   }
 
-  const downloadOriginal = async (value: unknown) => {
+  const downloadOriginal = async (value: unknown, signal?: AbortSignal) => {
     const { url, path } = original(value)
     const filename = decodeURIComponent(url.pathname.split('/').at(-1)!)
     if (path) {
@@ -79,7 +79,7 @@ export function createDownloads(profile: string, system: string, get: (url: URL,
         } finally { await file.close() }
       } catch { throw new Error('Não foi possível ler o arquivo salvo.') }
     }
-    const response = await get(url, AbortSignal.timeout(60000))
+    const response = await get(url, AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]))
     const mime = mimeByExtension[extension(filename)]
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     if (response.status !== 200 || !response.body || !compatibleMediaType(type, mime)) {

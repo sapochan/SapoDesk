@@ -1,3 +1,4 @@
+import { editMedia, editable } from './open-editor'
 import { transferredLinks } from '../shared/internet'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -73,6 +74,12 @@ export function MediaLibrary({ searchTarget, close, add, folder, setFolder, dest
   const { picked, listing, paths, rows, view: current, prefix: key } = pane
   const { path, mode, filter } = current
   const token = listing?.token ?? ''
+  const canEdit = (row: Entry) => !row.directory && editable(mimeByExtension[extension(row.name)] ?? '')
+  function editLibraryFile(row: Entry, gif=false) {
+    view(undefined)
+    editMedia({ gif, target:searchTarget, folder:parentOf(row.relative), token,
+      input:{ kind:'library', path:row.relative, token, version:row.version } })
+  }
   const media = useMemo(() => rows.filter(row => row.preview), [rows])
   const position = media.findIndex(row => row.relative === viewer)
   const viewed = media[position]
@@ -619,6 +626,9 @@ export function MediaLibrary({ searchTarget, close, add, folder, setFolder, dest
       ...(picked.length ? [
         ...(picked.length === 1 ? [['Abrir', () => open(pane, picked[0])],
           ['Abrir origem', () => pane.navigate(parentOf(paths[0]), 0, paths[0])]] : []),
+        ...(picked.length === 1 && canEdit(picked[0]) ? [['Editar', () => editLibraryFile(picked[0])]] : []),
+        ...(picked.length === 1 && !picked[0].directory && /\.(mp4|webm)$/i.test(picked[0].name)
+          ? [['Converter em GIF', () => editLibraryFile(picked[0],true)]] : []),
         ...(compatible.length ? [['Anexar (' + compatible.length + ')', () => void attach(picked)]] : []),
         ['Copiar', () => saveClip(false), 'Ctrl+C'], ['Recortar', () => saveClip(true), 'Ctrl+X'],
         ['Duplicar', () => void operate({ kind: 'duplicate', paths })],
@@ -651,6 +661,7 @@ export function MediaLibrary({ searchTarget, close, add, folder, setFolder, dest
     {viewed?.preview && <MediaViewer file={{ name: viewed.name, url: viewed.preview, size: viewed.size,
       mime: mimeByExtension[extension(viewed.name)] ?? '' }} close={() => view(undefined)}
       first={!position} last={position === media.length - 1} move={step => view(media[position + step]?.relative ?? viewer)}
-      actions={<button className="secondary" onClick={() => void attach([viewed])}>Anexar</button>} />}
+      actions={<>{canEdit(viewed) && <button className="secondary" onClick={() => editLibraryFile(viewed)}>Editar</button>}
+        <button className="secondary" onClick={() => void attach([viewed])}>Anexar</button></>} />}
   </section>
 }

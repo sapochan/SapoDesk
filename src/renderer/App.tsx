@@ -1,3 +1,5 @@
+import { editMedia } from './open-editor'
+import { confirmCloseEditors, EditorHost, editorPrefix, EditorSession, EditorTabLabel, useEditorRequests } from './EditorHost'
 import { InternetImports } from './InternetImports'
 import type { ArchiveEntry } from '../shared/archive'
 import { ArchiveContext } from './ArchiveContext'
@@ -46,7 +48,9 @@ function localLabel(board: string) {
   catch { return 'Cópia local' }
 }
 
-const labelFor = (target: Target) => target.board === SAVED ? 'Salvos' : target.board === OVERBOARD ? 'Overboard'
+const readingTabs = (tabs: Tab[]) => tabs.filter(tab => !tab.editor)
+const readingKey = (key: string) => key.startsWith(editorPrefix) ? undefined : key
+const labelFor = (target: Tab) => target.editor ? target.editor.read().name : target.board === SAVED ? 'Salvos' : target.board === OVERBOARD ? 'Overboard'
   : target.board.startsWith(LOCAL) ? localLabel(target.board)
   : '/' + target.board + '/' + (target.threadId === undefined ? '' : ' #' + target.threadId)
 const initialPreferences: CatalogPreferences = { sort: 'activity', layout: 'list', size: 210 }
@@ -101,8 +105,8 @@ export function App() {
   const [mediaFolder, setMediaFolder] = useLocal('library-location', '')
   const [revisions, setRevisions] = useState<Record<string, number>>({})
   const eventHandler = useRef<(event: PostingEvent) => void>(() => {})
-  const [tabs, setTabs] = useLocal<Tab[]>('tabs', [])
-  const [active, setActive] = useLocal<string>('active', '')
+  const [tabs, setTabs] = useLocal<Tab[]>('tabs', [], [], readingTabs)
+  const [active, setActive] = useLocal<string>('active', '', '', readingKey)
   const [closed, setClosed] = useLocal<Tab[]>('closed', [])
   const positions = useDeferredMap<Position>('positions')
   const [hidden, setHidden] = useLocal<Saved[]>('hidden', [])
@@ -185,7 +189,7 @@ export function App() {
     [favorites],
   )
   const localOnly = catalogCollapsed && !!tabs.length && !boardPickerAnchor &&
-    tabs.every(tab => tab.board === SAVED || tab.board.startsWith(LOCAL))
+    tabs.every(tab => tab.editor || tab.board === SAVED || tab.board.startsWith(LOCAL))
   const registeredBoards = useMemo(() => {
     const boards = discovery?.boards ?? (localOnly ? lastBoards : [])
     const official = new Set(boards.map(board => board.code))
@@ -196,12 +200,17 @@ export function App() {
     [boardPins, registeredBoards, hiddenBoards, legacyFavoriteBoardCodes],
   )
 
+  const readers = useMemo(() => readingTabs(tabs), [tabs])
   const ordered = useMemo(
     () => [...tabs].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)),
     [tabs],
   )
   const shownActive = tabs.some(tab => tabKey(tab) === active) ? active : ordered[0] ? tabKey(ordered[0]) : ''
   const activeTab = ordered.find(tab => tabKey(tab) === shownActive)
+  const tabStrip = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    tabStrip.current?.querySelector('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [shownActive, manager])
   useEffect(() => {
     if (activeTab && !activeTab.board.startsWith('@') && activeTab.threadId === undefined) {
       setBoardModes(previous => previous[activeTab.board] ? previous : { ...previous, [activeTab.board]: preferredBoardMode })
@@ -253,7 +262,7 @@ export function App() {
     },
   })
   const { updates, snapshots, rememberThread, busy: loading, errors, refresh: load, catalog, forget, threadAuto, catalogAuto, observePage,
-    newlySeen, setNewlySeen, inbox, setInbox, bell } = useUpdates(own, tabs, manager ? '' : shownActive,
+    newlySeen, setNewlySeen, inbox, setInbox, bell } = useUpdates(own, readers, manager || activeTab?.editor ? '' : shownActive,
     catalogCollapsed ? '' : effectiveCatalogBoard, boardModes, preferredBoardMode, verificationPending, overboards, archive.targets, archive.observe)
   const over = useOverboard(overboards, overActive, modeFor(OVERBOARD) === 'board', preferences, snapshots, loading, errors, hidden, pins)
   function chooseOverboards(codes: string[]) {
@@ -419,13 +428,17 @@ export function App() {
   }
 
   function close(tab: Tab) {
+    if (!confirmCloseEditors([tab])) return
     const key = tabKey(tab)
     const index = ordered.findIndex(item => tabKey(item) === key)
     if (shownActive === key) {
-      const next = ordered[index + 1] ?? ordered[index - 1]
+      const origin = tab.editor && ordered.find(item => tabKey(item) === tab.editor!.origin)
+      const next = origin ?? ordered[index + 1] ?? ordered[index - 1]
+      if (!manager && tab.editor?.via === 'library' && composer.libraryConfigured) setManager('media')
       setActive(next ? tabKey(next) : '')
     }
     setTabs(items => items.filter(item => tabKey(item) !== key))
+    if (tab.editor) return
     setPreload(items => items.filter(item => item !== key))
     setClosed(items => [tab, ...items.filter(item => tabKey(item) !== key)].slice(0, 12))
     consumeJump(key)
@@ -434,7 +447,7 @@ export function App() {
 
   function batchCloseTabs(referenceKey: string, mode: BatchTabCloseMode) {
     const { remaining, closed: removed } = closeTabsBatch(ordered, referenceKey, mode, unread)
-    if (!removed.length) return
+    if (!removed.length || !confirmCloseEditors(removed)) return
     const removedKeys = new Set(removed.map(tabKey))
     if (removedKeys.has(shownActive)) {
       const keep = remaining.find(tab => tabKey(tab) === referenceKey) ?? remaining[0]
@@ -442,7 +455,7 @@ export function App() {
     }
     setTabs(items => items.filter(item => !removedKeys.has(tabKey(item))))
     setPreload(items => items.filter(key => !removedKeys.has(key)))
-    setClosed(items => [...removed.reverse(), ...items.filter(item => !removedKeys.has(tabKey(item)))].slice(0, 12))
+    setClosed(items => [...readingTabs(removed).reverse(), ...items.filter(item => !removedKeys.has(tabKey(item)))].slice(0, 12))
     removedKeys.forEach(consumeJump)
     forget(removedKeys)
   }
@@ -606,13 +619,23 @@ export function App() {
   }
 
   const currentDraft = libraryOwner && !tabs.some(tab => tabKey(tab) === libraryOwner) ? undefined : libraryTarget
+  // Na Board e no Overboard o painel que contém a resposta rápida pode ser
+  // diferente do fio de destino, inclusive se esse fio também tiver uma aba.
+  function draftOwner(target: Target) {
+    const key = tabKey(target)
+    const aux = composer.auxFloatingTarget
+    if (activeTab && !activeTab.editor && aux && tabKey(aux) === key &&
+        (!aux.threadId || !activeTab.threadId && (activeTab.board === aux.board ||
+          activeTab.board === OVERBOARD && overboards.includes(aux.board)))) return shownActive
+    return readers.some(tab => tabKey(tab) === key) ? key : undefined
+  }
   function selectDraft(target?: Target) {
     chooseDraft(false)
     setLibraryTarget(target)
-    const owner = target && (overActive && overboards.includes(target.board) ? activeTab
-      : tabs.find(tab => tabKey(tab) === tabKey(target)) ??
-      tabs.find(tab => tab.board === target.board && tab.threadId === undefined))
-    setLibraryOwner(owner && tabKey(owner))
+    const board = target && tabs.find(tab => tab.board === target.board && tab.threadId === undefined)
+    const owner = target && (overActive && overboards.includes(target.board) ? shownActive
+      : draftOwner(target) ?? (board && tabKey(board)))
+    setLibraryOwner(owner)
     if (target) void composer.loadOptions(target)
   }
   function library(target?: Target) {
@@ -737,7 +760,8 @@ export function App() {
 
   function startNewThread(board: string) {
     if (!board) return
-    if (!manager && !activeTab) {
+    if (activeTab?.editor || !manager && !activeTab) {
+      if (activeTab?.editor) open({ board })
       composer.activate({ board }, true, false)
     } else {
       const existingBoardTab = ordered.find(tab => tab.board === board && tab.threadId === undefined)
@@ -789,7 +813,28 @@ export function App() {
     : ''
   const auxTarget = composer.auxFloatingTarget
   const auxKey = auxTarget ? tabKey(auxTarget) : ''
-  const showAuxFloating = auxTarget && auxTarget.threadId === undefined && auxKey !== activeReaderTargetKey
+  const showAuxFloating = !activeTab?.editor && auxTarget && auxTarget.threadId === undefined && auxKey !== activeReaderTargetKey
+  const draftTargets = useMemo(() => {
+    const targets = ordered.filter(tab => !tab.board.startsWith('@'))
+    if (effectiveCatalogBoard && !targets.some(tab => tab.board === effectiveCatalogBoard && !tab.threadId)) {
+      targets.push({ board: effectiveCatalogBoard })
+    }
+    return targets
+  }, [ordered, effectiveCatalogBoard])
+
+  useEditorRequests(tabs, request => {
+    const fromLibrary = manager === 'media'
+    const current = fromLibrary ? currentDraft : activeTab && !activeTab.board.startsWith('@') ? activeTab : undefined
+    const focused = document.activeElement?.closest('.composer-float')?.querySelector<HTMLElement>('[data-draft]')
+    const target = request.target ?? (focused?.dataset.draft === auxKey ? auxTarget : current)
+    const parent = activeTab?.editor
+    const sameDraft = parent?.entry.target && target && tabKey(parent.entry.target) === tabKey(target)
+    const owner = sameDraft ? parent.owner : target && (fromLibrary && currentDraft && tabKey(currentDraft) === tabKey(target)
+      ? libraryOwner : draftOwner(target))
+    const via = fromLibrary ? 'library' : request.target ? 'composer' : 'reader'
+    const editor = new EditorSession({ ...request, target }, owner ?? (target?.threadId ? tabKey(target) : undefined), shownActive, via)
+    open({ board: editorPrefix + editor.id, editor })
+  })
 
   return <ArchiveContext.Provider value={archive.actions}><ReadingText.Provider value={display}><HideImagesContext.Provider value={hideImages}>
     <AutomaticCovers.Provider value={youtubeCovers === true}><DownloadFeedbackContext.Provider value={downloadFeedback}>
@@ -877,6 +922,9 @@ export function App() {
             title="Salvos" aria-label="Salvos" onClick={() => open({ board: SAVED })}>
             <Icon name="rail-archive" /><span>Salvos</span><ArchiveIndicator archive={archive} />
           </button>
+          <button type="button" className="rail-tool" title="Editor de mídia (Ctrl+E)" aria-label="Editor de mídia" onClick={() => editMedia()}>
+            <Icon name="cut" /><span>Editor</span>
+          </button>
           {destinations.map(({ key, label, icon }) => <button
             key={key}
             type="button"
@@ -910,12 +958,14 @@ export function App() {
               onClick={() => setCatalogCollapsed(value => !value)}><Icon name="sidebar" /></button>
           </div>
 
-          <div className="tabs" aria-label="Abas abertas">
+          <div className="tabs" ref={tabStrip} aria-label="Abas abertas" onWheel={event => {
+            if (!event.deltaX && !event.shiftKey && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
+          }}>
             {ordered.map((tab, index) => {
               const key = tabKey(tab)
               const count = unread[key]
               const selected = !manager && key === shownActive
-              return <div className={selected ? 'tab selected' : 'tab'} key={key} draggable
+              return <div className={'tab' + (selected ? ' selected' : '') + (tab.editor ? ' editor-tab' : '')} key={key} draggable
                 onContextMenu={event => {
                   event.preventDefault()
                   setTabMenu({ tab, key, x: event.clientX, y: event.clientY })
@@ -932,7 +982,7 @@ export function App() {
                   if (draggingTab.current) reorder(draggingTab.current, key)
                   draggingTab.current = undefined
                 }}>
-                <button className="tab-label" title={labelFor(tab) + ' · ' + display(tabTitle(tab))} aria-current={selected ? 'page' : undefined}
+                <button className="tab-label" title={tab.editor ? undefined : labelFor(tab) + ' · ' + display(tabTitle(tab))} aria-current={selected ? 'page' : undefined}
                   onClick={() => open(tab)}
                   onKeyDown={event => {
                     if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
@@ -943,7 +993,7 @@ export function App() {
                   onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
                   onAuxClick={event => { if (event.button === 1) close(tab) }}>
                   {tab.pinned && <Icon name="pin" />}
-                  <span>{display(tabTitle(tab))}</span>
+                  {tab.editor ? <EditorTabLabel session={tab.editor} /> : <span>{display(tabTitle(tab))}</span>}
                   {!!count && <span className="unread-count">{count}</span>}
                 </button>
                 <button className="icon-button tab-close" aria-label={'Fechar aba ' + labelFor(tab)} title="Fechar aba"
@@ -1276,6 +1326,19 @@ export function App() {
               const key = tabKey(tab)
               const isThread = tab.threadId !== undefined
               const isTabActive = !manager && shownActive === key
+              if (tab.editor) return <EditorHost key={key} session={tab.editor} tabs={readers}
+                active={isTabActive} targets={draftTargets} close={() => close(tab)}
+                attached={(target, owner, keepEditor) => {
+                  if (!keepEditor) setTabs(items => items.filter(item => tabKey(item) !== key))
+                  if (owner) {
+                    setManager(undefined)
+                    setActive(owner)
+                  } else open(target)
+                  const sameForm = tab.editor?.via === 'composer' && tab.editor.owner === owner && owner === tabKey(target)
+                  // O formulário do próprio fio já tem a posição, a seleção e a visualização escolhidas.
+                  if (sameForm && !composer.dismissedFloating[owner]) composer.setAuxFloatingTarget(undefined)
+                  else composer.activate(target, true, !!owner && owner !== tabKey(target))
+                }} />
               if (tab.board === SAVED) return <ArchiveCenter key={key} archive={archive} active={isTabActive}
                 online={online} hidden={hidden} mediaHidden={mediaHidden} animateGif={animateGif} removed={ids => {
                   const keep = (item: Tab) => !item.board.startsWith(LOCAL) || !ids.includes(item.board.slice(LOCAL.length))

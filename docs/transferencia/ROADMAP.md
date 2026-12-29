@@ -11,7 +11,7 @@
 | 04.1 | Refinamento visual inicial | Implementado e visto em uso, não corresponde ao SVG final. F-UI. |
 | **04.2** | **Sessão, mídia, interface e paridade funcional** | A a C.1 consolidados. C.2, D, D.1, D.2, D.3, D.4, D.4.1, E e [auditoria E.1](../04.2-auditoria-folder.md) implementados localmente. Aceite visual e verificação real dos fluxos externos pendentes. |
 | 05–06 | Arquivamento/persistência offline e pesquisa de imagens/GIFs | Salvos e pesquisa antecipados em R-042F e R-042H. Restam extensões de arquivamento. |
-| 07 | Suíte multimídia, galeria, anexos e biblioteca local avançada | Planejado com núcleo de anexos já presente: F-EDIT, F-IMG, F-VID, F-GIF, F-NAME, F-GAL, F-LIB2 e F-INSP. Não implementar modelos ainda. |
+| 07 | Suíte multimídia, galeria, anexos e biblioteca local avançada | F-EDIT, F-IMG, F-VID e F-GIF antecipados em R-042I e refinados em R-042I.1. Restam extensões de F-NAME, F-GAL, F-LIB2 e F-INSP. Não implementar modelos ainda. |
 | 08 | Filtros simples, Watchlist, organização e notificações completas (Overboard antecipada em R-042G) | Planejado/parcial: F-FILT, F-WATCH, F-OVR, F-NOT, F-NAV, F-SET (organização). NSFW movido para 12. |
 | 09 | Temas e personalização, configurações e onboarding | Planejado/parcial: F-THEME, F-SET, atalhos/menus/formatação já existentes. |
 | 10 | Agendamento de publicações | Planejado: F-SCHED. IA generativa retirada. |
@@ -22,7 +22,7 @@
 
 ## Lotes de retomada da 04.2
 
-Os lotes abaixo registram a sequência histórica. Retomar pelo aceite do R-042D.4.1 em [STATUS](STATUS.md).
+Os lotes abaixo registram a sequência histórica. Retomar pelo aceite da 04.2 em [STATUS](STATUS.md).
 
 | Lote | Conteúdo e aceite |
 |---|---|
@@ -38,7 +38,9 @@ Os lotes abaixo registram a sequência histórica. Retomar pelo aceite do R-042D
 | R-042D.4.1 | [Capas automáticas, anexos e links externos](../04.2-capas-d41.md). Em aceite. Revisar [riscos e caminhos](../04.2-checkpoint-d41.md), abertura pelo sistema, montagem longa e fluxos oficiais. |
 | R-042E | [Gerenciador local, integridade de rascunhos e ocultação](../04.2-folder.md). Em aceite. Validar integração com o desktop e apresentação física. |
 | R-042F e R-042G | [Salvos, leitura offline e Overboard](../04.2-ajustes-funcionais.md). Checkpoint local `a371187`, em aceite. |
-| R-042H | [Busca e importação de imagens](../04.2-ajustes-funcionais.md#r-042h). Em aceite. |
+| R-042H | [Busca e importação de imagens](../04.2-ajustes-funcionais.md#r-042h). Checkpoint local `6ebe876`, em aceite. |
+| R-042I | [Editor de imagens, vídeo e GIF em abas](../04.2-ajustes-funcionais.md#r-042i). Uso inicial aprovado. |
+| R-042I.1 | [Refinamento dos editores](../04.2-ajustes-funcionais.md#r-042i1). Implementado localmente, sem commit, em aceite. |
 
 O adiamento de F-SES era uma proposta anterior a `05102ae`. Falta observar o ciclo oficial ao vivo. Preenchimento assistido segue adiado. Watchlist e acompanhamento ampliado ficam na fase 08. Temas completos permanecem na 09.
 
@@ -51,7 +53,7 @@ Melhorias futuras sem fase atribuída
 
 - **05–06:** um pacote de arquivamento consistente, distinguir cache temporário/cópia capturada/salvamento permanente/favorito. Snapshots íntegros, versões, exclusão detectada, export/import seguro; compartilhar polling/cache com leitura, não monitorar a board inteira. Não começar editores completos aqui.
   - Para F-ARC/F-RET/F-SAVE, a revisão D.3 reforça salvar post ou fio com texto e anexos, acrescentar novas respostas preservando capturas anteriores, inclusive após exclusão, e resolver referências locais na aba de salvos. Reusar busca, filtros, deduplicação e gestão de espaço da biblioteca planejada.
-  - F-SEARCH foi antecipada em R-042H. A grade e a prévia são as do próprio provedor. R-042I poderá reutilizar os anexos validados e os arquivos da pasta.
+  - F-SEARCH foi antecipada em R-042H. A grade e a prévia são as do próprio provedor. R-042I reutiliza os anexos validados e os arquivos da pasta.
 - **07:** primeiro infraestrutura compartilhada de mídia, preview/export/validação e identidade de origem/destino; depois editor de imagens, vídeo/GIF, galeria/biblioteca/pesquisa. Agrupar quando viável; edição em cópia, receita não destrutiva, progresso/cancelamento; testar arquivos sintéticos e casos reais autorizados. Comparar com referências sem introduzir funcionalidades rejeitadas.
 - **08:** reutilizar o serviço de polling para Watchlist/quotes/boards/arquivos, estados de leitura reais e notificações agrupadas; filtros somente duas listas e ocultações manuais; rename local; organização e overboard. UI compartilhada. Não instalar classificador antes de 12.
 - **09:** adaptar temas clássicos e editor de tema, busca e preferências; reusar HTMLs de referência sem copiar implementação. Não decidir defaults ou dependências a partir de dados fictícios.

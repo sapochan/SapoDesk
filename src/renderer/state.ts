@@ -4,7 +4,7 @@ export { tabKey, type Target }
 
 export const MediaRecoveryContext = createContext(0)
 
-export type Tab = Target & { pinned?: boolean }
+export type Tab = Target & { pinned?: boolean; editor?: import('./EditorHost').EditorSession }
 export type Position = { top: number; anchor?: number; offset?: number; read?: number; seen?: number[] }
 export type Saved = { target: Target; post?: number; label: string }
 
@@ -15,7 +15,7 @@ export const ReadingText = createContext((text: string) => text)
 export const HideImagesContext = createContext(false)
 export const DownloadFeedbackContext = createContext<(message: string, error?: boolean) => void>(() => {})
 
-export function useLocal<T>(key: string, initial: T, onReadError = initial) {
+export function useLocal<T>(key: string, initial: T, onReadError = initial, persist?: (value: T) => T | undefined) {
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem('chan.v2.' + key)
@@ -23,9 +23,11 @@ export function useLocal<T>(key: string, initial: T, onReadError = initial) {
     } catch { return onReadError }
   })
   useEffect(() => {
-    try { localStorage.setItem('chan.v2.' + key, JSON.stringify(value)) }
+    const saved = persist ? persist(value) : value
+    if (saved === undefined) return
+    try { localStorage.setItem('chan.v2.' + key, JSON.stringify(saved)) }
     catch { /* A interface continua disponível com armazenamento cheio ou bloqueado. */ }
-  }, [key, value])
+  }, [key, value, persist])
   return [value, setValue] as const
 }
 

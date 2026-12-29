@@ -134,6 +134,13 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
           const size = await dimensions(bytes, filename)
           signal.throwIfAborted()
           const details = filename + ' · ' + size.width + '×' + size.height + ' · ' + formatBytes(bytes.length)
+          if (action === 'edit') {
+            parent()?.webContents.send('chan:editor-request', { ...dest,
+              input: { kind: 'drop', name: filename, bytes: Uint8Array.from(bytes).buffer } })
+            summary = 'Abrindo no editor · ' + details
+            count++
+            continue
+          }
           if (action === 'saveAs') {
             if (!await downloads.saveImage(filename, bytes)) break
           } else if (action === 'save') {
@@ -168,7 +175,7 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
       const prefix = sources.length > 1 ? count + ' de ' + sources.length + ' importadas. ' : ''
       report({ message: prefix + (job.signal.aborted ? 'Download cancelado.' : failures[0] || summary || 'Importação cancelada.'),
         error: !!failures.length }, win)
-      if (win && action === 'attach' && !job.signal.aborted && !failures.length && attached === sources.length && !win.isDestroyed()) {
+      if (win && (action === 'edit' || action === 'attach' && attached === sources.length) && !job.signal.aborted && !failures.length && !win.isDestroyed()) {
         win.close()
         parent()?.focus()
       }

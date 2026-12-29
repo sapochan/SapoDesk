@@ -1,3 +1,4 @@
+import { editMedia, editable } from './open-editor'
 import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
@@ -272,7 +273,7 @@ function Preview({ body, source }: { body: string; source: boolean }) {
   return <div className="compose-preview" aria-label={source ? 'Sintaxe do post' : 'Prévia aproximada do post'}>{render(previewPieces(body))}</div>
 }
 
-function FileList({ draft, options, change }: { draft: Draft; options?: FormOptions; change: (files: DraftFile[]) => void }) {
+function FileList({ target, draft, options, change }: { target: Target; draft: Draft; options?: FormOptions; change: (files: DraftFile[]) => void }) {
   const [batch, setBatch] = useState<RenameRule>({ mode: 'original' })
   const [picked, setPicked] = useState<string[]>([])
   const [invalid, setInvalid] = useState('')
@@ -329,6 +330,14 @@ function FileList({ draft, options, change }: { draft: Draft; options?: FormOpti
           <span title={file.original}><strong>{file.outgoing ?? file.original}</strong>
             <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small></span>
           <Menu label={'Ações de ' + file.original}>{close => <>
+            {editable(file.mime) && <MenuAction icon="cut" onClick={() => {
+              close()
+              editMedia({ target, input: { kind: 'draft', id: file.id }, replace: file.id })
+            }}>Editar</MenuAction>}
+            {editable(file.mime) && file.mime.startsWith('video/') && <MenuAction icon="cut" onClick={() => {
+              close()
+              editMedia({gif:true, target, input:{kind:'draft',id:file.id}, replace:file.id})
+            }}>Converter em GIF</MenuAction>}
             <MenuAction icon="media" onClick={() => { close(); setInspecting(file.id) }}>Inspecionar em tamanho completo</MenuAction>
             {/^image\/(?!svg)/.test(file.mime) && <MenuAction icon="folder" onClick={async () => {
               close()
@@ -691,6 +700,19 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
         </button>}
         {fileMode && (!options || options.files > 0) && <button className="ghost action search-trigger" title="Buscar na internet"
           aria-label="Buscar na internet" onClick={() => void internet()}><Icon name="internet" /><span>Buscar na internet</span></button>}
+        {fileMode && (!options || options.files > 0) && (draft.files.length > 1
+          ? <Menu label="Editar mídia" icon="cut">{close => <>
+            {draft.files.filter(file => editable(file.mime)).map(file => <MenuAction key={file.id} onClick={() => {
+              close()
+              editMedia({ target, input: { kind: 'draft', id: file.id }, replace: file.id })
+            }}>{file.mime.startsWith('image/') && <img width="32" height="28" style={{ objectFit: 'contain' }} src={'chan-file://draft/' + file.id} alt="" />}
+              {file.outgoing ?? file.original} · {file.width && file.height ? file.width + '×' + file.height + ' · ' : ''}{formatBytes(file.size)}</MenuAction>)}
+            <MenuAction icon="plus" onClick={() => { close(); editMedia({target}) }}>Editar nova mídia</MenuAction>
+          </>}</Menu>
+          : <button className="icon-button" title="Editar mídia" aria-label="Editar mídia" onClick={() => {
+            const file = draft.files[0]
+            editMedia(file && editable(file.mime) ? {target, input: {kind:'draft', id:file.id}, replace:file.id} : {target})
+          }}><Icon name="cut" /></button>)}
         <Menu label="Opções do compositor">{close => <>
           {fileMode && state.libraryConfigured && (!options || options.files > 0) && (prefersIntegratedLibrary
             ? <MenuAction icon="attach" onClick={() => { close(); void chooseNativeAttachments() }}>Escolher pelo explorador nativo</MenuAction>
@@ -734,7 +756,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
         <small className="character-count">{Array.from(draft.body).length} caracteres</small>
       </div>
 
-      {fileMode ? <FileList draft={draft} options={options} change={files => update({ files })} />
+      {fileMode ? <FileList target={target} draft={draft} options={options} change={files => update({ files })} />
         : <label className="embed-field">Link da mídia
           <input type="url" value={draft.embed} maxLength={120} placeholder="YouTube ou Vocaroo"
             onChange={event => update({ embed: event.target.value })} />
@@ -776,6 +798,11 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       {status?.state === 'progress' && <p role="status"><progress value={status.percent} max={100} /> {status.percent}% no site oficial</p>}
       {status && 'message' in status && <p className="inline-warning" role="status">{status.message}</p>}
       {notice && <p className="inline-warning" role="status">{notice}
+        {rejected && editable(rejected.mime) && <button className="text-link" onClick={() => {
+          editMedia({target, input:{kind:'draft', id:rejected.id}})
+          setNotice('')
+          reject(undefined)
+        }}>Editar</button>}
         {rejected?.mime.startsWith('image/') && <button className="text-link" onClick={async () => {
           const saved = await request(() => window.chan.saveDraftImage(rejected.id))
           setNotice(saved.ok ? saved.value ? 'Salvo como ' + saved.value : '' : saved.error)

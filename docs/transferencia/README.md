@@ -21,7 +21,7 @@ Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências 
 
 ## Ponto de retomada
 
-**04.2 em aceite.** Em 29/12/2026, a branch `feat/r-042c-2` está em `a371187`, checkpoint local de R-042F (Salvos) e R-042G (Overboard). R-042H (busca e importação de imagens) está na árvore de trabalho, sem commit. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
+**04.2 em aceite.** Em 29/12/2026, a branch `feat/r-042c-2` está em `6ebe876`, checkpoint local de R-042H. O editor multimídia em abas de R-042I e os [refinamentos de R-042I.1](../04.2-ajustes-funcionais.md#r-042i1) estão na árvore de trabalho, sem commit. A galeria local fica em `tmp/r-042i-1/index.html`. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
 
 ## Precedência e rastreabilidade
 

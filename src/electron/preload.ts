@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ChanClient } from '../shared/domain'
+import type { ChanClient, Result } from '../shared/domain'
+import type { Progress } from '../shared/editor'
 
 // O renderer não recebe nem fornece caminhos nativos. Consumir o gesto uma única vez.
 let drop: string[] = []
@@ -16,7 +17,80 @@ window.addEventListener('drop', event => {
   setTimeout(() => { if (drop === paths) drop = [] }, 0)
 }, true)
 
+// Só o gesto real sobre o editor pode fornecer caminhos ao processo principal.
+// Um vídeo grande é copiado em fluxo, sem transitar pelo heap do renderer.
+let editorDrop:string[] = []
+window.addEventListener('drop', event=>{
+  editorDrop = []
+  if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest('.media-editor:not([hidden])')) return
+  const paths = Array.from(event.dataTransfer?.files ?? [], file=>webUtils.getPathForFile(file))
+  if (!paths.length || !paths.every(Boolean)) return
+  editorDrop = paths
+  setTimeout(()=>{ if (editorDrop===paths) editorDrop=[] },0)
+},true)
+
+const editorListeners = new Map<string, Progress>()
+ipcRenderer.on('chan:editor-progress', (_event, tab: string, fraction: number, message: string) => {
+  editorListeners.get(tab)?.(fraction, message)
+})
+
+// O PNG é obtido no Chromium isolado. A página não ganha acesso aos bytes
+// do download nem a uma operação genérica de escrita na área de transferência.
+let copying = false
+async function copyImage(url: string): Promise<Result<void>> {
+  if (copying) return { ok:false, error:'Aguarde a cópia atual.' }
+  copying = true
+  let bitmap: ImageBitmap | undefined
+  let canvas: OffscreenCanvas | undefined
+  try {
+    const original: Result<{bytes:Uint8Array<ArrayBuffer>; mime:string}> = await ipcRenderer.invoke('chan:editor-copy-image', url)
+    if (!original.ok) return original
+    bitmap = await createImageBitmap(new Blob([original.value.bytes], {type:original.value.mime}))
+    if (bitmap.width * bitmap.height > 32_000_000 || Math.max(bitmap.width, bitmap.height) > 8192) {
+      return { ok:false, error:'Copie uma imagem de até 32 MP e 8192 px por lado.' }
+    }
+    canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(bitmap)
+    const png = await canvas.convertToBlob({type:'image/png'})
+    if (png.size > 64 * 1024 ** 2) return { ok:false, error:'A imagem em PNG excede 64 MiB.' }
+    return await ipcRenderer.invoke('chan:editor-copy-png', await png.arrayBuffer())
+  } catch {
+    return { ok:false, error:'Não foi possível copiar esta imagem.' }
+  } finally {
+    bitmap?.close()
+    if (canvas) canvas.width = 0
+    copying = false
+  }
+}
+
 const api: ChanClient = {
+  editorCopyImage: copyImage,
+  hasEditorDrop: () => editorDrop.length>0,
+  editorOpenDrop: (tab,gif) => {
+    const paths = editorDrop
+    editorDrop = []
+    return ipcRenderer.invoke('chan:editor-open-drop',tab,paths,gif)
+  },
+  editorOpen: (tab,input) => ipcRenderer.invoke('chan:editor-open', tab, input),
+  editorFrameImage: id => ipcRenderer.invoke('chan:editor-frame-image', id),
+  editorAddFrames: (id,inputs) => ipcRenderer.invoke('chan:editor-add-frames', id, inputs),
+  editorStep: (id,time,direction) => ipcRenderer.invoke('chan:editor-step', id, time, direction),
+  editorThumb: (id,time) => ipcRenderer.invoke('chan:editor-thumb', id, time),
+  editorChooseSave: (id,name) => ipcRenderer.invoke('chan:editor-choose-save', id, name),
+  editorRender: (id,input) => ipcRenderer.invoke('chan:editor-render', id, input),
+  editorPublish: (id,to,name) => ipcRenderer.invoke('chan:editor-publish', id, to, name),
+  editorCancel: tab => ipcRenderer.invoke('chan:editor-cancel', tab),
+  editorRelease: (id,rejected) => ipcRenderer.invoke('chan:editor-release', id, rejected),
+  editorClose: tab => ipcRenderer.invoke('chan:editor-close', tab),
+  editorProgress: (tab,handler) => {
+    editorListeners.set(tab, handler)
+    return () => { if (editorListeners.get(tab) === handler) editorListeners.delete(tab) }
+  },
+  editorRequest: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, entry: Parameters<typeof handler>[0]) => handler(entry)
+    ipcRenderer.on('chan:editor-request', listener)
+    return () => { ipcRenderer.removeListener('chan:editor-request', listener) }
+  },
   hasLocalDrop: () => drop.length > 0,
   searchImages: input => ipcRenderer.invoke('chan:image-search', input),
   importImages: (input, sources) => ipcRenderer.invoke('chan:image-import', input, sources),

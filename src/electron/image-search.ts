@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Control, Destination, SearchState, Transfer } from '../shared/internet'
 import { imageSource, publicHost, searchUrl, webUrl } from './image-source'
 
-export type ImageAction = 'attach' | 'continue' | 'save' | 'saveAs'
+export type ImageAction = 'attach' | 'continue' | 'save' | 'saveAs' | 'edit'
 type Run = (destination: Destination, urls: string[], action: ImageAction) => void
 
 function privateSession() {
@@ -124,6 +124,7 @@ export function createImageSearch(renderer: string, run: Run, cancel: () => void
         act('Anexar e continuar pesquisando', 'continue', !!dest.target),
         { label: picked ? 'Remover da seleção' : 'Selecionar imagem', enabled: available && !!url && (picked || selected.size < 24),
           click: () => { if (url) { if (picked) selected.delete(url); else selected.add(url); update() } } },
+        act('Editar', 'edit'),
         act('Salvar na /b/ folder', 'save'),
         act('Salvar como…', 'saveAs'),
         { type: 'separator' },
