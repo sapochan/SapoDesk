@@ -140,7 +140,11 @@ function Thumbnail({ row, animate }: { row: Entry; animate: boolean }) {
   if (row.directory) return <Icon name="rail-media" />
   if (invalid || !row.preview) return <Icon name="text" />
   if (kind === 'GIF' && !animate) return <Still src={row.preview} failure={() => fail(true)} />
-  if (kind === 'Vídeo') return <video muted preload="metadata" src={row.preview} onError={() => fail(true)} />
+  // Mesmo preload="metadata" pode ler um vídeo inteiro. A prévia só abre por ação explícita.
+  if (kind === 'Vídeo') return <svg role="img" aria-label="Vídeo" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+    <rect x="2" y="5" width="20" height="14" rx="3" />
+    <path d="M10 9 15 12 10 15Z" fill="currentColor" strokeLinejoin="round" />
+  </svg>
   if (kind === 'Áudio') return <>♫</>
   return <img draggable={false} src={row.preview} alt="" loading="lazy" onError={() => fail(true)} />
 }
@@ -202,7 +206,11 @@ export function LibraryPane({ pane, active, details, thumb, animate, columns, or
   const template = 'minmax(0,1fr)' + shown.slice(1).map(key => /date|created|recent/.test(key) ? ' 136px' : ' 102px').join('')
   return <section className={'fm-panel' + (active ? ' active' : '')} data-panel={id} data-drop={view.path} data-version={listing?.version}
     onPointerDownCapture={activate} onFocusCapture={activate} aria-label={'Painel ' + (id === 'left' ? 'esquerdo' : 'direito')}>
-    <button className="fm-caption" onClick={() => element.current?.focus()}>{listing?.root} / {view.path}</button>
+    <button className="fm-caption" onClick={() => element.current?.focus()}>
+      {active && <strong>▸ Ativo</strong>}
+      <span>{listing?.root} / {view.path}</span>
+      {picked.length > 0 && <small>{picked.length} selecionado{picked.length === 1 ? '' : 's'}</small>}
+    </button>
     {details && <div className="fm-columns" style={{ gridTemplateColumns: template }}>
       {shown.map(key => <button key={key} aria-pressed={key === options.sort} onClick={() => order(key)}>
         {sortOptions[key]}{key === options.sort && (options.descending ? ' ↓' : ' ↑')}

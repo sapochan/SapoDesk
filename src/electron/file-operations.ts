@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { validFilename } from '../shared/composer'
-import type { ConflictAnswer, FileConflict, FileOperation, FileProgress, FileReport } from '../shared/files'
-import { anchored, compare, ensure, exclusiveMove, existing, identity, inspect, noFollow,
-  removeKnown, snapshot, top, version, type Tree } from './file-tree'
+import type { ConflictAnswer, FileChange, FileConflict, FileOperation, FileProgress, FileReport } from '../shared/files'
+import { anchored, compare, details, ensure, exclusiveMove, existing, identity, inspect, noFollow,
+  removeKnown, requirePublication, snapshot, top, UncertainPublication, version, type Tree } from './file-tree'
 
 interface Adapters {
   active(): boolean
@@ -13,6 +13,7 @@ interface Adapters {
   progress(info: FileProgress): void
   journal?: string
   rootId?: string
+  persist?(phase: 'prepare' | 'commit' | 'rollback', id: string, changes: FileChange[], identities: string[], moved?: [string, string][]): Promise<void>
   fault?(stage: string, path: string): Promise<void>
 }
 
@@ -39,6 +40,56 @@ const errorText = (error: unknown) => {
   if (code === 'ENOENT') return 'Arquivo ou pasta indisponível.'
   if (code) return 'Falha do sistema de arquivos (' + code + ').'
   return error instanceof Error ? error.message : 'Não foi possível concluir.'
+}
+
+interface Locator {
+  part: string
+  id: string
+  to?: string
+  external?: boolean
+  from?: string
+}
+
+const journalDirectory = (root: string, directory: string) =>
+  join(directory, createHash('sha256').update(root).digest('hex'))
+
+// Read-only reconciliation. A locator is never permission to delete anything
+// or to reopen an external source. In particular, do not replay a published
+// copy merely because the original still exists after a crash.
+export async function recoveryNotices(root: string, journal: string) {
+  const dir = journalDirectory(root, journal)
+  const files = await readdir(dir).catch(() => [])
+  const notices: string[] = []
+  for (const file of files) {
+    if (!/^\.sapodesk-[0-9a-f-]{36}\.(?:part|backup)$/.test(file)) continue
+    try {
+      const marker = join(dir, file)
+      const stat = await inspect(marker)
+      if (!stat.isFile() || stat.size > 16_384) continue
+      const input = await open(marker, noFollow)
+      let raw: string
+      try {
+        ensure(version(await input.stat({ bigint: true })) === version(stat))
+        raw = await input.readFile('utf8')
+      } finally { await input.close() }
+      const item: Locator = raw.startsWith('{') ? JSON.parse(raw) : { part: raw, id: '' }
+      const path = join(root, ...names(item.part))
+      if (basename(path) !== file) continue
+      const part = await existing(path)
+      const destination = item.to && await existing(join(root, ...names(item.to)))
+      if (part && identity(part) === item.id) {
+        const kind = file.endsWith('.backup') ? 'Versão anterior preservada' : 'Operação interrompida'
+        const source = item.from && names(item.from).join('/')
+        notices.push(kind + (source ? ' em ' + source : '') + '. Confira ' + item.part + ' com Ctrl+H.' +
+          (item.external ? ' Selecione a origem externa novamente para importar.' : ''))
+      } else if (destination && identity(destination) === item.id) {
+        notices.push('Destino encontrado em ' + item.to + '. Confira o conteúdo e a origem antes de repetir.')
+      } else if (part || destination) {
+        notices.push('Identidade alterada ou não confirmada. Confira ' + (part ? item.part : item.to) + '.')
+      }
+    } catch { /* A damaged or untrusted locator must not be executed. */ }
+  }
+  return notices
 }
 
 export class FileOperations {
@@ -133,33 +184,41 @@ export class FileOperations {
   }
 
   private journal() {
-    return this.adapters.journal && join(this.adapters.journal, createHash('sha256').update(this.root).digest('hex'))
+    return this.adapters.journal && journalDirectory(this.root, this.adapters.journal)
   }
 
-  // This is a locator, never authority to remove or resume writes. Ignore stale
-  // locators without applying any path from the journal to a mutation.
-  private async recovery() {
-    const dir = this.journal()
-    if (!dir) return
-    const files = await readdir(dir).catch(() => [])
-    for (const file of files) {
-      if (!/^\.sapodesk-[0-9a-f-]{36}\.part$/.test(file)) continue
-      try {
-        const path = this.local(await readFile(join(dir, file), 'utf8'))
-        if (basename(path) === file && await existing(path)) {
-          this.notice('Operação interrompida. Confira os dados em ' + this.rel(path) + ' com Ctrl+H antes de repetir.')
-          break
-        }
-      } catch { /* Never interpret malformed metadata as an instruction. */ }
+  // Prepare before making names visible. Once bytes are published a metadata
+  // failure must leave the intent intact, not retry the disk mutation.
+  private async logged(changes: FileChange[], ids: string[], perform: () => Promise<void>, moved?: [string, string][]) {
+    const save = this.adapters.persist
+    const id = randomUUID()
+    await save?.('prepare', id, changes, ids, moved)
+    try {
+      this.check()
+      await perform()
+    } catch (error) {
+      if (error instanceof UncertainPublication) {
+        const paths = changes.slice(0, 3).map(c => [c.from, c.to].filter(Boolean).join(' → ')).join(', ')
+        this.notice('Resultado incerto. Confira ' + paths + ' antes de repetir. Reinicie o aplicativo ou selecione novamente a raiz para conferir as referências.')
+      } else await save?.('rollback', id, changes, ids).catch(() => this.notice('Confira os metadados pendentes.'))
+      throw error
     }
+    if (!save) return
+    this.report.journalIds ??= []
+    this.report.journalIds.push(id)
+    try { await save('commit', id, changes, ids, moved) }
+    catch { this.notice('Disco alterado. Metadados pendentes de reconciliação.') }
   }
 
-  private async track(path: string) {
+  private async track(path: string, id: string, to?: string, from?: string) {
     await this.adapters.fault?.('beforePersist', path)
     const dir = this.journal()
     if (!dir) return
     await mkdir(dir, { recursive: true, mode: 0o700 })
-    await writeFile(join(dir, basename(path)), this.rel(path), { mode: 0o600, flag: 'wx', flush: true })
+    const external = !!from && !descendants(this.root, from)
+    const locator: Locator = { part: this.rel(path), to: to && this.rel(to), id, external,
+      from: from && !external ? this.rel(from) : undefined }
+    await writeFile(join(dir, basename(path)), JSON.stringify(locator), { mode: 0o600, flag: 'wx', flush: true })
   }
 
   private async untrack(path: string) {
@@ -167,18 +226,18 @@ export class FileOperations {
     if (dir) await unlink(join(dir, basename(path))).catch(() => {})
   }
 
-  private async renameOne(from: string, to: string, id: string, recovering = false) {
+  private async renameOne(from: string, to: string, id: string, recovering = false, evidence?: Tree) {
     const check = recovering ? this.active : this.check
     await this.pin(this.root)
     await this.pin(dirname(from))
     const parent = await this.pin(dirname(to))
     ensure(!(await existing(to)), 'O destino já existe.')
-    await exclusiveMove(from, to, id, parent, check)
+    await exclusiveMove(from, to, id, parent, check, evidence, this.active)
     this.parents.delete(from)
     this.parents.delete(to)
   }
 
-  private async transferFile(from: string, path: string, expected: string, record: (id: string) => void) {
+  private async transferFile(from: string, path: string, expected: string, record: (id: string) => Promise<void>) {
     await this.adapters.fault?.('beforeRead', from)
     this.check()
     ensure(identity(await inspect(from)) === expected)
@@ -188,7 +247,7 @@ export class FileOperations {
       await this.adapters.fault?.('beforeWrite', from)
       const output = await anchored(path, await this.guard(path), this.check, at => open(at, 'wx', 0o600))
       try {
-        record(identity(await output.stat({ bigint: true })))
+        await record(identity(await output.stat({ bigint: true })))
         for await (const bytes of input.createReadStream({ autoClose: false, highWaterMark: 256 * 1024 })) {
           this.check()
           await output.writeFile(bytes)
@@ -203,51 +262,99 @@ export class FileOperations {
 
   // Copy privately, verify content and membership in both directions, then
   // publish the entire subtree with one no-clobber rename.
-  private async copyTree(from: string, to: string, tree: Tree, prepare?: () => Promise<void>) {
+  private async copyTree(from: string, to: string, tree: Tree, prepare?: () => Promise<void>,
+    move = false, historyId?: string) {
     const tmp = temporary(to)
+    if (this.progress.total === 1 && this.progress.path === this.rel(from)) {
+      this.progress.totalBytes = [...tree.values()].reduce((total, entry) => total + entry.size, 0)
+    }
     const made = new Map<string, string>()
-    await this.track(tmp)
+    let tracked = false
+    let uncertain = false
+    const record = async (part: string, id: string) => {
+      made.set(part, id)
+      if (!part) {
+        await this.track(tmp, id, to, from)
+        tracked = true
+      }
+    }
     try {
       for (const [part, item] of tree) {
         const source = join(from, part), path = join(tmp, part)
         if (item.hash === undefined) {
           await anchored(path, await this.guard(path), this.check, at => mkdir(at, { mode: 0o700 }))
-          made.set(part, identity(await inspect(path)))
+          await record(part, identity(await inspect(path)))
           await this.pin(path)
-        } else await this.transferFile(source, path, item.id, id => made.set(part, id))
+        } else await this.transferFile(source, path, item.id, id => record(part, id))
       }
       await this.adapters.fault?.('verify', tmp)
       compare(tree, await snapshot(tmp, this.check), 'copy')
+      await this.adapters.fault?.('afterVerify', tmp)
       await this.adapters.fault?.('beforeCommit', to)
       compare(tree, await snapshot(from, this.check))
       const verified = await snapshot(tmp, this.check)
       compare(tree, verified, 'copy')
       for (const [part, item] of verified) ensure(made.get(part) === item.id)
       await prepare?.()
-      await this.renameOne(tmp, to, top(verified).id)
-      made.clear()
+      const change: FileChange = { to: this.rel(to) }
+      if (historyId) change.historyId = historyId
+      if (move) change.from = this.rel(from)
+      let partial: unknown
+      await this.logged([change], [top(verified).id], async () => {
+        await this.renameOne(tmp, to, top(verified).id, false, verified)
+        made.clear()
+        try {
+          await this.adapters.fault?.('afterPublish', to)
+          if (move) {
+            await this.adapters.fault?.('beforeRemove', from)
+            compare(verified, await snapshot(to, this.check), 'history')
+            compare(tree, await snapshot(from, this.check))
+            await this.eraseVerified(from, tree, { from, to, tree: verified })
+            this.rebind(tree, verified)
+          }
+        } catch (error) {
+          if (error instanceof UncertainPublication) throw error
+          // A failed retirement is only a successful copy if it still exists
+          // with the exact bytes and identities that we published.
+          compare(verified, await snapshot(to, this.active), 'history')
+          delete change.from
+          partial = error
+        }
+      }, move && this.adapters.persist ? [...tree].map(([part, source]) => [source.id, verified.get(part)!.id]) : undefined)
+      if (partial) {
+        this.created(to, verified, from, tree)
+        this.notice('Cópia concluída. Confira a origem antes de repetir o movimento.')
+        throw partial
+      }
       return verified
+    } catch (error) {
+      uncertain = error instanceof UncertainPublication
+      throw error
     } finally {
-      if (made.size) {
+      if (made.size && !uncertain) {
         try {
           await removeKnown(tmp, made, this.active)
           made.clear()
         } catch { this.notice('Cópia incompleta preservada em ' + this.rel(tmp) + '.') }
       }
-      if (!made.size) await this.untrack(tmp)
+      if (!made.size && tracked && !uncertain) await this.untrack(tmp)
     }
   }
 
   private async eraseVerified(path: string, tree: Tree, destination?: Move) {
     compare(tree, await snapshot(path, this.check), 'history')
     const tmp = temporary(path)
-    await this.track(tmp)
-    await this.renameOne(path, tmp, top(tree).id)
+    await this.track(tmp, top(tree).id, undefined, path)
+    await this.renameOne(path, tmp, top(tree).id, false, tree)
     try {
       const verified = await snapshot(tmp, this.active)
       compare(tree, verified, 'history')
-      if (destination) compare(destination.tree, await snapshot(destination.to, this.active), 'history')
-      await removeKnown(tmp, identities(tree), this.active, verified)
+      const surviving = destination && { path: destination.to, tree: await snapshot(destination.to, this.active) }
+      if (destination && surviving) {
+        compare(destination.tree, surviving.tree, 'history')
+        compare(verified, surviving.tree, 'copy')
+      }
+      await removeKnown(tmp, identities(tree), this.active, verified, surviving)
       await this.untrack(tmp)
     } catch (error) {
       try {
@@ -269,22 +376,13 @@ export class FileOperations {
     }
     let next = tree
     if (cross) {
-      next = await this.copyTree(from, to, tree, prepare)
-      try {
-        await this.adapters.fault?.('beforeRemove', from)
-        compare(tree, await snapshot(from, this.check))
-        await this.eraseVerified(from, tree, { from, to, tree: next })
-        this.rebind(tree, next)
-      } catch (error) {
-        this.created(to, next, from, tree)
-        this.notice('Cópia concluída. Confira a origem antes de repetir o movimento.')
-        throw error
-      }
+      next = await this.copyTree(from, to, tree, prepare, true)
     } else {
       await this.adapters.fault?.('beforeCommit', to)
       compare(tree, await snapshot(from, this.check))
       await prepare?.()
-      await this.renameOne(from, to, source.id)
+      await this.logged([{ from: this.rel(from), to: this.rel(to) }], [source.id],
+        () => this.renameOne(from, to, source.id, false, tree))
     }
     this.inverse.push({ kind: 'move', move: { from: to, to: from, tree: next }, hidden })
     this.report.changes.push({ from: this.rel(from), to: this.rel(to) })
@@ -297,13 +395,19 @@ export class FileOperations {
 
   private async create(path: string, previous?: string) {
     await this.adapters.fault?.('beforeCommit', path)
-    await anchored(path, await this.guard(path), this.check, at => mkdir(at))
-    this.parents.delete(path)
-    const tree = await snapshot(path, this.active)
-    ensure(tree.size === 1 && !top(tree).hash)
-    if (previous) this.rebound.set(previous, top(tree).id)
-    this.created(path, tree)
-    if (previous) this.report.changes.at(-1)!.historyId = previous
+    const ids = ['']
+    const change: FileChange = { to: this.rel(path) }
+    if (previous) change.historyId = previous
+    await this.logged([change], ids, async () => {
+      await anchored(path, await this.guard(path), this.check, at => mkdir(at))
+      this.parents.delete(path)
+      const tree = await snapshot(path, this.active)
+      ensure(tree.size === 1 && !top(tree).hash)
+      ids[0] = top(tree).id
+      if (previous) this.rebound.set(previous, ids[0])
+      this.created(path, tree)
+      if (previous) this.report.changes.at(-1)!.historyId = previous
+    })
   }
 
   private async freeName(path: string, directory: boolean) {
@@ -352,7 +456,7 @@ export class FileOperations {
         const action = await this.decide({ kind, source: this.rel(from), target: this.rel(to) })
         if (action === 'skip') { this.report.skipped.push(this.rel(from)); return }
         await this.guard(to)
-        ensure(identity(await inspect(to)) === identity(target))
+        ensure(version(await inspect(to)) === version(target))
         compare(tree, await snapshot(from, this.check))
         if (original) compare(original, await snapshot(to, this.check))
         if (action === 'both') to = await this.freeName(to, directory)
@@ -369,7 +473,13 @@ export class FileOperations {
             await this.guard(from)
             ensure(identity(await inspect(from)) === top(tree).id)
             this.check()
-            await anchored(from, await this.guard(from), this.check, at => rmdir(at))
+            await this.logged([{ from: this.rel(from), historyId: top(tree).id }], [top(tree).id], async () => {
+              await anchored(from, await this.guard(from), this.check, async at => {
+                ensure(identity(await details(at)) === top(tree).id)
+                this.check()
+                await rmdir(at)
+              })
+            })
             this.parents.delete(from)
             this.inverse.push({ kind: 'mkdir', path: from, id: top(tree).id })
             this.report.changes.push({ from: this.rel(from), historyId: top(tree).id })
@@ -382,10 +492,18 @@ export class FileOperations {
           prepare = async () => {
             const path = temporary(to, 'backup')
             compare(original, await snapshot(to, this.check))
-            await this.renameOne(to, path, top(original).id)
+            await this.track(path, top(original).id, undefined, to)
+            try {
+              await this.logged([{ from: this.rel(to), to: this.rel(path) }], [top(original).id],
+                () => this.renameOne(to, path, top(original).id, false, original))
+            } catch (error) {
+              if (!await existing(path).catch(() => true)) await this.untrack(path)
+              throw error
+            }
             backup = { from: path, to, tree: original }
             this.inverse.push({ kind: 'move', move: backup, hidden: true })
             this.report.changes.push({ from: this.rel(to), to: this.rel(path) })
+            await this.adapters.fault?.('afterBackup', path)
           }
         }
       }
@@ -393,13 +511,20 @@ export class FileOperations {
     try {
       if (move) await this.move({ from, to, tree }, false, prepare)
       else this.created(to, await this.copyTree(from, to, tree, prepare), from, tree)
-      if (backup) this.notice('Versão anterior preservada em ' + this.rel(backup.from) + ' (Ctrl+H).')
+      if (backup) {
+        this.notice('Versão anterior preservada em ' + this.rel(backup.from) + ' (Ctrl+H).')
+        await this.untrack(backup.from)
+      }
     } catch (error) {
       if (backup) {
         try {
           await this.renameOne(backup.from, backup.to, top(backup.tree).id, true)
+          await this.untrack(backup.from)
           this.inverse.pop()
-          this.report.changes.pop()
+          const restored = this.report.changes.pop()!
+          const journalId = this.report.journalIds?.pop()
+          if (journalId) await this.adapters.persist?.('rollback', journalId, [restored], [top(backup.tree).id])
+            .catch(() => this.notice('Confira a recuperação dos metadados da versão anterior.'))
         } catch { this.notice('Recupere a versão anterior em ' + this.rel(backup.from) + ' (Ctrl+H).') }
       }
       throw error
@@ -416,36 +541,48 @@ export class FileOperations {
       if (!sources.has(to)) ensure(!(await existing(to)), 'Já existe ' + this.rel(to) + '.')
       compare(tree, await snapshot(from, this.check), 'history')
     }
+    if (!moves.length) return
+    const changes = moves.map(({ from, to }) => ({ from: this.rel(from), to: this.rel(to) }))
+    await this.logged(changes, moves.map(m => top(m.tree).id), () => this.renameBatch(moves))
+    this.inverse.push({ kind: 'rename', moves: moves.map(({ from, to, tree }) => ({ from: to, to: from, tree })) })
+    for (const change of changes) this.report.changes.push(change)
+  }
+
+  private async renameBatch(moves: Move[]) {
     const done: { from: string; to: string; id: string }[] = []
     const staged = new Map<string, string>()
-    const shift = async (from: string, to: string, id: string) => {
+    const shift = async (from: string, to: string, tree: Tree) => {
       await this.adapters.fault?.('beforeCommit', to)
-      await this.renameOne(from, to, id)
+      compare(tree, await snapshot(from, this.check), 'history')
+      const id = top(tree).id
+      await this.renameOne(from, to, id, false, tree)
       done.push({ from, to, id })
     }
     try {
       const targets = new Set(moves.map(item => item.to))
-      for (const { from, tree } of moves) {
+      for (const { from, to, tree } of moves) {
         if (!targets.has(from)) continue
         const tmp = temporary(from)
-        await this.track(tmp)
+        await this.track(tmp, top(tree).id, to, from)
         staged.set(from, tmp)
-        await shift(from, tmp, top(tree).id)
+        await shift(from, tmp, tree)
       }
-      for (const { from, to, tree } of moves) await shift(staged.get(from) ?? from, to, top(tree).id)
+      for (const { from, to, tree } of moves) await shift(staged.get(from) ?? from, to, tree)
     } catch (error) {
+      let failure = error
       for (const { from, to, id } of done.reverse()) {
         try { await this.renameOne(to, from, id, true) }
-        catch { this.notice('Confira ' + this.rel(to) + ' antes de repetir.') }
+        catch (rollback) {
+          this.notice('Confira ' + this.rel(to) + ' antes de repetir.')
+          failure = new UncertainPublication(to, rollback)
+        }
       }
-      throw error
+      throw failure
     } finally {
       for (const tmp of staged.values()) {
         if (this.adapters.active() && !await existing(tmp).catch(() => true)) await this.untrack(tmp)
       }
     }
-    if (moves.length) this.inverse.push({ kind: 'rename', moves: moves.map(({ from, to, tree }) => ({ from: to, to: from, tree })) })
-    for (const { from, to } of moves) this.report.changes.push({ from: this.rel(from), to: this.rel(to) })
   }
 
   // Undo of an import may not reuse authority for the original external path.
@@ -464,7 +601,9 @@ export class FileOperations {
     const target = removing ? backup : to
     const parent = identity(await inspect(dirname(target)))
     ensure(parent.split('/')[0] === top(tree).id.split('/')[0], 'Refazer indisponível entre volumes. Use a lixeira.')
-    await exclusiveMove(from, target, top(tree).id, parent, this.check)
+    const change = { [removing ? 'from' : 'to']: this.rel(path), historyId: top(tree).id }
+    await this.logged([change], [top(tree).id],
+      () => exclusiveMove(from, target, top(tree).id, parent, this.check, tree, this.active))
     if (removing) {
       this.inverse.push({ kind: 'copy', from: backup, to: path, tree })
       this.report.changes.push({ from: this.rel(path), historyId: top(tree).id })
@@ -492,7 +631,8 @@ export class FileOperations {
         if (step.original && !descendants(this.root, step.original)) return this.importHistory(path, '', step.tree)
         const other = step.original && step.source ? { from: path, to: step.original, tree: step.source } : undefined
         if (other) compare(other.tree, await snapshot(other.to, this.check), 'history')
-        await this.eraseVerified(path, step.tree, other)
+        await this.logged([{ from: this.rel(path), historyId: top(step.tree).id }], [top(step.tree).id],
+          () => this.eraseVerified(path, step.tree, other))
         this.inverse.push(step.original ?
           { kind: 'copy', from: step.original, to: path, tree: step.tree, source: step.source } :
           { kind: 'mkdir', path, id: top(step.tree).id })
@@ -504,7 +644,7 @@ export class FileOperations {
         const current = await snapshot(step.from, this.check)
         ensure(step.source)
         compare(step.source, current, 'history')
-        const copy = await this.copyTree(step.from, path, current)
+        const copy = await this.copyTree(step.from, path, current, undefined, false, top(step.tree).id)
         this.rebind(step.tree, copy)
         this.created(path, copy, step.from, current)
         this.report.changes.at(-1)!.historyId = top(step.tree).id
@@ -538,7 +678,12 @@ export class FileOperations {
         await this.guard(from)
         compare(tree, await snapshot(from, this.check))
         this.check()
-        await this.adapters.trash(from)
+        await this.logged([{ from: path }], [top(tree).id], async () => {
+          ensure(version(await inspect(from)) === top(tree).stamp)
+          this.check()
+          await this.adapters.trash(from)
+          ensure(!await existing(from), 'A lixeira não confirmou o recebimento.')
+        })
         this.report.changes.push({ from: path })
         this.report.message = 'Abra a Lixeira no gerenciador do sistema para restaurar.'
         break
@@ -554,7 +699,11 @@ export class FileOperations {
   private async process(op: FileOperation, external: string[]) {
     ensure(op && Array.isArray(op.paths) && op.paths.length <= 100_000 && Array.isArray(external), 'Operação inválida.')
     await this.pin(this.root)
-    await this.recovery()
+    if (this.adapters.journal) {
+      const notices = await recoveryNotices(this.root, this.adapters.journal)
+      if (notices.length) this.notice(notices.join(' '))
+    }
+    if (['move', 'copy', 'rename', 'duplicate', 'import'].includes(op.kind)) await requirePublication()
     if (op.kind === 'undo' || op.kind === 'redo') {
       const history = op.kind === 'undo' ? this.undo : this.redo
       const batch = history.at(-1)
@@ -616,8 +765,10 @@ export class FileOperations {
     if (op.kind === 'rename') {
       ensure(op.names && Array.isArray(op.names) && op.names.length === paths.length, 'Nomes inválidos.')
       const moves: Move[] = []
+      const positions = new Map<string, number>()
+      for (const [index, path] of paths.entries()) if (!positions.has(path)) positions.set(path, index)
       for (const from of roots) {
-        const to = join(dirname(from), validFilename(op.names[paths.indexOf(from)]))
+        const to = join(dirname(from), validFilename(op.names[positions.get(from)!]))
         if (from !== to) {
           const tree = await snapshot(from, this.check)
           const expected = expectedVersion(from)

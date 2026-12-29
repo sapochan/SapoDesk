@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1 e R-042E na árvore local, sem commit. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
+**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 na árvore local, sem commit. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
 
 ## Legenda de evidência
 
@@ -14,6 +14,8 @@
 - **Planejada** — aprovada/consolidada no escopo futuro, mas sem evidência de entrega. **Proposta** — não tratar como obrigação.
 
 ## S-GIT — checkpoint e estado da árvore
+
+**Auditoria R-042E.1 em 29/12/2026.** Os [resultados e limites](../04.2-auditoria-folder.md) atualizam o relato de E. Retorno privado criado com 157 arquivos antes da auditoria. Proposta de quatro deltas independentes sobre f0fdebb, ainda sem autorização para commit. A fase 04.2 segue em aceite.
 
 1. A sessão original da 04.2 foi interrompida por limite de uso. Apesar disso, produziu `04.2-ajustes-funcionais.md` com relatório de implementação e validação. Não havia commits locais quando a conta Free assumiu: `master`, 79 itens untracked. Não era possível reconstruir diffs por fase.
 2. Checkpoint criado pela conta Free: **`a2be7b6`**, `chore: baseline SapoDesk before phase 04.2`, 79 arquivos, identidade configurada. Inclui fonte, documentação, testes e referências visuais. `.gitignore` exclui dependências, builds, referências externas, credenciais/chaves/bancos de dados e temporários/sessão. Árvore limpa naquele momento. `git diff --cached --check` detectou espaços finais em três roadmaps; arquivos preservados. Nome do commit não significa que 04.2 estava ausente: ele capturou o estado já parcialmente implementado.
@@ -66,7 +68,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-TREE | I, VF/VU Electron | Checkbox único rotulado **Modo árvore** no cabeçalho do fio; `Recolher ramos · Expandir` alinhado à direita da linha de estatísticas somente quando ativo; isolamento de cadeia e preservação de âncora de leitura. |
 | F-MEDIA | I/P, VF, VU, VR delimitada | Três capas reais da /b/ validadas anteriormente. Em D.4.1, intervalo em #5190 corrigido e medido no Electron. Originais simultâneos, alternativa JPEG, cancelamento e seek WebM/MP4 testados localmente. R-042D verificou dimensões, fluxo e reprodução por clique, inclusive durante atualização. Pendente recuperação da sessão ao vivo e reprodução dos originais no servidor. |
 | F-ATT / F-INSP | I/P, VF/VU | Múltiplos sufixos/remoção/metadata parser testados; main tem copiar URL/nome, abrir, download/reuso, App oculta/restaura; relatada inspeção de cópia de saída e local. Conferir cada metadado, multi, spoiler, reordenação, formatos e casos de erro. |
-| F-LIB | I, VF/VU Electron | Seletor nativo do sistema por padrão (`attach-source = native`); `/b/ folder` opt-in em Configurações → Anexos e mídias com atalhos na rail, compositor e anexos exibidos somente quando há pasta configurada, botões `−`/`+` de miniatura e desativação sem apagar originais. O [gerenciador em R-042E](../04.2-folder.md) foi exercitado com dados sintéticos. Arraste externo entre processos e lixeira do sistema seguem em aceite. |
+| F-LIB | I, VF/VU Electron | E.1 verificou publicação exclusiva e recuperação em disco, GTK → Electron e seletor em Wayland virtual. Integração com o ambiente físico pendente.  Seletor nativo do sistema por padrão (`attach-source = native`); `/b/ folder` opt-in em Configurações → Anexos e mídias com atalhos na rail, compositor e anexos exibidos somente quando há pasta configurada, botões `−`/`+` de miniatura e desativação sem apagar originais. O [gerenciador em R-042E](../04.2-folder.md) foi exercitado com dados sintéticos. Arraste externo entre processos e lixeira do sistema seguem em aceite. |
 | F-EMB | I, VF, VU Electron | D.4.1 habilita capas ao faltar a preferência. A instalação que gravou false precisa ativá-las nos ajustes. JPEG externo confirmado no leitor. Modos Arquivo e Embutir exclusivos no envio com preservação do rascunho inativo. A fixture cobre submissão, URLs e isolamento do player. Reprodução de áudio/vídeo com os provedores ao vivo segue pendente. |
 | F-STATS | I, VF, VU Electron | Estatísticas neutras, restauração de ocultações e preferência global de imagens em Configurações. Fixture cobre ocultação global e comportamento de spoiler na prévia. |
 | F-UPD | I, VF, VU Electron | Agendamento comum com fila, intervalos e pausa por tipo, contador, manual, ETag, Retry-After, backoff, novidades e leitura por post. Testes com relógio controlado e ciclos reais de 15/30 s em Electron com IPC simulado. |

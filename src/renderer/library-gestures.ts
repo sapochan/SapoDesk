@@ -36,6 +36,17 @@ export function useGestures(panels: Pane[], visible: boolean, attach: (rows: Ent
     let px = x, py = y, copy = ctrlKey
     const controller = new AbortController()
     const { signal } = controller
+    function label() {
+      if (!row || !dragging) return
+      const composer = target?.classList.contains('library-destination')
+      const action = valid ? composer ? 'Anexar' : copy ? 'Copiar' : 'Mover' : 'Destino inválido'
+      const name = !composer && source.length === 1 ? ' · ' + row.name : ''
+      const destination = hoveredPath === undefined ? '' : ' → /' + hoveredPath
+      const text = action + ' (' + (composer ? attachments : paths.length) + ')' + name + destination
+      if (bubble.textContent !== text) bubble.textContent = text
+      bubble.style.left = Math.min(innerWidth - bubble.offsetWidth - 8, px + 12) + 'px'
+      bubble.style.top = Math.min(innerHeight - 40, py + 12) + 'px'
+    }
     function update() {
       const node = document.elementFromPoint(px, py)
       const viewport = node?.closest('.fm-scroll, .fm-tree')
@@ -87,11 +98,7 @@ export function useGestures(panels: Pane[], visible: boolean, attach: (rows: Ent
         }
       }
       if (hit && hit.dataset.over !== String(valid)) hit.dataset.over = String(valid)
-      const label = (valid ? composer ? 'Anexar' : copy ? 'Copiar' : 'Mover' : 'Destino inválido')
-        + ' (' + (composer ? attachments : paths.length) + ')' + (destination === undefined ? '' : ' → /' + destination)
-      if (bubble.textContent !== label) bubble.textContent = label
-      bubble.style.left = Math.min(innerWidth - bubble.offsetWidth - 8, px + 12) + 'px'
-      bubble.style.top = Math.min(innerHeight - 40, py + 12) + 'px'
+      label()
     }
     const loop = () => { update(); frame = requestAnimationFrame(loop) }
     function finish(cancel: boolean) {
@@ -128,9 +135,11 @@ export function useGestures(panels: Pane[], visible: boolean, attach: (rows: Ent
     }, { signal })
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(true) }
-      if (e.key === 'Control') copy = true
+      if (e.key === 'Control') { copy = true; label() }
     }, { signal, capture: true })
-    window.addEventListener('keyup', e => { copy = e.ctrlKey }, { signal })
+    window.addEventListener('keyup', e => {
+      if (e.key === 'Control') { copy = e.ctrlKey; label() }
+    }, { signal, capture: true })
     window.addEventListener('blur', stop.current, { signal })
     window.addEventListener('pointercancel', stop.current, { signal })
   }

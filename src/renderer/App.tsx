@@ -29,6 +29,10 @@ declare global {
 }
 
 type Manager = 'notifications' | 'favorites' | 'hidden' | 'media' | 'history' | 'settings'
+const draftLabel = (target: Target) => target.threadId === undefined
+  ? 'Novo fio em /' + target.board + '/'
+  : 'Responder em /' + target.board + '/ ao #' + target.threadId
+
 const labelFor = (target: Target) => '/' + target.board + '/' + (target.threadId === undefined ? '' : ' #' + target.threadId)
 const initialPreferences: CatalogPreferences = { sort: 'activity', layout: 'list', size: 210 }
 const emptyIds: number[] = []
@@ -1013,7 +1017,7 @@ export function App() {
               visible={canPreview} mediaHidden={mediaHidden} close={() => setManager(undefined)} />}
             {manager === 'media' && choosingDraft && <div className="draft-choice" role="dialog" aria-label="Escolha o rascunho">
               <strong>Escolha o rascunho</strong>
-              {ordered.map(tab => <button key={tabKey(tab)} className="secondary" onClick={() => selectDraft(tab)}>{labelFor(tab)}</button>)}
+              {ordered.map(tab => <button key={tabKey(tab)} className="secondary" onClick={() => selectDraft(tab)}>{draftLabel(tab)}</button>)}
               {effectiveCatalogBoard && !ordered.some(tab => tab.board === effectiveCatalogBoard && !tab.threadId) && <button onClick={() => selectDraft({ board: effectiveCatalogBoard })}>Novo fio em /{effectiveCatalogBoard}/</button>}
               <button autoFocus className="ghost" onClick={() => chooseDraft(false)}>Cancelar</button>
             </div>}
@@ -1024,7 +1028,7 @@ export function App() {
               close={() => setManager(undefined)}
               folder={mediaFolder}
               setFolder={setMediaFolder}
-              destination={currentDraft ? labelFor(currentDraft) : undefined}
+              destination={currentDraft ? draftLabel(currentDraft) : undefined}
               onConfigured={name => { composer.setLibraryConfigured(true); composer.setLibraryName(name) }}
               add={files => {
                 if (!currentDraft) return

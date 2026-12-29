@@ -6,12 +6,19 @@ let drop: string[] = []
 window.addEventListener('drop', event => {
   drop = []
   if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest('.library')) return
+  if (!event.dataTransfer || !['copy', 'all', 'copyMove', 'copyLink', 'uninitialized'].includes(event.dataTransfer.effectAllowed)) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
+    return
+  }
+  event.dataTransfer.dropEffect = 'copy'
   const paths = Array.from(event.dataTransfer?.files ?? [], file => webUtils.getPathForFile(file)).filter(Boolean)
   drop = paths
   setTimeout(() => { if (drop === paths) drop = [] }, 0)
 }, true)
 
 const api: ChanClient = {
+  recoverLibrary: token => ipcRenderer.invoke('chan:recover-library', token),
+  acknowledgeLibrary: (token, ids) => ipcRenderer.invoke('chan:acknowledge-library', token, ids),
   scanLibrary: (...args) => ipcRenderer.invoke('chan:scan', ...args),
   releaseLibrary: () => ipcRenderer.invoke('chan:release-library'),
   cancelDuplicates: () => ipcRenderer.invoke('chan:cancel-duplicates'),

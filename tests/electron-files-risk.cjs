@@ -3,8 +3,13 @@ const assert=require('node:assert/strict')
 const {setTimeout:wait}=require('node:timers/promises')
 const first=process.argv.at(-1)==='first'
 const base=!!process.env.SAPO_FILES_BASE
-require('./files-fixture.cjs')(async({js,click,type,until,win,setOrder,media})=>{
+require('./files-fixture.cjs')(async({js,click,type,until,win,setOrder,media,output})=>{
   await until("$('.compose-text')")
+  function traffic(){
+    const paths=media.map(url=>new URL(url).pathname)
+    require('node:fs').writeFileSync(require('node:path').join(output,'transporte-'+process.argv.at(-1)+'.json'),JSON.stringify(paths))
+    assert(!paths.some(path=>path.includes('/src/')||path.includes('/thumb/3.gif')))
+  }
   const key='b:100'
   const draft=()=>js(`stored('drafts')['${key}']`)
   const restore="document.body.innerText.includes('Restaurar igual.gif')"
@@ -12,6 +17,7 @@ require('./files-fixture.cjs')(async({js,click,type,until,win,setOrder,media})=>
     assert.equal((await draft()).body,'Disco + memória')
     assert.equal((await draft()).files.length,1)
     await until(restore)
+    traffic()
     return
   }
   await type('Disco')
@@ -56,6 +62,7 @@ require('./files-fixture.cjs')(async({js,click,type,until,win,setOrder,media})=>
   win.close()
   await wait(400)
   assert(!win.isDestroyed())
+  traffic()
   assert((await js('attempts'))>attempts)
   assert.deepEqual(await draft(),intact)
   await js('void (Storage.prototype.setItem=save)')

@@ -9,7 +9,7 @@
 | 03 | Catálogo, abas, leitura, citações, favoritos, atualização | Núcleo implementado; complemento de UX e validação em 04.2/08. F-NAV, F-QUO, F-UPD, F-PREV. |
 | 04 | Compositor, rascunhos, postagem oficial, biblioteca, nomes de saída, histórico próprio | Núcleo implementado; envio real por fluxo antigo confirmado posteriormente; paridade e evolução na 04.2. F-PUB, F-CMP, F-FMT, F-OPT, F-ATT, F-INSP, F-NAME, F-LIB. |
 | 04.1 | Refinamento visual inicial | Implementado e visto em uso, não corresponde ao SVG final. F-UI. |
-| **04.2** | **Sessão, mídia, interface e paridade funcional** | A a C.1 consolidados. C.2, D, D.1, D.2, D.3, D.4, D.4.1 e E implementados localmente. Aceite visual e verificação real dos fluxos externos pendentes. |
+| **04.2** | **Sessão, mídia, interface e paridade funcional** | A a C.1 consolidados. C.2, D, D.1, D.2, D.3, D.4, D.4.1, E e [auditoria E.1](../04.2-auditoria-folder.md) implementados localmente. Aceite visual e verificação real dos fluxos externos pendentes. |
 | 05–06 | Arquivamento/persistência offline e pesquisa de imagens/GIFs | Planejado: F-ARC, F-RET, F-SAVE, F-SEARCH. Infra compartilhada de cache/rede/persistência antes de depender dela. |
 | 07 | Suíte multimídia, galeria, anexos e biblioteca local avançada | Planejado com núcleo de anexos já presente: F-EDIT, F-IMG, F-VID, F-GIF, F-NAME, F-GAL, F-LIB2 e F-INSP. Não implementar modelos ainda. |
 | 08 | Filtros simples, Watchlist, overboard, organização e notificações completas | Planejado/parcial: F-FILT, F-WATCH, F-OVR, F-NOT, F-NAV, F-SET (organização). NSFW movido para 12. |

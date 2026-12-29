@@ -23,6 +23,7 @@ export interface FileProgress {
   completed: number
   total: number
   path: string
+  totalBytes?: number
   bytes?: number
   failures?: number
 }
@@ -31,7 +32,12 @@ export interface FileChange {
   from?: string
   to?: string // sem from para criações e cópias, sem to para remoções
 }
+export interface FileRecovery {
+  batches: { ids: string[]; changes: FileChange[] }[]
+  notices: string[]
+}
 export interface FileReport {
+  journalIds?: string[]
   changes: FileChange[]
   failures: {path: string; error: string}[]
   cancelled: boolean
@@ -46,6 +52,8 @@ export interface ScanResult extends LocalListing {
   free?: number
 }
 export interface FileClient {
+  recoverLibrary(token: string): Promise<Result<FileRecovery>>
+  acknowledgeLibrary(token: string, ids: string[]): Promise<Result<string[]>>
   scanLibrary(path: string, recursive: boolean, panel: string, fresh?: boolean): Promise<Result<ScanResult>>
   releaseLibrary(): Promise<Result<void>>
   cancelDuplicates(): Promise<Result<void>>

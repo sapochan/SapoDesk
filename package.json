@@ -12,10 +12,12 @@
     "start": "electron .",
     "typecheck": "tsc --noEmit",
     "test": "tsc -p tsconfig.electron.json && node --test --test-isolation=none tests/*.test.cjs",
-    "test:disk": "tsc -p tsconfig.electron.json && node --test --test-isolation=none tests/files-disk.cjs tests/files-download.cjs",
+    "test:disk": "tsc -p tsconfig.electron.json && node --test --test-isolation=none tests/files-disk.cjs tests/files-download.cjs tests/files-publication.cjs tests/files-interrupt.cjs",
     "test:stress": "tsc -p tsconfig.electron.json && node --test --test-isolation=none tests/files-stress.cjs",
-    "test:electron": "npm run build && node tests/files-run.cjs risk central gestures preview",
-    "test:perf": "npm run build && node tests/files-run.cjs perf work"
+    "test:electron": "npm run build && node tests/files-run.cjs risk central gestures preview ui recover redo",
+    "test:perf": "npm run build && node tests/files-run.cjs perf work",
+    "test:audit-perf": "npm run build && node tests/files-run.cjs overlap retention varied",
+    "test:wayland": "npm run build && python3 tests/files-wayland.py"
   },
   "dependencies": {
     "parse5": "^8.1.1",

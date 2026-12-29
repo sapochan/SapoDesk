@@ -304,6 +304,8 @@ void app.whenReady().then(() => {
   register('chan:library-status', library.status)
   register('chan:clear-library', library.clear)
   register('chan:scan', library.manager.scan)
+  register('chan:recover-library', library.manager.recover)
+  register('chan:acknowledge-library', library.manager.acknowledge)
   register('chan:release-library', async () => { library.cancelDuplicates(); await library.manager.release() })
   register('chan:cancel-scan', library.manager.cancelScan)
   register('chan:cancel-duplicates', async () => library.cancelDuplicates())

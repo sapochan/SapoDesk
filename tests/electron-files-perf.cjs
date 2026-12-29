@@ -8,7 +8,7 @@ const assert=require('node:assert/strict')
 const old=!!process.env.SAPO_FILES_BASE
 const round=n=>Math.round(n*100)/100
 const repeats=3
-const version=old?'D41':'E'
+const version=old?'D41':'E1'
 require('./files-fixture.cjs')(async({js,until,wc,root,output,shot})=>{
   await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width:1250,height:800,mobile:false,deviceScaleFactor:1})
   const data={version,electron:process.versions.electron,area:'1250x800',backend:'headless',sets:[]}

@@ -9,10 +9,11 @@ import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { useEventCallback, useLocal } from './state'
 import { LibraryPane, usePane, type Pane } from './LibraryPane'
-import { categories, child, movedPath, noFilter, parentOf, sortOptions, summarize, updatePaths,
-  type Entry, type Metadata, type Options, type Sort } from '../shared/library-model'
+import { categories, child, failureDetails, movedPath, noFilter, parentOf, progressInfo, sortOptions, summarize, supportsCopy, updatePaths,
+  type Entry, type Options, type Sort } from '../shared/library-model'
 import { useGestures } from './library-gestures'
 import { FileDialog, FolderTree, ActionsMenu, type Dialog } from './LibraryDialogs'
+import { useLibraryMetadata } from './library-metadata'
 import './library.css'
 
 const prefix = 'chan.v2.library-'
@@ -20,18 +21,12 @@ function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(prefix + key) ?? 'null') ?? fallback }
   catch { return fallback }
 }
-function metadata(): Metadata {
-  return read('pending', { tags: read('tags', {}), usage: read('usage', {}), pins: read('pins', []) })
-}
-
 export function MediaLibrary({ close, add, folder, setFolder, destination, onConfigured, visible, autoGif, chooseTarget, options: board, existingFiles = 0 }: {
   close: () => void; add: (files: DraftFile[]) => void; folder: string; setFolder: (folder: string) => void; destination?: string
   onConfigured?: (name: string) => void; autoGif?: boolean; visible: boolean; chooseTarget?: () => void
   options?: FormOptions; existingFiles?: number
 }) {
-  const detached = useRef(new Map<string, Metadata>())
-  const [meta, setMeta] = useState(metadata)
-  const [dirty, setDirty] = useState(() => !!read('pending', null))
+  const { meta, dirty, persist, recover, detached } = useLibraryMetadata()
   const [revision, revise] = useState(0)
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [options, preferences] = useLocal<Options>('library-options', {
@@ -45,7 +40,14 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   const [split, setSplit] = useState(false)
   const [wide, setWide] = useState(innerWidth >= 888)
   const [index, activate] = useState(0)
-  const [notice, notify] = useState('')
+  const [notice, message] = useState('')
+  const [failures, showFailures] = useState<string[]>([])
+  const [expandedFailure, inspect] = useState(false)
+  const notify = useEventCallback((text: string, details: string[] = []) => {
+    message(text)
+    showFailures(details)
+    inspect(false)
+  })
   const [clip, clipboard] = useState<{ paths: string[]; token: string; cut: boolean; versions: Record<string, string> }>()
   const [dialog, show] = useState<Dialog>()
   const [menu, popup] = useState<{ x: number; y: number }>()
@@ -68,12 +70,31 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   const position = media.findIndex(row => row.relative === viewer)
   const viewed = media[position]
   const available = Math.max(0, Math.min(24, board?.files ?? 24) - existingFiles)
-  const files = (items: Entry[]) => items.filter(row => {
+  const rejection = (row: Entry) => {
+    if (row.directory) return 'folder'
     const ext = extension(row.name)
-    return !row.directory && row.size > 0 && row.size <= Math.min(64 * 1024 ** 2, board?.maxBytes ?? Infinity)
-      && (board?.formats.length ? board.formats.includes(ext) : Object.hasOwn(mimeByExtension, ext))
-  })
-  const compatible = files(picked)
+    if (!(board?.formats.length ? board.formats.includes(ext) : Object.hasOwn(mimeByExtension, ext))) return 'format'
+    if (!row.size) return 'empty'
+    if (row.size > Math.min(64 * 1024 ** 2, board?.maxBytes ?? Infinity)) return 'limit'
+  }
+  const files = (items: Entry[]) => items.filter(row => !rejection(row))
+  const { compatible, ignored } = useMemo(() => {
+    const compatible: Entry[] = []
+    const counts = { folder: 0, format: 0, limit: 0, empty: 0 }
+    for (const row of picked) {
+      const reason = rejection(row)
+      if (reason) counts[reason]++
+      else compatible.push(row)
+    }
+    const ignored = [
+      counts.folder && counts.folder + (counts.folder === 1 ? ' pasta ignorada' : ' pastas ignoradas'),
+      counts.format && counts.format + (counts.format === 1 ? ' formato incompatível' : ' formatos incompatíveis'),
+      counts.empty && counts.empty + (counts.empty === 1 ? ' vazio' : ' vazios'),
+      counts.limit && counts.limit + ' acima do limite de tamanho',
+      destination && compatible.length > available && 'Limite restante de anexos ' + available,
+    ].filter(Boolean).join(' · ')
+    return { compatible, ignored }
+  }, [picked, board, available, destination])
   const cut = useMemo(() => clip?.cut && clip.token === token ? new Set(clip.paths) : undefined, [clip, token])
   const summary = useMemo(() => summarize(picked.length ? picked : rows, sizes), [picked, rows, sizes])
   const input = useRef<HTMLInputElement>(null)
@@ -95,16 +116,16 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   useLayoutEffect(() => { currentDestination.current = { destination, token, visible, existingFiles, board } })
   const refresh = () => { revise(value => value + 1); setSizes({}) }
   const focus = useEventCallback(() => pane.element.current?.focus({ preventScroll: true }))
-  function persist(value: Metadata) {
-    setMeta(value)
-    try {
-      // Se o processo fechar entre gravações, a leitura recupera o conjunto completo.
-      localStorage.setItem(prefix + 'pending', JSON.stringify(value))
-      for (const [name, items] of Object.entries(value)) localStorage.setItem(prefix + name, JSON.stringify(items))
-      localStorage.removeItem(prefix + 'pending')
-      setDirty(false)
-    } catch { setDirty(true) }
-  }
+  // Uma janela modal ainda aberta deixa a lista inerte durante o próprio onCancel.
+  const inDialog = !!dialog || !!viewed?.preview
+  const hadDialog = useRef(false)
+  useLayoutEffect(() => {
+    if (hadDialog.current && !inDialog && visible) focus()
+    hadDialog.current = inDialog
+  }, [inDialog, visible, focus])
+  useEffect(() => {
+    if (visible && token) return recover(token, key, notify)
+  }, [visible, token, key, recover])
   useLayoutEffect(() => {
     if (!dirty && !busy && !job) { interrupted(false); return }
     const guard = (e: BeforeUnloadEvent) => {
@@ -140,7 +161,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   useEffect(() => {
     if (listing && visible) {
       if (lastRoot.current && lastRoot.current !== listing.token) {
-        left.navigate(''); right.navigate(''); clipboard(undefined); setRetry(undefined); expand([''])
+        left.navigate(''); right.navigate(''); clipboard(undefined); setRetry(undefined); expand(['']); notify('')
       } else setFolder(path)
       lastRoot.current = listing.token
     }
@@ -155,11 +176,11 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   }
   const reconcile = useEventCallback((report: FileReport, prefix: string, owner: string) => {
     if (owner !== (token || lastRoot.current)) {
-      if (report.changes.length) persist(updatePaths(meta, prefix, report.changes, detached.current))
+      if (report.changes.length) persist(updatePaths(meta, prefix, report.changes, detached), report.journalIds, owner)
       return
     }
     if (report.changes.length) {
-      persist(updatePaths(meta, prefix, report.changes, detached.current))
+      persist(updatePaths(meta, prefix, report.changes, detached), report.journalIds, owner)
       const resolve = movedPath(report.changes)
       for (const panel of [left, right]) {
         const { path, back, forward, selection } = panel.view
@@ -186,23 +207,26 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
     working(op); setRetry(undefined); notify(''); setProgress(undefined); refreshing.current = true
     const result = await request(() => external ? window.chan.dropFiles(token, op.destination!, op.destinationVersion) : window.chan.operate(token, op))
     working(undefined); refreshing.current = false
-    if (!result.ok) { notify(result.error); return }
+    if (!result.ok) {
+      notify('Operação anterior · 1 falha', failureDetails(op, [{ path: '', error: result.error }]))
+      return
+    }
     const report = result.value
     reconcile(report, key, token)
     if (report.failures.length && !external) {
       const failed = new Set(report.failures.map(f => f.path))
-      const paths = op.paths.filter(path => failed.has(path))
-      if (paths.length && !['undo', 'redo'].includes(op.kind)) {
-        setRetry({ token, op: { ...op, paths, names: op.names?.filter((_, i) => failed.has(op.paths[i])),
+      const all = failed.has('') && !report.changes.length && !report.cancelled && !report.skipped.length
+      const paths = op.paths.filter(path => all || failed.has(path))
+      if ((paths.length || all && op.kind === 'mkdir') && !['undo', 'redo'].includes(op.kind)) {
+        setRetry({ token, op: { ...op, paths, names: op.names?.filter((_, i) => all || failed.has(op.paths[i])),
           destinationVersion: report.changes.length ? undefined : op.destinationVersion } })
       }
     }
-    notify([report.cancelled && 'Cancelado · resultado parcial', report.message,
+    notify([report.failures.length > 0 && 'Operação anterior', report.cancelled && 'Cancelado · resultado parcial', report.message,
       report.changes.length > 0 && (report.changes.length === 1 ? '1 alteração' : report.changes.length + ' alterações'),
       report.skipped.length > 0 && report.skipped.length + (report.skipped.length === 1 ? ' ignorado' : ' ignorados'),
       report.failures.length > 0 && report.failures.length + (report.failures.length === 1 ? ' falha' : ' falhas'),
-      ...report.failures.map(f => f.path + ' — ' + f.error),
-    ].filter(Boolean).join(' · '))
+    ].filter(Boolean).join(' · '), failureDetails(op, report.failures))
   }
   const recordUsage = useEventCallback((prefix: string, paths: string[]) => {
     const usage = { ...meta.usage }
@@ -267,7 +291,8 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   function otherPanel() {
     if (!wide) return
     setSplit(!split)
-    if (split) { activate(0); left.element.current?.focus() }
+    activate(0)
+    left.element.current?.focus({ preventScroll: true })
   }
   function changeView(details: boolean) {
     setDetails(details)
@@ -335,12 +360,23 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
     if (!result.ok) notify(result.error)
     else if (result.value) { left.navigate(''); right.navigate(''); refresh(); onConfigured?.(result.value) }
   }
+  // Um post oferece uma referência de mídia, sem autorização de arquivo local.
+  // A negociação de cópia continua obrigatória para qualquer oferta com Files.
+  function postMedia(data: DataTransfer) {
+    return data.types.includes('application/x-sapo-post') && !data.types.includes('Files')
+  }
   async function drop(e: React.DragEvent) {
     e.preventDefault()
+    const raw = postMedia(e.dataTransfer) ? e.dataTransfer.getData('application/x-sapo-post') : ''
+    if (!raw && !supportsCopy(e.dataTransfer.effectAllowed)) {
+      e.dataTransfer.dropEffect = 'none'
+      notify('A origem não permite copiar. Nenhum arquivo importado.')
+      return
+    }
+    e.dataTransfer.dropEffect = 'copy'
     const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]')?.dataset
     const target = hit?.drop ?? path
     const destinationVersion = hit?.version ?? (target === path ? listing?.version : pane.entries.get(target)?.version)
-    const raw = e.dataTransfer.getData('application/x-sapo-post')
     if (!raw) return void operate({ kind: 'import', destination: target, destinationVersion, paths: [] }, Array.from(e.dataTransfer.files))
     try {
       const { url, name } = JSON.parse(raw)
@@ -362,14 +398,19 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   const allKeys = Object.keys(sortOptions) as Sort[]
   const segments = path ? path.split('/') : []
   const pickedFolder = picked.length === 1 && picked[0].directory ? paths[0] : undefined
+  const transfer = job && progressInfo(job, progress)
   return <section ref={section} hidden={!visible} className="manager library" onKeyDown={keyboard}
-    onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }} onDrop={drop}>
+    onDragOver={e => {
+      e.preventDefault()
+      const data = e.dataTransfer
+      data.dropEffect = postMedia(data) || supportsCopy(data.effectAllowed) ? 'copy' : 'none'
+    }} onDrop={drop}>
     <header className="fm-bar">
       <h1>/b/ folder</h1>
       <button className="ghost" onClick={close}>Voltar ao leitor</button>
+      {ignored && <small className="muted">{ignored}</small>}
       <button className="library-destination" onClick={() => chooseTarget?.()} title="Solte arquivos para anexar">
-        {destination ? 'Rascunho ' + destination : 'Escolha o rascunho'}</button>
-      {picked.length > compatible.length && <small className="muted">{picked.length - compatible.length} {picked.length - compatible.length === 1 ? 'incompatível' : 'incompatíveis'}</small>}
+        {destination || 'Escolha o rascunho'}</button>
       <button className="primary action" aria-label="Anexar ao rascunho" disabled={!compatible.length || busy || !!job}
         onClick={() => void attach(picked)}><Icon name="attach" />Anexar ({compatible.length})</button>
     </header>
@@ -444,9 +485,16 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
         columns={columns} order={sort} animate={!!autoGif} cut={cut} activate={() => activate(panels.indexOf(panel))}
         open={row => open(panel, row)} start={(e, row) => gesture(panel, e, row)} menu={(e, row) => context(panel, e, row)} />)}
     </div>
-    {job && <div className="fm-bar fm-progress" role="status">
-      <span>/{job.destination ?? path} · {progress?.path} · {progress?.completed ?? 0}/{progress?.total ?? job.paths.length} {formatBytes(progress?.bytes)} · {progress?.failures ?? 0} falhas</span>
-      <progress max={progress?.total || 1} value={progress?.completed} />
+    {transfer && <div className="fm-bar fm-progress fm-transfer" role="status">
+      <div className="fm-transfer-data">
+        <strong>{transfer.action}</strong>
+        {transfer.file && <span title={transfer.file}>{transfer.file}</span>}
+        {transfer.destination && <span title={transfer.destination}>→ {transfer.destination}</span>}
+        <small>{transfer.count}</small>
+        {transfer.byteLabel && <small>{transfer.byteLabel}</small>}
+        <small>{transfer.failures}</small>
+      </div>
+      <progress aria-label="Progresso da operação" max={transfer.maximum} value={transfer.value} />
       <button className="secondary" onClick={() => void window.chan.cancelOperation()}>Cancelar</button>
     </div>}
     {(!visible && (dirty || job || busy) || closing) && createPortal(
@@ -461,8 +509,13 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       </div>, document.body)}
     {dirty && <div className="fm-bar danger" role="alert">Metadados pendentes. Libere espaço antes de fechar.
       <button onClick={() => persist(meta)}>Salvar novamente</button></div>}
-    {notice && <div className="fm-bar fm-progress" role="status"><span>{notice}</span>
-      {retry && retry.token === token && <button className="secondary" onClick={() => void operate(retry.op)}>Repetir falhas</button>}
+    {notice && <div className="fm-bar fm-progress" role="status">
+      <span className={failures.length && !expandedFailure ? 'fm-brief' : ''}>{notice}
+        {failures.length > 0 && (expandedFailure
+          ? failures.map((detail, i) => <div key={i}>{detail}</div>) : ' · ' + failures[0])}</span>
+      {failures.length > 0 && <button className="secondary" aria-expanded={expandedFailure}
+        onClick={() => inspect(!expandedFailure)}>{expandedFailure ? 'Recolher' : 'Detalhes'}</button>}
+      {failures.length > 0 && retry && retry.token === token && <button className="secondary" onClick={() => void operate(retry.op)}>Repetir falhas</button>}
       {button('close', 'Dispensar aviso', () => notify(''))}</div>}
     <footer className="fm-bar">
       {pane.busy && <span>Carregando…</span>}
@@ -502,14 +555,14 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       [details ? 'Miniaturas' : 'Detalhes', () => changeView(!details)],
       ['Atualizar', refresh, 'F5'],
     ] as [string, () => void, string?][]} />}
-    {dialog && <FileDialog kind={dialog} pane={pane} close={() => { show(undefined); focus() }} operate={operate}
+    {dialog && <FileDialog kind={dialog} pane={pane} close={() => show(undefined)} operate={operate}
       tags={values => {
         const tags = { ...meta.tags }
         for (const name of paths) tags[key + name] = values
         persist({ ...meta, tags })
       }} />}
     {viewed?.preview && <MediaViewer file={{ name: viewed.name, url: viewed.preview, size: viewed.size,
-      mime: mimeByExtension[extension(viewed.name)] ?? '' }} close={() => { view(undefined); focus() }}
+      mime: mimeByExtension[extension(viewed.name)] ?? '' }} close={() => view(undefined)}
       first={!position} last={position === media.length - 1} move={step => view(media[position + step]?.relative ?? viewer)}
       actions={<button className="secondary" onClick={() => void attach([viewed])}>Anexar</button>} />}
   </section>

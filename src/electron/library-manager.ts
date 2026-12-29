@@ -5,6 +5,7 @@ import { lstat, readdir, statfs } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { extension, mimeByExtension, validFilename } from '../shared/composer'
 import type { ConflictAnswer, FileConflict, FileOperation, ScanResult } from '../shared/files'
+import { referenceJournal } from './reference-journal'
 import { FileOperations } from './file-operations'
 import { ensure, identity, inspect, version } from './file-tree'
 
@@ -33,6 +34,8 @@ export function libraryManager(data: string, parent: () => BrowserWindow | null,
   let token = randomUUID()
   let engine: FileOperations | undefined
   let busy = false
+  let journal: ReturnType<typeof referenceJournal> | undefined
+  const references = (base: string) => journal ??= referenceJournal(base, join(data, 'operacoes'), rootIdentity)
   let rootIdentity = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   const scans = new Map<string, AbortController>()
@@ -51,6 +54,7 @@ export function libraryManager(data: string, parent: () => BrowserWindow | null,
     token = randomUUID()
     rootIdentity = ''
     engine = undefined
+    journal = undefined
     void release()
     parent()?.webContents.send('chan:files-changed')
   }
@@ -164,7 +168,10 @@ export function libraryManager(data: string, parent: () => BrowserWindow | null,
       }
       ensure(expected === token)
       let last = 0
+      const records = references(base)
+      records.begin()
       engine ??= new FileOperations(base, {
+        persist: records.persist,
         rootId: rootIdentity,
         active: () => expected === token,
         trash: path => shell.trashItem(path),
@@ -180,6 +187,19 @@ export function libraryManager(data: string, parent: () => BrowserWindow | null,
     } finally { busy = false; cache.clear() }
   }
   return {
+    async recover(expected: unknown) {
+      const base = await assertRoot(expected)
+      ensure(!busy, 'Aguarde a operação antes de conferir os metadados.')
+      const result = await references(base).recover()
+      ensure(expected === token && !busy)
+      return result
+    },
+    async acknowledge(expected: unknown, ids: unknown) {
+      const base = await assertRoot(expected)
+      ensure(Array.isArray(ids) && ids.every(item => typeof item === 'string'))
+      parent()?.webContents.session.flushStorageData()
+      return references(base).acknowledge(ids)
+    },
     scan, async cancelScan(panel: unknown) { stop(panel) }, release, invalidate, assertRoot, current: () => token,
     operate: (token: unknown, op: unknown) => run(token, op),
     drop: (token: unknown, destination: unknown, paths: unknown, destinationVersion: unknown) =>

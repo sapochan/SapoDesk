@@ -56,7 +56,7 @@ function propose(model, pick, step, canUndo, canRedo) {
   return { op: bad, invalid: true }
 }
 
-const seeds = process.env.FILE_SEED ? [Number(process.env.FILE_SEED)] : Array.from({ length: 20 }, (_, i) => i + 1)
+const seeds = process.env.FILE_SEED ? [Number(process.env.FILE_SEED)] : Array.from({ length: 40 }, (_, i) => i + 1)
 const steps = Number(process.env.FILE_STEPS || 50)
 test('Modelo de referência por sementes fixas com manifestos de disco a cada ação', async t => {
   assert.ok(seeds.every(seed => Number.isSafeInteger(seed) && seed > 0))
@@ -68,23 +68,32 @@ test('Modelo de referência por sementes fixas com manifestos de disco a cada a�
       á: tree, 'á/sub': tree, 'á/sub/vazia': tree, 'á/sub/📎.gif': '123', 'á/.controle': '',
       b: tree, 'b/z.txt': '321', 'c d': tree, 'c d/s.tar.gz': '123', 'foto2.gif': 'abc',
     })
+    let cancel = false
     const fs = new FileOperations(f.root, {
+      fault: async stage => { if (cancel && stage === 'beforeCommit') fs.cancel() },
       journal: f.profile, active: () => true, progress: () => {},
       trash: async () => { throw Error('Lixeira não requisitada') }, conflict: async () => ({ action: 'cancel' }),
     })
     const undo = [], redo = [], history = []
     let current = f.initial
     for (let step = 1; step <= steps; step++) {
-      const { op, expected, invalid, noop } = propose(current, pick, step, undo.length > 0, redo.length > 0)
+      cancel = seed > 20 && step % 11 === 0
+      const { op, expected, invalid, noop } = cancel
+        ? { op: { kind: 'mkdir', paths: [], names: ['cancelar'], destination: '' } }
+        : propose(current, pick, step, undo.length > 0, redo.length > 0)
       history.push(op)
-      const key = invalid ? 'inválida' : noop ? 'sem efeito' : op.kind
+      const key = cancel ? 'cancelada' : invalid ? 'inválida' : noop ? 'sem efeito' : op.kind
       counts[key] = (counts[key] || 0) + 1
       try {
         const report = await fs.run(op).catch(error => {
           if (!invalid || error instanceof TypeError) throw error
           return { failures: [error], changes: [] }
         })
-        if (invalid) {
+        if (cancel) {
+          assert.equal(report.cancelled, true)
+          assert.deepEqual(report.changes, [])
+          assert.deepEqual(report.failures, [])
+        } else if (invalid) {
           assert.ok(report.failures.length > 0)
           assert.deepEqual(report.changes, [])
         } else {

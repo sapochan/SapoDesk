@@ -12,7 +12,7 @@ assert.equal(fs.readFileSync(join(baseDir,'fixture'),'utf8'),'R042E')
 const root=join(baseDir,'Acervo')
 const profile=join(baseDir,'profile')
 fs.mkdirSync(profile,{recursive:true})
-const loadTest=process.argv.at(-1)==='work'
+const loadTest=['work','overlap'].includes(process.argv.at(-1))
 const id=createHash('sha256').update(root).digest('hex')
 const output=process.env.SAPO_FILES_ART || profile
 const project=process.env.SAPO_FILES_BUILD || process.env.SAPO_FILES_BASE || join(__dirname,'..')
@@ -88,7 +88,7 @@ module.exports=async function start(run,settings={},fresh=true){
     await win.loadFile(join(project,'dist/index.html'))
   }
   await until("$('.card')")
-  await run({js,until,click,key,type,resize,shot,win,wc,root,id,profile,gif,media,shots,output,setOrder:list=>{order=list}})
+  await run({build,js,until,click,key,type,resize,shot,win,wc,root,id,profile,gif,media,shots,output,setOrder:list=>{order=list}})
   console.log('OK',process.argv.at(-1))
   win.close()
 }

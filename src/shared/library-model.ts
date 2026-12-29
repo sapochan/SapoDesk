@@ -1,5 +1,5 @@
 import { extension, mimeByExtension } from './composer'
-import type { FileChange, ScanResult } from './files'
+import type { FileChange, FileOperation, FileProgress, FileReport, ScanResult } from './files'
 import { formatBytes } from './files'
 
 export type Entry = ScanResult['entries'][number]
@@ -91,6 +91,11 @@ export function updatePaths(meta: Metadata, prefix: string, changes: FileChange[
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' })
 const shortDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+const sizeBands = ['Menos de 1 KiB', '1 KiB a menos de 1 MiB', '1 MiB a menos de 1 GiB', '1 GiB ou mais', 'Por calcular']
+function sizeGroup(size: number | undefined) {
+  if (size === undefined) return sizeBands[4]
+  return sizeBands[size < 1024 ? 0 : size < 1024 ** 2 ? 1 : size < 1024 ** 3 ? 2 : 3]
+}
 const lower = (s: string) => s.toLocaleLowerCase('pt-BR')
 export const categories = ['Pasta', 'GIF', 'Imagem', 'Vídeo', 'Áudio', 'Documento', 'Arquivo']
 export function category(row: Entry) {
@@ -148,8 +153,7 @@ export function organize(rows: Entry[], meta: Metadata, prefix: string, sizes: R
     let label = ''
     if (group === 'type') label = category(row)
     if (group === 'date') label = shortDate.format(row.modified).split(',')[0]
-    if (group === 'size') label = size === undefined ? 'Por calcular' : size < 1024 ? 'Menos de 1 KiB'
-      : size < 1024 ** 2 ? '1 KiB a 1 MiB' : size < 1024 ** 3 ? '1 MiB a 1 GiB' : '1 GiB ou mais'
+    if (group === 'size') label = sizeGroup(size)
     const list = grouped.get(label)
     if (list) list.push(row)
     else grouped.set(label, [row])
@@ -167,7 +171,12 @@ export function organize(rows: Entry[], meta: Metadata, prefix: string, sizes: R
         || collator.compare(a.relative, b.relative) || a.relative.localeCompare(b.relative)
     })
   }
-  const groups = [...grouped.entries()].sort(([a], [b]) => collator.compare(a, b))
+  const groups = [...grouped.entries()].sort(([a], [b]) => {
+    if (group !== 'size') return collator.compare(a, b)
+    const difference = sizeBands.indexOf(a) - sizeBands.indexOf(b)
+    if (a === sizeGroup(undefined) || b === sizeGroup(undefined)) return difference
+    return sort === 'size' && descending ? -difference : difference
+  })
   return { groups, rows: groups.flatMap(([, list]) => list) }
 }
 
@@ -179,4 +188,43 @@ export function summarize(rows: Entry[], sizes: Record<string, number>) {
     else total += size
   }
   return [formatBytes(total), unknown ? unknown + (unknown === 1 ? ' pasta por calcular' : ' pastas por calcular') : ''].filter(Boolean).join(' · ')
+}
+
+export const operationNames: Record<FileOperation['kind'], string> = {
+  mkdir: 'Criar pasta', rename: 'Renomear', duplicate: 'Duplicar', copy: 'Copiar', move: 'Mover', trash: 'Mover para a lixeira',
+  import: 'Importar', size: 'Calcular tamanho', undo: 'Desfazer', redo: 'Refazer',
+}
+
+export function progressInfo(job: FileOperation, progress?: FileProgress) {
+  const total = progress?.total || job.paths.length || undefined
+  const done = progress?.completed ?? 0
+  const failed = progress?.failures ?? 0
+  const bytes = progress?.bytes ?? 0
+  const totalBytes = progress?.totalBytes
+  const byteLabel = job.kind === 'size' ? 'Contados' : 'Copiados'
+  return {
+    action: operationNames[job.kind],
+    file: progress?.path || job.paths[done] || job.names?.[done] || '',
+    destination: job.destination === undefined ? '' : '/' + job.destination,
+    count: done + '/' + (total ?? '…') + (total === 1 ? ' item' : ' itens'),
+    failures: failed + (failed === 1 ? ' falha' : ' falhas'),
+    byteLabel: job.kind === 'size' || ['copy', 'import', 'duplicate'].includes(job.kind) || progress?.bytes !== undefined
+      ? byteLabel + ' ' + formatBytes(bytes) + (totalBytes !== undefined ? ' de ' + formatBytes(totalBytes) : ' · total indeterminado')
+      : '',
+    value: totalBytes && totalBytes > 0 ? bytes : total ? done : undefined,
+    maximum: totalBytes || total || 1,
+  }
+}
+
+export function failureDetails(job: FileOperation, failures: FileReport['failures']) {
+  const target = job.destination === undefined ? '' : '/' + job.destination
+  return failures.map(({ path, error }) => {
+    const source = path || job.paths.join(', ') || job.names?.join(', ')
+    const detail = [source, target].filter(Boolean).join(' → ')
+    return [operationNames[job.kind], detail, error].filter(Boolean).join(' — ')
+  })
+}
+
+export function supportsCopy(action: string) {
+  return ['all', 'copy', 'copyLink', 'copyMove', 'uninitialized'].includes(action)
 }
