@@ -6,7 +6,7 @@ const perf=['work','perf','retention','overlap','varied']
 const interrupted=['recover','redo']
 const restart=['central','risk']
 for(const suite of process.argv.slice(2)){
-  if(![...perf,...interrupted,...restart,'gestures','preview','ui'].includes(suite)) throw Error('Suíte desconhecida')
+  if(![...perf,...interrupted,...restart,'gestures','preview','ui','order'].includes(suite)) throw Error('Suíte desconhecida')
   const profile=mkdtempSync(join(tmpdir(),'sapo-files-'))
   writeFileSync(join(profile,'fixture'),'R042E')
   if(process.env.SAPO_FILES_ART)require('node:fs').mkdirSync(process.env.SAPO_FILES_ART,{recursive:true})

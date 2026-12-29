@@ -114,7 +114,7 @@ export function referenceJournal(base: string, directory: string, rootId: string
         verified.push({ id, changes, batch: record.batch })
         later.push({ changes: [...changes].sort((a, b) => (b.from?.length ?? 0) - (a.from?.length ?? 0)), moved })
         sequence = Math.max(sequence, record.order)
-      } catch { notices.push('Alteração interrompida sem confirmação. Confira os nomes e as etiquetas.') }
+      } catch { notices.push('Alteração interrompida sem confirmação. Confira os nomes e as referências.') }
     }
     for (const { id, changes, batch } of verified.reverse()) {
       const group = groups.get(batch) ?? { ids: [], changes: [] }

@@ -2,21 +2,22 @@ import { extension, mimeByExtension } from './composer'
 import type { FileChange, FileOperation, FileProgress, FileReport, ScanResult } from './files'
 import { formatBytes } from './files'
 
-export type Entry = ScanResult['entries'][number]
+export type Entry = ScanResult['entries'][number] & { width?: number; height?: number; duration?: number }
 export type Usage = Record<string, { count: number; date: number }>
 export type Metadata = { tags: Record<string, string[]>; usage: Usage; pins: string[] }
 export type Criteria = {
-  query: string; tag: string; ext: string; category: string; since: string; until: string; min: string; max: string
+  query: string; ext: string; category: string; tag?: string; min?: string; max?: string
 }
-export const noFilter: Criteria = { query: '', tag: '', ext: '', category: '', since: '', until: '', min: '', max: '' }
+export const noFilter: Criteria = { query: '', ext: '', category: '' }
 export const sortOptions = {
-  name: 'Nome', type: 'Tipo', ext: 'Extensão', size: 'Tamanho', date: 'Modificação',
+  name: 'Nome', size: 'Tamanho', date: 'Modificado', type: 'Tipo', ext: 'Extensão',
+  duration: 'Duração', dimensions: 'Dimensões',
   created: 'Criação', recent: 'Uso recente', used: 'Frequência',
 }
 export type Sort = keyof typeof sortOptions
-export type Options = {
-  sort: Sort; descending: boolean; foldersFirst: boolean; hidden: boolean; group: string
-}
+export type Ordering = { sort: Sort; descending: boolean; foldersFirst: boolean; natural: boolean }
+export const defaultOrder: Ordering = { sort: 'name', descending: false, foldersFirst: true, natural: true }
+export type Options = Ordering & { hidden: boolean; group: string }
 export const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 export const child = (parent: string, name: string) => parent ? parent + '/' + name : name
 export const beneath = (path: string, base: string) => base === path || path.startsWith(base + '/')
@@ -90,6 +91,7 @@ export function updatePaths(meta: Metadata, prefix: string, changes: FileChange[
 }
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' })
+const alphabetic = new Intl.Collator('pt-BR', { numeric: false, sensitivity: 'base' })
 const shortDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const sizeBands = ['Menos de 1 KiB', '1 KiB a menos de 1 MiB', '1 MiB a menos de 1 GiB', '1 GiB ou mais', 'Por calcular']
 function sizeGroup(size: number | undefined) {
@@ -120,6 +122,8 @@ export function property(row: Entry, key: Sort, meta: Metadata, prefix: string, 
     case 'size': return bytes(row, sizes)
     case 'date': return row.modified
     case 'created': return row.created
+    case 'duration': return row.duration
+    case 'dimensions': return row.width && row.height ? row.width * row.height : undefined
     case 'used': return meta.usage[prefix + row.relative]?.count ?? 0
     case 'recent': return meta.usage[prefix + row.relative]?.date
   }
@@ -129,24 +133,29 @@ export function display(value: number | string | undefined, key: Sort) {
   if (value === undefined || value === '') return '—'
   if (typeof value === 'string') return value
   if (key === 'size') return formatBytes(value)
+  if (key === 'duration') {
+    const seconds = Math.floor(value)
+    const two = (n: number) => String(n).padStart(2, '0')
+    const hours = Math.floor(seconds / 3600)
+    return (hours ? hours + ':' : '') + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60)
+  }
   return key === 'used' ? value : shortDate.format(value)
 }
 
 export function organize(rows: Entry[], meta: Metadata, prefix: string, sizes: Record<string, number>,
   options: Options, criteria: Criteria) {
   const { sort, descending, group, hidden, foldersFirst } = options
-  const { query, ext, tag, category: type, since, until, min, max } = criteria
+  const compareText = options.natural === false ? alphabetic : collator
+  const { query, ext, tag = '', category: type, min, max } = criteria
   const term = lower(query.trim()), tagTerm = lower(tag.trim())
   const extensions = lower(ext).split(/[, ]+/).map(e => e.replace(/^\./, '')).filter(Boolean)
-  const start = since ? Date.parse(since + 'T00:00') : -Infinity
-  const end = until ? Date.parse(until + 'T23:59:59.999') : Infinity
   const grouped = new Map<string, Entry[]>()
   for (const row of rows) {
-    if (!hidden && /(^|\/)\./.test(row.relative) || row.modified < start || row.modified > end) continue
+    if (!hidden && /(^|\/)\./.test(row.relative)) continue
     const tags = meta.tags[prefix + row.relative]
     if (tagTerm && !tags?.some(t => lower(t).includes(tagTerm))) continue
     if (type && type !== category(row)) continue
-    if (term && !lower(row.name).includes(term) && !tags?.some(t => lower(t).includes(term))) continue
+    if (term && !lower(row.name).includes(term)) continue
     if (extensions.length && (row.directory || !extensions.includes(extension(row.name)))) continue
     const size = bytes(row, sizes)
     if ((min || max) && (size === undefined || min && size < +min * 1024 || max && size > +max * 1024)) continue
@@ -166,9 +175,9 @@ export function organize(rows: Entry[], meta: Metadata, prefix: string, sizes: R
       const left = values.get(a), right = values.get(b)
       if ((left === undefined) !== (right === undefined)) return left === undefined ? 1 : -1
       const difference = typeof left === 'number' && typeof right === 'number' ? left - right
-        : collator.compare(String(left), String(right))
-      return (descending ? -difference : difference) || collator.compare(a.name, b.name)
-        || collator.compare(a.relative, b.relative) || a.relative.localeCompare(b.relative)
+        : compareText.compare(String(left), String(right))
+      return (descending ? -difference : difference) || compareText.compare(a.name, b.name)
+        || compareText.compare(a.relative, b.relative) || a.relative.localeCompare(b.relative)
     })
   }
   const groups = [...grouped.entries()].sort(([a], [b]) => {

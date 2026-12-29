@@ -59,6 +59,10 @@ module.exports=async function start(run,settings={},fresh=true){
   }
   for(const name of ['publish','review','delete-own','open-site','open-media','open-embed']) ipcMain.removeHandler('chan:'+name)
   const js=expr=>wc.executeJavaScript(`(()=>{const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],stored=k=>JSON.parse(localStorage.getItem('chan.v2.'+k));return (${expr})})()`)
+  // Simula um perfil de versão anterior. Semear antes de montar a biblioteca.
+  const seedLegacyTags=(name,values)=>js(`localStorage.setItem('chan.v2.library-tags', JSON.stringify({
+    ...stored('library-tags'), [${JSON.stringify(id+':'+name)}]: ${JSON.stringify(values)}
+  }))`)
   const until=async expr=>{
     for(let i=0;i<200;i++){if(await js('Boolean('+expr+')'))return;await wait(40)}
     console.error(await js('document.body.innerText.slice(-580)'))
@@ -84,11 +88,13 @@ module.exports=async function start(run,settings={},fresh=true){
   if(fresh){
     wc.debugger.attach()
     await wc.debugger.sendCommand("Page.enable")
-    await wc.debugger.sendCommand("Page.addScriptToEvaluateOnNewDocument",{source:`Object.entries(${JSON.stringify({...seed,...settings})}).forEach(([k,v])=>localStorage.setItem('chan.v2.'+k,JSON.stringify(v)))`})
+    const {identifier}=await wc.debugger.sendCommand("Page.addScriptToEvaluateOnNewDocument",{source:`Object.entries(${JSON.stringify({...seed,...settings})}).forEach(([k,v])=>localStorage.setItem('chan.v2.'+k,JSON.stringify(v)))`})
     await win.loadFile(join(project,'dist/index.html'))
+    // Recarregar o renderer deve ler os dados persistidos sem reaplicar a massa inicial.
+    await wc.debugger.sendCommand('Page.removeScriptToEvaluateOnNewDocument',{identifier})
   }
   await until("$('.card')")
-  await run({build,js,until,click,key,type,resize,shot,win,wc,root,id,profile,gif,media,shots,output,setOrder:list=>{order=list}})
+  await run({build,js,until,click,key,type,resize,shot,win,wc,root,id,profile,gif,media,shots,output,seedLegacyTags,setOrder:list=>{order=list}})
   console.log('OK',process.argv.at(-1))
   win.close()
 }

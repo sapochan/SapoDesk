@@ -25,7 +25,12 @@
 .fm-filters { flex-wrap: wrap; }
 .fm-filters input { width: 94px; }
 .fm-filters input:first-child { flex: 1 1 154px; }
-.fm-filters input[type=date] { width: 136px; }
+.fm-options .fm-sort-button { font-size: 11px; padding: 4px 8px; }
+.fm-sort-menu hr { margin: 3px 4px; border: 0; border-top: 1px solid var(--line); }
+.fm-sort-menu .menu-action { padding-block: 4px; }
+.fm-sort-menu .menu-action::before { content: ''; width: 13px; color: var(--accent); }
+.fm-sort-menu [aria-pressed=true]::before { content: '✓'; }
+.fm-locate { max-width: 30%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--accent); }
 .fm-body { display: flex; flex: 1; min-height: 0; }
 .fm-tree {
   flex: none; background: var(--nav); width: clamp(176px, 18%, 300px); overflow: auto;

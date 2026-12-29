@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { type ScanResult } from '../shared/files'
 import { category, display, noFilter, organize, property, sortOptions,
   type Criteria, type Entry, type Metadata, type Options, type Sort } from '../shared/library-model'
+import { useMediaInfo } from './library-probe'
 import { Icon } from './ui'
 import { request } from './Panel'
 
@@ -14,7 +15,7 @@ const initial = (path: string): View => ({ path, back: [], forward: [], selectio
 const empty: Entry[] = []
 
 export function usePane(id: string, folder: string, visible: boolean, revision: number, meta: Metadata,
-  options: Options, sizes: Record<string, number>) {
+  options: Options, sizes: Record<string, number>, visibleColumns: Sort[]) {
   const [view, set] = useState(() => initial(folder))
   const [scan, setScan] = useState<{ path: string; recursive: boolean; result: ScanResult }>()
   const [busy, pending] = useState(false)
@@ -45,8 +46,12 @@ export function usePane(id: string, folder: string, visible: boolean, revision: 
   }, [visible, path, recursive, revision, id])
   const listing = visible && scan?.path === path && scan.recursive === recursive ? scan.result : undefined
   const prefix = listing?.rootId + ':'
-  const { rows, groups } = useMemo(() => organize(listing?.entries ?? empty, meta, prefix, sizes, options, filter),
-    [listing, meta, prefix, sizes, options, filter])
+  const duration = options.sort === 'duration' || visibleColumns.includes('duration')
+  const dimensions = options.sort === 'dimensions' || visibleColumns.includes('dimensions')
+  const mode = dimensions ? duration ? 'both' : 'dimensions' : duration ? 'duration' : undefined
+  const info = useMediaInfo(listing?.entries ?? empty, mode)
+  const { rows, groups } = useMemo(() => organize(info.entries, meta, prefix, sizes, options, filter),
+    [info.entries, meta, prefix, sizes, options, filter])
   const selected = useMemo(() => new Set(selection), [selection])
   const picked = useMemo(() => rows.filter(row => selected.has(row.relative)), [rows, selected])
   const paths = useMemo(() => picked.map(item => item.relative), [picked])
@@ -81,7 +86,7 @@ export function usePane(id: string, folder: string, visible: boolean, revision: 
       : [...paths, target] })
   }
   return { view, set, navigate, update, choose, capture, entries, rows, groups, picked, paths, selected, listing, meta, prefix, sizes, options,
-    element, error, busy, id, restore, positions, columns, scroll }
+    element, error, busy, probing: info.loading, id, restore, positions, columns, scroll }
 }
 
 export type Pane = ReturnType<typeof usePane>
@@ -226,10 +231,9 @@ export function LibraryPane({ pane, active, details, thumb, animate, columns, or
         {layout.lines.slice(startIndex, endIndex).map(({ header, items }, i) => <div key={startIndex + i}
           className="fm-line" style={{ top: (startIndex + i) * height, height, gridTemplateColumns: header ? '1fr' : 'repeat(' + count + ', minmax(0, 1fr))' }}>
           {header ? <h2>{header}</h2> : items.map(row => {
-            const tags = pane.meta.tags[pane.prefix + row.relative]?.join(', ')
             const path = view.mode === 'search' ? row.relative : row.name
             return <div key={row.relative} role="option" aria-label={row.name} aria-selected={selected.has(row.relative)}
-              title={[row.relative, tags].filter(Boolean).join(' · ')}
+              title={row.relative}
               className={'library-file ' + (details ? 'fm-detail' : 'fm-tile') + (cut?.has(row.relative) ? ' fm-cut' : '')}
               style={details ? { gridTemplateColumns: template } : undefined}
               data-path={row.relative} data-version={row.version} data-drop={row.directory ? row.relative : undefined}
@@ -237,10 +241,11 @@ export function LibraryPane({ pane, active, details, thumb, animate, columns, or
               onContextMenu={e => { e.stopPropagation(); menu(e, row) }}>
               {details ? shown.map(key => <span key={key}>{key === 'name'
                 ? <><Icon name={row.directory ? 'rail-media' : 'text'} /> {path}</>
+                : key === 'dimensions' && row.width && row.height ? row.width + ' × ' + row.height
                 : display(property(row, key, pane.meta, pane.prefix, pane.sizes), key)}</span>)
                 : <><div className="fm-thumb"><Thumbnail key={row.preview} row={row} animate={animate} /></div>
                   <strong>{row.name}</strong>
-                  <small>{view.mode === 'search' ? path : tags || [category(row), display(property(row, 'size', pane.meta, pane.prefix, pane.sizes), 'size')].join(' · ')}</small></>}
+                  <small>{view.mode === 'search' ? path : [category(row), display(property(row, 'size', pane.meta, pane.prefix, pane.sizes), 'size')].join(' · ')}</small></>}
             </div>
           })}
         </div>)}

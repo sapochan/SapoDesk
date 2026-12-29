@@ -36,6 +36,9 @@ require('./files-fixture.cjs')(async({js,until,wc,root,output,shot})=>{
     await new Promise(requestAnimationFrame)
     return Math.round((performance.now()-t)*10)/10
   })()`)
+  const sort = key => `{const el=$('[aria-label="Ordenação dos arquivos"]')
+    if(el.tagName==='SELECT'){el.value='${key}';el.dispatchEvent(new Event('change',{bubbles:true}))}
+    else {el.click();await new Promise(requestAnimationFrame);$('.fm-sort-menu [data-sort="${key}"]').click()}}`
   const reset=()=>js('void (long.length=0)')
   const long=()=>js('long.slice()')
   const viewport=old?'.manager.library':'.fm-scroll'
@@ -76,7 +79,7 @@ require('./files-fixture.cjs')(async({js,until,wc,root,output,shot})=>{
         m.details=await run(click('[aria-label="Detalhes"]'),"$('.fm-detail')")
         m.grid=await run(click('[aria-label="Miniaturas"]'),ready)
       }
-      m.sort=await run(`{const s=$('[aria-label="Ordenação dos arquivos"]');s.value='size';s.dispatchEvent(new Event('change',{bubbles:true}))} ${old?'await new Promise(r=>setTimeout(r,190))':''}`,
+      m.sort=await run(`${sort('size')} ${old?'await new Promise(r=>setTimeout(r,190))':''}`,
         old?"!!$('.library-file') && !$('.library').innerText.includes('Carregando')":"$('.fm-tile')")
       await wait(110)
       if(!old){
@@ -88,7 +91,7 @@ require('./files-fixture.cjs')(async({js,until,wc,root,output,shot})=>{
       m.preview=await run(old?click('.library-inspect'):"$('.fm-tile').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));","$('.viewer-stage img')?.naturalWidth>0")
       await js(click('[aria-label="Fechar visualizador"]').slice(0,-1))
       await run(old?setInput(input,''):click('[aria-label="Cancelar busca"]'),"all('.library-file').length>2")
-      await js(`(()=>{const s=$('[aria-label="Ordenação dos arquivos"]');s.value='name';s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+      await js(`(async()=>{${sort('name')}})()`)
       await wait(650)
       await until(ready)
       await reset()

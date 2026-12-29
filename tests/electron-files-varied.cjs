@@ -114,7 +114,9 @@ require('./files-fixture.cjs')(async ctx => {
   const click = selector => `$('${selector}').click();`
   const item = path => `$('[data-path="${path}"]')`
   const dbl = path => `${item(path)}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));`
-  const sort = key => `{const el=$('[aria-label="Ordenação dos arquivos"]');el.value='${key}';el.dispatchEvent(new Event('change',{bubbles:true}))}`
+  const sort = key => `{const el=$('[aria-label="Ordenação dos arquivos"]')
+    if(el.tagName==='SELECT'){el.value='${key}';el.dispatchEvent(new Event('change',{bubbles:true}))}
+    else {el.click();await new Promise(requestAnimationFrame);$('.fm-sort-menu [data-sort="${key}"]').click()}}`
   const ready = "!$('.library footer').innerText.includes('Carregando') && $('.fm-tile')"
   const search = click('[aria-label="Pesquisar em subpastas"]')
   const cancel = click('[aria-label="Cancelar busca"]')

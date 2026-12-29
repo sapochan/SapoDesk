@@ -9,8 +9,8 @@ import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { useEventCallback, useLocal } from './state'
 import { LibraryPane, usePane, type Pane } from './LibraryPane'
-import { categories, child, failureDetails, movedPath, noFilter, parentOf, progressInfo, sortOptions, summarize, supportsCopy, updatePaths,
-  type Entry, type Options, type Sort } from '../shared/library-model'
+import { categories, child, defaultOrder, failureDetails, movedPath, noFilter, parentOf, progressInfo, sortOptions, summarize, supportsCopy, updatePaths,
+  type Entry, type Options, type Ordering, type Sort } from '../shared/library-model'
 import { useGestures } from './library-gestures'
 import { FileDialog, FolderTree, ActionsMenu, type Dialog } from './LibraryDialogs'
 import { useLibraryMetadata } from './library-metadata'
@@ -30,8 +30,12 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   const [revision, revise] = useState(0)
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [options, preferences] = useLocal<Options>('library-options', {
-    sort: read<Sort>('sort', 'name'), descending: false, foldersFirst: true, hidden: false, group: '',
+    ...defaultOrder, sort: read<Sort>('sort', 'name'), hidden: false, group: '',
   })
+  const [savedOrder, saveOrder] = useLocal<Ordering | null>('library-default-order', null)
+  useEffect(() => {
+    if (savedOrder) preferences(value => ({ ...value, ...savedOrder }))
+  }, [savedOrder])
   const [details, setDetails] = useLocal('library-details', false)
   const [columns, setColumns] = useLocal<Sort[]>('library-columns', ['name', 'size', 'type', 'date'])
   const [thumb, setThumb] = useLocal('library-thumb-size', 140)
@@ -58,8 +62,9 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   const [retry, setRetry] = useState<{ op: FileOperation; token: string }>()
   const [closing, interrupted] = useState(false)
   const [busy, setBusy] = useState(false)
-  const left = usePane('left', folder, visible, revision, meta, options, sizes)
-  const right = usePane('right', folder, visible && split && wide, revision, meta, options, sizes)
+  const visibleColumns = details ? columns : []
+  const left = usePane('left', folder, visible, revision, meta, options, sizes, visibleColumns)
+  const right = usePane('right', folder, visible && split && wide, revision, meta, options, sizes, visibleColumns)
   const panels = split && wide ? [left, right] : [left]
   const pane = panels[index] ?? left
   const other = pane === left ? right : left
@@ -299,9 +304,30 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
     focus()
   }
   function zoom(delta: number) { setThumb(value => delta ? Math.max(88, Math.min(248, value + delta)) : 140) }
+  const [locate, setLocate] = useState('')
+  useEffect(() => {
+    if (!locate) return
+    const timer = window.setTimeout(() => setLocate(''), 1200)
+    return () => window.clearTimeout(timer)
+  }, [locate])
+  useEffect(() => { setLocate('') }, [visible, path, index, mode, token])
+  function revealRow(row: Entry, shift = false) {
+    pane.choose(row, false, shift)
+    const viewport = pane.element.current!
+    const height = details ? 29 : Math.round(thumb * .7) + 58
+    const y = (pane.positions.current.get(row.relative) ?? 0) * height
+    if (y < viewport.scrollTop || y + height > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = y
+  }
   function keyboard(e: KeyboardEvent) {
     if (dialog || viewer || menu || !visible) return
     const k = e.key.toLowerCase()
+    if (e.nativeEvent.isComposing) return
+    if ((e.target as HTMLElement).closest('.fm-filters') && e.ctrlKey && (k === 'f' || k === 'i')) {
+      e.preventDefault()
+      e.stopPropagation()
+      filterMode(k === 'f' ? 'search' : 'filter')
+      return
+    }
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable=true]')) {
       if (k === 'escape') {
         if (address !== undefined) { edit(undefined); focus() }
@@ -309,7 +335,20 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       }
       return
     }
-    if (e.altKey && k === 'arrowleft') history(-1)
+    if (locate && k === 'escape') setLocate('')
+    else if (e.target === pane.element.current && !e.ctrlKey && !e.metaKey && !e.altKey
+      && (locate && k === 'backspace' || e.key.length === 1 && (k !== ' ' || locate))) {
+      const term = k === 'backspace' ? locate.slice(0, -1) : locate + e.key
+      setLocate(term)
+      if (term) {
+        const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR')
+        const prefix = fold(term)
+        const match = rows.find(row => fold(row.name).startsWith(prefix))
+        if (match) revealRow(match)
+        else pane.update({ selection: [] })
+      }
+    }
+    else if (e.altKey && k === 'arrowleft') history(-1)
     else if (e.altKey && k === 'arrowright') history(1)
     else if (e.altKey && k === 'arrowup' && path) pane.navigate(parentOf(path))
     else if (e.altKey && k === 'enter') show('properties')
@@ -343,11 +382,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       const step = pane.columns.current
       const next = k === 'home' ? 0 : k === 'end' ? rows.length - 1 : index + (k === 'arrowup' ? -step : k === 'arrowdown' ? step : k === 'arrowleft' ? -1 : 1)
       const row = rows[Math.max(0, Math.min(rows.length - 1, next))]
-      pane.choose(row, false, e.shiftKey)
-      const viewport = pane.element.current!
-      const height = details ? 29 : Math.round(thumb * .7) + 58
-      const y = (pane.positions.current.get(row.relative) ?? 0) * height
-      if (y < viewport.scrollTop || y + height > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = y
+      revealRow(row, e.shiftKey)
     } else return
     e.preventDefault(); e.stopPropagation()
   }
@@ -442,7 +477,6 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
         <MenuAction onClick={() => { dismiss(); popup({ x: innerWidth - 230, y: 104 }) }}>Ações e atalhos…</MenuAction>
         <div className="menu-fields">
           <label><input type="checkbox" checked={options.hidden} onChange={() => update({ hidden: !options.hidden })} />Mostrar ocultos</label>
-          <label><input type="checkbox" checked={options.foldersFirst} onChange={() => update({ foldersFirst: !options.foldersFirst })} />Pastas primeiro</label>
           <strong>Colunas dos detalhes</strong>
           {allKeys.slice(1).map(k => <label key={k}><input type="checkbox" checked={columns.includes(k)}
             onChange={() => setColumns(columns.includes(k) ? columns.filter(col => col !== k) : [...columns, k])} />{sortOptions[k]}</label>)}
@@ -450,10 +484,40 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       </>}</Menu>
     </div>
     <div className="fm-bar fm-options">
-      <select aria-label="Ordenação dos arquivos" value={options.sort} onChange={e => { sort(e.target.value as Sort); focus() }}>
-        {allKeys.map(k => <option key={k} value={k}>{sortOptions[k]}</option>)}
-      </select>
-      {button(options.descending ? 'down' : 'arrow', 'Inverter ordem', () => sort(options.sort))}
+      <Menu label="Ordenação dos arquivos" icon={options.descending ? 'down' : 'arrow'}
+        text={sortOptions[options.sort] + ' ⌄'} className="fm-sort-button" popupClass="fm-sort-menu">
+        {dismiss => {
+          function apply(patch: Partial<Ordering>) {
+            update(patch)
+            dismiss()
+            focus()
+          }
+          const { sort: field, descending, foldersFirst, natural = true } = options
+          return <div onKeyDown={e => {
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+            e.preventDefault()
+            const items = [...e.currentTarget.querySelectorAll('button')]
+            const step = e.key === 'ArrowDown' ? 1 : -1
+            const next = (items.indexOf(e.target as HTMLButtonElement) + step + items.length) % items.length
+            items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : next].focus()
+          }}>
+            {allKeys.map(key => <button className="menu-action" key={key} data-sort={key}
+              aria-pressed={field === key} onClick={() => apply({ sort: key })}>{sortOptions[key]}</button>)}
+            <hr />
+            <button className="menu-action" aria-pressed={!descending} onClick={() => apply({ descending: false })}>Crescente</button>
+            <button className="menu-action" aria-pressed={descending} onClick={() => apply({ descending: true })}>Decrescente</button>
+            <hr />
+            <button className="menu-action" aria-pressed={natural} onClick={() => apply({ natural: true })}>Ordem natural</button>
+            <button className="menu-action" aria-pressed={!natural} onClick={() => apply({ natural: false })}>Ordem alfabética</button>
+            <button className="menu-action" aria-pressed={foldersFirst} onClick={() => apply({ foldersFirst: !foldersFirst })}>Pastas primeiro</button>
+            <hr />
+            <MenuAction onClick={() => { saveOrder({ sort: field, descending, natural, foldersFirst }); dismiss(); focus() }}>
+              Definir como padrão</MenuAction>
+            <MenuAction onClick={() => apply(savedOrder ?? defaultOrder)}>Restaurar ordenação padrão</MenuAction>
+            {savedOrder && <MenuAction onClick={() => { saveOrder(null); apply(defaultOrder) }}>Voltar ao padrão de fábrica</MenuAction>}
+          </div>
+        }}
+      </Menu>
       <select aria-label="Agrupar" value={options.group} onChange={e => { update({ group: e.target.value }); focus() }}>
         <option value="">Sem grupos</option><option value="type">Por tipo</option><option value="size">Por tamanho</option><option value="date">Por data</option>
       </select>
@@ -471,11 +535,8 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       <select aria-label="Categoria" value={filter.category} onChange={e => pane.update({ filter: { ...filter, category: e.target.value }, selection: [] })}>
         <option value="">Todos os tipos</option>{categories.map(type => <option key={type}>{type}</option>)}
       </select>
-      {(['ext', 'tag', 'min', 'max', 'since', 'until'] as const).map((key, i) => {
-        const label = ['Extensão', 'Etiqueta', 'Mín. KiB', 'Máx. KiB', 'Desde', 'Até'][i]
-        return <input key={key} type={i >= 4 ? 'date' : i >= 2 ? 'number' : 'text'} placeholder={label} aria-label={label} title={label}
-          value={filter[key]} onChange={e => pane.update({ filter: { ...filter, [key]: e.target.value }, selection: [] })} />
-      })}
+      <input aria-label="Extensão" placeholder="Extensão" value={filter.ext}
+        onChange={e => pane.update({ filter: { ...filter, ext: e.target.value }, selection: [] })} />
       {button('close', 'Cancelar busca', () => filterMode())}
     </div>}
     <div className="fm-body">
@@ -519,6 +580,8 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       {button('close', 'Dispensar aviso', () => notify(''))}</div>}
     <footer className="fm-bar">
       {pane.busy && <span>Carregando…</span>}
+      {pane.probing && <span role="status">Lendo mídia…</span>}
+      {locate && <strong className="fm-locate" role="status">Localizar “{locate}”</strong>}
       <span>{rows.length} {rows.length === 1 ? 'item' : 'itens'} · {picked.length} selecionado{picked.length === 1 ? '' : 's'} · {summary}</span>
       <span className="fm-spacer" />
       {listing?.free !== undefined && <span>{formatBytes(listing.free)} livres</span>}
@@ -535,7 +598,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
           ['Mover para outro painel', () => void operate({ kind: 'move', paths, destination: other.view.path })],
           ['Copiar para outro painel', () => void operate({ kind: 'copy', paths, destination: other.view.path })],
         ] : []),
-        ['Renomear…', () => show('rename'), 'F2'], ['Etiquetas…', () => show('tags')],
+        ['Renomear…', () => show('rename'), 'F2'],
         ['Copiar nome', () => void handle(() => window.chan.copyMediaText(picked.map(row => row.name).join('\n')))],
         ['Copiar caminho', () => void handle(() => window.chan.copyPaths(token, paths))],
         ['Propriedades', () => show('properties'), 'Alt+Enter'],
@@ -555,12 +618,7 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       [details ? 'Miniaturas' : 'Detalhes', () => changeView(!details)],
       ['Atualizar', refresh, 'F5'],
     ] as [string, () => void, string?][]} />}
-    {dialog && <FileDialog kind={dialog} pane={pane} close={() => show(undefined)} operate={operate}
-      tags={values => {
-        const tags = { ...meta.tags }
-        for (const name of paths) tags[key + name] = values
-        persist({ ...meta, tags })
-      }} />}
+    {dialog && <FileDialog kind={dialog} pane={pane} close={() => show(undefined)} operate={operate} />}
     {viewed?.preview && <MediaViewer file={{ name: viewed.name, url: viewed.preview, size: viewed.size,
       mime: mimeByExtension[extension(viewed.name)] ?? '' }} close={() => view(undefined)}
       first={!position} last={position === media.length - 1} move={step => view(media[position + step]?.relative ?? viewer)}

@@ -5,7 +5,7 @@ const { mkdirSync, writeFileSync, readFileSync, readdirSync } = require('node:fs
 const { join } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 
-require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, click, until, resize, shot, key }) => {
+require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, click, until, resize, shot, key, seedLegacyTags }) => {
   const rail = '.rail-tool[aria-label="/b/ folder"]'
   const item = path => '.fm-scroll [data-path="' + path + '"]'
   const find = selector => '$(' + JSON.stringify(selector) + ')'
@@ -29,12 +29,14 @@ require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, cli
     await js("all('.fm-context button').find(b=>b.innerText.startsWith(" + JSON.stringify(name) + ")).click()")
   }
   const draft = name => "stored('drafts')?.[" + JSON.stringify(name) + "]?.files"
+  const tags = name => "stored('library-tags')[" + JSON.stringify(id + ':' + name) + "]"
   const originals = () => readdirSync(root).sort()
   await resize(1250, 800)
   mkdirSync(join(root, 'Pasta'))
   writeFileSync(join(root, 'a.gif'), gif)
   writeFileSync(join(root, 'b.gif'), gif)
   writeFileSync(join(root, 'sem.txt'), 'Controle')
+  await seedLegacyTags('b.gif', ['A', 'B'])
   await click(rail)
   await shown(item('a.gif'))
   await until("$('.fm-thumb canvas')?.width===1")
@@ -56,12 +58,8 @@ require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, cli
   assert.deepEqual(originals(), ['Pasta', 'a.gif', 'b.gif', 'sem.txt'])
   writeFileSync(join(root, 'externo.txt'), 'Controle')
   await shown(item('externo.txt'))
-  await select(item('b.gif'))
-  await action(item('b.gif'), 'Etiquetas')
-  await shown('.fm-modal input')
-  await wc.insertText('A, B')
-  await click('.fm-modal button[type=submit]')
-  await until("stored('library-tags')[" + JSON.stringify(id + ':b.gif') + "]?.length===2")
+  assert.deepEqual(await js(tags('b.gif')), ['A', 'B'])
+  assert.equal(await js(tags('novo.gif')), undefined)
   await js(`(()=>{
     window.realSet = Storage.prototype.setItem
     Storage.prototype.setItem = function(k,v) {
@@ -76,6 +74,8 @@ require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, cli
   await shown(item('novo.gif'))
   assert.deepEqual(readFileSync(join(root, 'novo.gif')), gif)
   await until("$('.library [role=alert]')?.innerText.includes('Metadados pendentes')")
+  assert.deepEqual(await js(tags('b.gif')), ['A', 'B'])
+  assert.equal(await js(tags('novo.gif')), undefined)
   await shot('previa-metadados-pendentes')
   await click('.tabs .tab:first-child button')
   await shown('.fm-pending button')
@@ -87,8 +87,8 @@ require('./files-fixture.cjs')(async ({ root, id, profile, js, win, wc, gif, cli
   await until("!$('.fm-pending')")
   await click(rail)
   await shown(item('novo.gif'))
-  const tags = name => "stored('library-tags')[" + JSON.stringify(id + ':' + name) + "]"
   await until(tags('novo.gif') + '?.length===2')
+  assert.deepEqual(await js(tags('novo.gif')), ['A', 'B'])
   assert.equal(await js(tags('b.gif')), undefined)
   console.log('Duplicatas, mudança externa, falha de persistência após renomear e nova tentativa')
 

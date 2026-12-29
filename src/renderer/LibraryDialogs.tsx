@@ -78,12 +78,12 @@ export function ActionsMenu({ x, y, actions, close }: {
 }
 
 const titles = { mkdir: 'Criar subpasta', trash: 'Mover para a lixeira', move: 'Mover para', copy: 'Copiar para',
-  rename: 'Renomear', properties: 'Propriedades', tags: 'Etiquetas', duplicates: 'Verificar duplicados' }
+  rename: 'Renomear', properties: 'Propriedades', duplicates: 'Verificar duplicados' }
 export type Dialog = keyof typeof titles
 const stem = (row: Entry) => row.directory || row.name.lastIndexOf('.') <= 0 ? row.name : row.name.slice(0, row.name.lastIndexOf('.'))
 
-export function FileDialog({ kind, pane, close, operate, tags }: {
-  kind: Dialog; pane: Pane; close: () => void; operate: (op: FileOperation) => void; tags: (names: string[]) => void
+export function FileDialog({ kind, pane, close, operate }: {
+  kind: Dialog; pane: Pane; close: () => void; operate: (op: FileOperation) => void
 }) {
   const modal = useRef<HTMLDialogElement>(null)
   const { paths, picked, listing, prefix, meta, view: { path } } = pane
@@ -95,8 +95,7 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
   const [version, stamp] = useState<string>()
   const [matches, groups] = useState<string[][]>()
   const [failure, fail] = useState('')
-  const [name, setName] = useState(kind === 'rename' ? picked[0]?.name ?? ''
-    : kind === 'tags' ? meta.tags[prefix + paths[0]]?.join(', ') ?? '' : '')
+  const [name, setName] = useState(kind === 'rename' ? picked[0]?.name ?? '' : '')
   const [before, setBefore] = useState('')
   const [after, setAfter] = useState('')
   const [find, search] = useState('')
@@ -157,7 +156,6 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
     <form onSubmit={e => {
       e.preventDefault()
       if (changed) return
-      if (kind === 'tags') tags(name.split(',').map(t => t.trim()).filter(Boolean))
       if (kind === 'mkdir') operate({ kind, names: [name], paths: [], destination: path })
       if (kind === 'rename') operate({ kind, paths, names })
       if (kind === 'trash') operate({ kind, paths })
@@ -167,7 +165,6 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
       <h1>{titles[kind]}</h1>
       {kind !== 'mkdir' && kind !== 'duplicates' && <p className="muted">{picked.length} itens · {summarize(picked, pane.sizes)}</p>}
       {kind === 'trash' && <p>Restaurar pela lixeira do sistema. Esta ação não entra no histórico de desfazer.</p>}
-      {kind === 'tags' && multiple && <p>Substituir as etiquetas dos itens selecionados.</p>}
       {kind === 'duplicates' && (!matches ? <p>Comparando conteúdo…</p> : !matches.length ? <p>Nenhum duplicado nesta pasta.</p>
         : <div className="fm-preview">{matches.map((list, i) => <fieldset key={i}><legend>Conteúdo idêntico</legend>
           {list.map(name => <label key={name}><input type="checkbox" checked={pane.selected.has(child(path, name))}
@@ -176,9 +173,9 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
               pane.update({ selection: e.target.checked ? [...paths, item] : paths.filter(p => p !== item) })
             }} /> /{child(path, name)}</label>)}
         </fieldset>)}</div>)}
-      {(kind === 'tags' || kind === 'mkdir' || kind === 'rename' && !multiple) &&
-        <input required={kind !== 'tags'} placeholder={kind === 'tags' ? 'Separar por vírgula' : 'Nome'}
-          aria-label={kind === 'tags' ? 'Etiquetas' : kind === 'mkdir' ? 'Nome da nova subpasta' : 'Novo nome'}
+      {(kind === 'mkdir' || kind === 'rename' && !multiple) &&
+        <input required placeholder="Nome"
+          aria-label={kind === 'mkdir' ? 'Nome da nova subpasta' : 'Novo nome'}
           value={name} onChange={e => setName(e.target.value)} />}
       {kind === 'rename' && multiple && <div className="fm-pattern">
         <input placeholder="Prefixo" aria-label="Prefixo" value={before} onChange={e => setBefore(e.target.value)} />
@@ -202,8 +199,7 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
               : targets[i] === row.relative ? 'Sem mudança' : sources.has(targets[i]) ? 'Troca de nomes'
                 : row.relative.toLowerCase() === targets[i].toLowerCase() ? 'Mudança de caixa' : '→ ' + targets[i]}</>}
           {kind === 'properties' && <p>{category(row)} · {summarize([row], pane.sizes)} · modificação {display(row.modified, 'date')}
-            {row.created && ' · criação ' + display(row.created, 'created')} · {meta.usage[prefix + row.relative]?.count ?? 0} uso(s)
-            {' · ' + (meta.tags[prefix + row.relative]?.join(', ') || 'Sem etiquetas')}</p>}
+            {row.created && ' · criação ' + display(row.created, 'created')} · {meta.usage[prefix + row.relative]?.count ?? 0} uso(s)</p>}
         </div>)}
       </div>}
       {changed && <p role="alert" className="danger">A seleção mudou. Confira os itens e tente novamente.</p>}
@@ -214,7 +210,7 @@ export function FileDialog({ kind, pane, close, operate, tags }: {
           <button type="button" onClick={() => { operate({ kind: 'size', paths }); close() }}>Calcular tamanho</button>}
         {!staticDialog && <button className="primary" type="submit"
           disabled={changed || to && !version || !!failure || conflicts.some(Boolean) || unique.size < names.length || kind !== 'mkdir' && !picked.length}>
-          {kind === 'rename' ? 'Confirmar no disco' : kind === 'tags' ? 'Salvar etiquetas' : titles[kind]}
+          {kind === 'rename' ? 'Confirmar no disco' : titles[kind]}
         </button>}
       </footer>
     </form>

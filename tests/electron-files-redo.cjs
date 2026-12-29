@@ -7,7 +7,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const { manifest, file } = require('./files-model.cjs')
 const mode = process.argv.at(-1)
 const first = mode === 'first'
-require('./files-fixture.cjs')(async ({ js, wc, root, until, click, key, id, output }) => {
+require('./files-fixture.cjs')(async ({ js, wc, root, until, click, key, id, output, seedLegacyTags }) => {
   const target = 'foto (1).gif'
   const tag = id + ':' + target
   const copy = "$('.fm-scroll [data-path=\"foto (1).gif\"]')"
@@ -22,17 +22,25 @@ require('./files-fixture.cjs')(async ({ js, wc, root, until, click, key, id, out
     await key('C',['control'])
     await key('V',['control'])
     await until(copy)
-    await js(copy + ".dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))")
-    await until("$('.fm-context')")
-    await js("all('.fm-context button').find(b=>b.innerText.startsWith('Etiquetas')).click()")
-    await until("$('.fm-modal input')")
-    await wc.insertText('favorita')
-    await click('.fm-modal button[type=submit]')
+    await until("!$('.fm-progress progress')")
+    assert.equal(await js(tags), undefined)
+    // A cópia nasce independente. Atribuir os dados legados depois da criação
+    // e recarregar só o renderer conserva o histórico real do motor no main.
+    await seedLegacyTags(target, ['favorita'])
+    const loaded = new Promise(resolve => wc.once('did-finish-load', resolve))
+    wc.reload()
+    await loaded
+    await until("$('.card')")
+    await click('.rail-tool[aria-label="/b/ folder"]')
+    await until(copy)
     await until(tags + "?.[0]==='favorita'")
+    assert.deepEqual(await js(tags), ['favorita'])
+    await js("$('.fm-scroll').focus()")
     await key('Z',['control'])
     await until('!' + copy)
     assert.deepEqual(await manifest(root),current)
     assert.equal(await js(tags),undefined)
+    assert.deepEqual(await js("stored('library-detached').map(([,meta])=>meta.tags[" + JSON.stringify(tag) + "])"), [['favorita']])
     wc.session.flushStorageData()
     await wait(250)
     await js(`(()=>{const set=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){

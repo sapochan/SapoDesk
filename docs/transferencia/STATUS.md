@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 na árvore local, sem commit. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
+**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 consolidados em commits locais, sem push. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
 
 ## Legenda de evidência
 
@@ -15,7 +15,7 @@
 
 ## S-GIT — checkpoint e estado da árvore
 
-**Auditoria R-042E.1 em 29/12/2026.** Os [resultados e limites](../04.2-auditoria-folder.md) atualizam o relato de E. Retorno privado criado com 157 arquivos antes da auditoria. Proposta de quatro deltas independentes sobre f0fdebb, ainda sem autorização para commit. A fase 04.2 segue em aceite.
+**Auditoria R-042E.1 em 29/12/2026.** Os [resultados e limites](../04.2-auditoria-folder.md) atualizam o relato de E. Retorno privado criado com 157 arquivos antes da auditoria. Quatro deltas sobre f0fdebb e um ajuste final da biblioteca autorizados para commit local. O menu permite ordenar por nome natural ou alfabético, tamanho, modificação, tipo, extensão, duração e dimensões, fixar pastas primeiro e salvar ou restaurar o padrão. Digitar localiza na lista, Ctrl+I filtra a pasta e Ctrl+F pesquisa também nas subpastas. Retirados calendários e etiquetas da interface, preservando os metadados legados. A fase 04.2 segue em aceite.
 
 1. A sessão original da 04.2 foi interrompida por limite de uso. Apesar disso, produziu `04.2-ajustes-funcionais.md` com relatório de implementação e validação. Não havia commits locais quando a conta Free assumiu: `master`, 79 itens untracked. Não era possível reconstruir diffs por fase.
 2. Checkpoint criado pela conta Free: **`a2be7b6`**, `chore: baseline SapoDesk before phase 04.2`, 79 arquivos, identidade configurada. Inclui fonte, documentação, testes e referências visuais. `.gitignore` exclui dependências, builds, referências externas, credenciais/chaves/bancos de dados e temporários/sessão. Árvore limpa naquele momento. `git diff --cached --check` detectou espaços finais em três roadmaps; arquivos preservados. Nome do commit não significa que 04.2 estava ausente: ele capturou o estado já parcialmente implementado.
