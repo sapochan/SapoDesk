@@ -1,7 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
+const railPaths: Record<string, string> = {
+  'rail-bookmark': 'm12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z',
+  'rail-media': 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
+  'rail-posts': 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6',
+  'rail-hidden': 'M3 3l18 18M9 5.5Q16 3 22 12l-3 3.5M6 7Q3 9 2 12q6 9 15 5M10 10a3 3 0 0 0 4 4',
+  'rail-settings': 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7ZM13 10h4v4h-4ZM7 16h4v4H7Z',
+}
+
 export function Icon({ name }: { name: string }) {
+  if (railPaths[name]) return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={railPaths[name]} /></svg>
+  if (name === 'bell') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.4 2.4 0 0 0 4 0M12 2v1" />
+  </svg>
   const glyphs: Record<string, string> = {
     bookmark: '☆', media: '▧', history: '◷', hidden: '⊘', settings: '⚙︎', external: '↗',
     panel: '◫', sidebar: '◧', search: '⌕', refresh: '↻', close: '×', pin: '◆', 'pin-outline': '◇', more: '⋯',
@@ -11,7 +25,8 @@ export function Icon({ name }: { name: string }) {
   return <span className={'glyph glyph-' + name} aria-hidden="true">{glyphs[name] ?? '·'}</span>
 }
 
-export function Menu({ label, icon = 'more', text, className, children }: {
+export function Menu({ label, icon = 'more', text, className, badge, popupClass, children }: {
+  badge?: number; popupClass?: string
   label: string; icon?: string; text?: string; className?: string; children: (close: () => void) => ReactNode
 }) {
   const id = useId()
@@ -41,7 +56,10 @@ export function Menu({ label, icon = 'more', text, className, children }: {
     observer.observe(popup)
     function outside(event: PointerEvent) {
       const target = event.target as Node
-      if (!popup?.contains(target) && !anchor?.contains(target)) setOpen(false)
+      if (!popup?.contains(target) && !anchor?.contains(target)) {
+        setOpen(false)
+        if (popup?.contains(document.activeElement)) anchor?.focus({ preventScroll: true })
+      }
     }
     window.addEventListener('pointerdown', outside)
     window.addEventListener('resize', position)
@@ -55,10 +73,13 @@ export function Menu({ label, icon = 'more', text, className, children }: {
   }, [open])
   return <>
     <button type="button" ref={trigger} className={(text ? 'secondary action' : 'icon-button') + (className ? ' ' + className : '')}
+      aria-description={badge ? badge + (badge === 1 ? ' não lida' : ' não lidas') : undefined}
       aria-label={label} title={label} aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={event => { event.stopPropagation(); setOpen(value => !value) }}
-      onAuxClick={event => event.stopPropagation()}><Icon name={icon} />{text}</button>
-    {open && createPortal(<div className="action-menu" ref={menu} id={id} role="group" aria-label={label}
+      onAuxClick={event => event.stopPropagation()}><Icon name={icon} />{text}
+      {!!badge && <small className="bell-count" aria-hidden="true">{badge > 99 ? '99+' : badge}</small>}
+    </button>
+    {open && createPortal(<div className={'action-menu' + (popupClass ? ' ' + popupClass : '')} ref={menu} id={id} role="group" aria-label={label}
       onClick={event => event.stopPropagation()} onAuxClick={event => event.stopPropagation()} onKeyDown={event => {
         event.stopPropagation()
         if (event.key === 'Escape') { event.preventDefault(); close() }
@@ -96,7 +117,7 @@ export function ScrollButtons({ viewport, active }: { viewport: RefObject<HTMLEl
     node.addEventListener('scroll', check, { passive: true })
     const observer = new ResizeObserver(check)
     observer.observe(node)
-    if (node.firstElementChild) observer.observe(node.firstElementChild)
+    for (const child of node.children) observer.observe(child)
     const onKey = (event: KeyboardEvent) => {
       if ((!event.ctrlKey && !event.metaKey) || (event.key !== 'Home' && event.key !== 'End')) return
       const focused = document.activeElement as HTMLElement | null

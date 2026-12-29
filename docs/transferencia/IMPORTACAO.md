@@ -1,5 +1,7 @@
 # IMPORTACAO — como outra IA assume o SapoDesk
 
+**Atualização de 29/12/2026.** Começar por [S-NEXT e checklist](STATUS.md) e pelo [relatório 04.2](../04.2-ajustes-funcionais.md). R-042A a C.1 constam do histórico. Preservar o trabalho local de C.2 e D. O prompt de dezembro abaixo é somente um registro histórico.
+
 ## O que transferir
 
 Este ZIP contém exatamente oito documentos Markdown consolidados; não é backup do repositório, da conta, dos cookies, de rascunhos pessoais ou das dependências. Preserve separadamente a árvore Git real, incluindo o diff não commitado, e o pacote visual original `SapoDesk-referencias-final.zip`. O pacote visual está relatado como extraído e versionado em `docs/referencias-visuais/` no baseline; confirmar. As referências externas ignoradas pelo Git e HTML/JS de investigação podem precisar de transferência separada, sem segredos ou dados de sessão. Não apagar sessão válida para migrar conta do Codex (conta da IA e sessão do 1500chan são coisas distintas).
@@ -35,9 +37,9 @@ git diff --stat
 git diff --cached --stat
 ```
 
-Conferir `media-origin.ts`, `adapter.test.cjs` e caminhos reais do app; baseline `a2be7b6`, 20 testes, patch posterior 22 testes relatados. Não descartar alterações para obter árvore limpa. Se houver novos commits, ler diffs/relatórios estritamente relevantes. Conferir `docs/referencias-visuais/` e relatório `04.2-ajustes-funcionais.md` no lugar real. Se faltar arquivo histórico, usar o contrato funcional desta transferência; não inventar campos ou comportamento. Conferir identidade Git e remote somente se precisar de commit/push; histórico remoto privado pode divergir do local.
+Conferir o Git e as evidências em STATUS. A referência anterior a `a2be7b6` e 20/22 testes é histórica. Não descartar alterações para obter árvore limpa. Se houver novos commits, ler diffs/relatórios estritamente relevantes. Conferir `docs/referencias-visuais/` e relatório `04.2-ajustes-funcionais.md` no lugar real. Se faltar arquivo histórico, usar o contrato funcional desta transferência; não inventar campos ou comportamento. Conferir identidade Git e remote somente se precisar de commit/push; histórico remoto privado pode divergir do local.
 
-## Prompt inicial para agente de código
+## Histórico do prompt inicial de R-042A (superado, não executar)
 
 **Recomendação fora do prompt:** Sol Medium (integração de sessão e transporte), se disponível; complexidade moderada a alta; cota estimada moderada, não garantia. Sol Low para correções simples. Não repetir os prompts diagnósticos já executados com Luna. A instrução é um ponto de partida para continuidade futura, não uma autorização presente de implementar neste trabalho de documentação.
 
@@ -74,7 +76,7 @@ including the diff, evidence, remaining blockers and next validation steps.
 Do not restart earlier phases or add unapproved features.
 ```
 
-Se o repo demonstrar que R-042A já foi concluído após a data deste pacote, não executar o prompt cegamente. Atualizar STATUS e avançar para R-042B, com SVG e F-UI/F-NAV. Não iniciar uma nova rodada de requisitos. Se a implementação for bloqueada por acesso externo, manter fallback e avançar em lotes independentes conforme STATUS/ROADMAP.
+Para retomar, usar o estado real do Git e as pendências de S-NEXT. A passagem para a fase 05 continua fora desta revisão.
 
 ## Atualização incremental da transferência
 

@@ -1,0 +1,175 @@
+import type { Post, Result, Thread, ThreadSummary } from './domain'
+
+import { navTabKey as tabKey } from './navigation'
+
+export type Target = { board: string; threadId?: number }
+export { tabKey }
+export type Snapshot = Thread | ThreadSummary[]
+type Failure = Extract<Result<Snapshot>, { ok: false }>
+export type Interest = { target: Target; seconds: number; background: boolean }
+type Task = {
+  target: Target
+  period: number
+  last?: number
+  due: number
+  foreground?: boolean
+  misses?: number
+  failures: number
+  blocked: number
+  error?: Failure
+  manual?: boolean
+  pending?: Promise<Result<Snapshot>>
+}
+
+export const threadIntervals = [15, 30, 60, 120, 300]
+export const catalogIntervals = [30, 60, 120, 300]
+
+export function reconcile(previous: Snapshot | undefined, incoming: Snapshot): Snapshot {
+  if (!previous) return incoming
+  function reuse<T extends Post | ThreadSummary>(before: T[], after: T[]) {
+    const byId = new Map(before.map(item => [item.id, item]))
+    const next = after.map(item => {
+      const old = byId.get(item.id)
+      return old && JSON.stringify(old) === JSON.stringify(item) ? old : item
+    })
+    return next.length === before.length && next.every((item, i) => item === before[i]) ? before : next
+  }
+  if (Array.isArray(incoming)) return Array.isArray(previous) ? reuse(previous, incoming) : incoming
+  if (Array.isArray(previous) || previous.id !== incoming.id || previous.board !== incoming.board) return incoming
+  const op = reuse([previous.op], [incoming.op])[0]
+  const replies = reuse(previous.replies, incoming.replies)
+  return op === previous.op && replies === previous.replies && incoming.locked === previous.locked
+    ? previous : { ...incoming, op, replies }
+}
+
+// One clock for the session. Manual loads and previews also join pending requests.
+export class Updates {
+  private tasks = new Map<string, Task>()
+  private timer?: ReturnType<typeof setTimeout>
+  private globalUntil = 0
+  private nextStart = 0
+  private automatic = 0
+  private paused = false
+  private revision = 0
+
+  constructor(
+    private load: (target: Target) => Promise<Result<Snapshot>>,
+    private changed: (target: Target, result?: Result<Snapshot>, automatic?: boolean) => void,
+  ) {}
+
+  private task(target: Target) {
+    const key = tabKey(target)
+    let task = this.tasks.get(key)
+    if (!task) {
+      task = { target: { board: target.board, threadId: target.threadId }, period: 0, due: Date.now() + 3000, blocked: 0, failures: 0 }
+      this.tasks.set(key, task)
+    }
+    return task
+  }
+
+  configure(interests: Interest[], paused = false) {
+    this.paused = paused
+    for (const task of this.tasks.values()) { task.period = 0; task.foreground = false }
+    for (const { target, seconds, background } of interests) {
+      if (!seconds) continue
+      const task = this.task(target)
+      if (!background) task.foreground = true
+      const minimum = target.threadId === undefined ? catalogIntervals[0] : threadIntervals[0]
+      const period = Math.max(minimum, background ? Math.max(60, seconds * 2) : seconds) * 1000
+      task.period = Math.min(task.period || Infinity, period)
+      if (task.last !== undefined) task.due = task.last + task.period
+    }
+    for (const [key, task] of this.tasks) {
+      if (!task.period && !task.pending && task.blocked <= Date.now() && (task.last ?? 0) + 15000 < Date.now()) this.tasks.delete(key)
+    }
+    this.schedule()
+  }
+
+  restored() {
+    this.revision++
+    for (const task of this.tasks.values()) {
+      if (!task.error?.verificationRequired) continue
+      task.blocked = task.failures = 0
+      task.due = Date.now()
+      task.last = undefined
+    }
+    this.schedule()
+  }
+
+  deadline(target: Target) {
+    const task = this.tasks.get(tabKey(target))
+    if (!task?.period || task.pending || this.paused) return
+    return Math.max(task.due, task.blocked, this.globalUntil, this.nextStart)
+  }
+
+  private schedule() {
+    clearTimeout(this.timer)
+    if (this.paused || this.automatic >= 2) return
+    // Entre os destinos já liberados para o próximo disparo, preferir o painel visível.
+    const next = Math.max(Date.now(), this.nextStart, this.globalUntil)
+    const rank = (task: Task) => Math.max(task.due, task.blocked) <= next && task.foreground
+      ? -Infinity : Math.max(task.due, task.blocked)
+    let first: Task | undefined
+    for (const task of this.tasks.values()) {
+      if (!task.period || task.pending) continue
+      if (!first || rank(task) < rank(first) || (rank(task) === rank(first) && task.foreground && !first.foreground)) first = task
+    }
+    if (!first) return
+    const wait = Math.max(first.due, first.blocked, this.globalUntil, this.nextStart) - Date.now()
+    this.timer = setTimeout(() => {
+      if (Date.now() < Math.max(first.due, first.blocked, this.globalUntil)) return this.schedule()
+      this.nextStart = Date.now() + 2000
+      this.automatic++
+      void this.read(first.target, true).finally(() => { this.automatic--; this.schedule() })
+    }, Math.min(2147483647, Math.max(0, wait)))
+  }
+
+  read(target: Target, automatic = false): Promise<Result<Snapshot>> {
+    const task = this.task(target)
+    if (task.pending) {
+      if (!automatic) task.manual = true
+      return task.pending
+    }
+    if (Date.now() < task.blocked && task.error) {
+      this.changed(target, task.error, automatic)
+      return Promise.resolve(task.error)
+    }
+    if (Date.now() < this.globalUntil) {
+      const error: Failure = { ok: false, error: 'Aguarde o intervalo solicitado pelo servidor.', retryAfterMs: this.globalUntil - Date.now() }
+      this.changed(target, error)
+      return Promise.resolve(error)
+    }
+    const revision = this.revision
+    task.manual = !automatic
+    task.pending = Promise.resolve().then(() => this.load(target))
+      .catch((): Failure => ({ ok: false, error: 'Não foi possível comunicar com o cliente.' }))
+      .then(result => {
+        task.pending = undefined
+        task.last = Date.now()
+        task.due = task.last + task.period
+        // Somente respostas de rede contam. Repetir o clique durante o backoff
+        // não converte uma falha isolada em encerramento do acompanhamento.
+        task.misses = !result.ok && result.unavailable ? (task.misses ?? 0) + 1 : 0
+        if (!result.ok && task.misses >= 3) result = { ...result, stopMonitoring: true }
+        if (result.ok) {
+          task.error = undefined
+          task.failures = task.blocked = 0
+        } else if (result.verificationRequired && revision !== this.revision) {
+          task.last = undefined
+          task.due = Date.now()
+        } else {
+          task.error = result
+          task.failures++
+          const delay = Math.min(result.unavailable ? 3600000 : 300000, (result.unavailable ? 300000 : 10000) * 2 ** (task.failures - 1))
+          task.blocked = task.last + Math.max(delay, result.retryAfterMs ?? 0)
+          if (result.globalCooldown) this.globalUntil = Math.max(this.globalUntil, task.last + (result.retryAfterMs ?? 0))
+        }
+        this.changed(target, result, !task.manual)
+        this.schedule()
+        return result
+      })
+    this.changed(target, undefined, automatic)
+    this.schedule()
+    return task.pending
+  }
+}

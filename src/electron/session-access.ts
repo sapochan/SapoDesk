@@ -133,6 +133,7 @@ export function createSessionAccess(deps: SessionAccessDeps) {
           },
         })
         windowHandle = handle
+        if (activitySinceOpen) scheduleProbe()
         emit()
       } catch (error) {
         windowHandle = null
@@ -273,9 +274,9 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     onCookieChanged(removed: boolean) {
       if (removed) return
       if (state !== 'verifying' && state !== 'verification-required') return
-      if (openingWindow) return
+      // A página inicial pode alterar o acesso antes mesmo do did-finish-load.
       activitySinceOpen = true
-      scheduleProbe()
+      if (!openingWindow) scheduleProbe()
     },
     onOfficialPageLoaded(stillChallenge: boolean) {
       if (state !== 'verifying' && state !== 'verification-required') return

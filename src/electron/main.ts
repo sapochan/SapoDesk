@@ -1,15 +1,17 @@
 import { embedLink, parseEmbed } from '../shared/embed'
-import { app, BrowserWindow, clipboard, dialog, Menu, net, shell, ipcMain, protocol, session, type IpcMainInvokeEvent, type Session } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, shell, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron'
 import { constants } from 'node:fs'
-import { lstat, open, unlink } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Result } from '../shared/domain'
 import { boardCode, officialPage, PARTITION, postNumber, siteUrl } from '../shared/site'
-import { createAdapter, createSiteFetch, evaluateSiteRequest, SiteError, type Fetch } from './adapter'
-import { compatibleMediaType, imageTypes, videoTypes } from './vichan'
-import { extension, mimeByExtension, validFilename } from '../shared/composer'
+import { MissingDocument, createAdapter, createSiteFetch, evaluateSiteRequest, SiteError } from './adapter'
+import { createManualSessionFetch, isolatedCoverFetch, mediaHandler, youtubeCoverHandler } from './media-transport'
+import { createDownloads } from './downloads'
+import { openCommentLink } from './comment-links'
+import { extension, mimeByExtension } from '../shared/composer'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
 import { createPosting } from './posting'
@@ -106,83 +108,6 @@ function createWindow() {
   void (development ? window.loadURL(rendererUrl) : window.loadFile(rendererFile)).catch(console.error)
 }
 
-function createManualSessionFetch(siteSession: Session): Fetch {
-  const fallback = siteSession.fetch.bind(siteSession)
-  return async (url, init = {}) => {
-    const method = (init.method ?? 'GET').toUpperCase()
-    if (init.redirect !== 'manual' || (method !== 'GET' && method !== 'HEAD')) {
-      return fallback(url, init)
-    }
-    return new Promise<Response>((resolve, reject) => {
-      if (init.signal?.aborted) {
-        reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'))
-        return
-      }
-      const req = net.request({ url, method, session: siteSession, redirect: 'manual', useSessionCookies: true })
-      if (init.headers) {
-        const entries = init.headers instanceof Headers
-          ? init.headers.entries()
-          : Array.isArray(init.headers) ? init.headers : Object.entries(init.headers)
-        for (const [name, value] of entries) {
-          if (value !== undefined) req.setHeader(name, String(value))
-        }
-      }
-      let settled = false
-      const onAbort = () => {
-        if (settled) return
-        settled = true
-        req.abort()
-        reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
-      }
-      init.signal?.addEventListener('abort', onAbort, { once: true })
-      const finish = (action: () => void) => {
-        if (settled) return
-        settled = true
-        init.signal?.removeEventListener('abort', onAbort)
-        action()
-      }
-      const toHeaders = (raw: Record<string, string | string[]> | undefined) => {
-        const headers = new Headers()
-        for (const [name, value] of Object.entries(raw ?? {})) {
-          if (Array.isArray(value)) value.forEach(item => headers.append(name, item))
-          else if (typeof value === 'string') headers.set(name, value)
-        }
-        return headers
-      }
-      req.on('redirect', (statusCode, _method, redirectUrl, responseHeaders) => {
-        const headers = toHeaders(responseHeaders)
-        if (redirectUrl && !headers.has('location')) headers.set('location', redirectUrl)
-        finish(() => resolve(new Response(null, { status: statusCode, headers })))
-        req.abort()
-      })
-      req.on('response', response => {
-        const headers = toHeaders(response.headers)
-        const status = response.statusCode ?? 200
-        if ([204, 205, 304].includes(status) || method === 'HEAD') {
-          response.on('data', () => {})
-          finish(() => resolve(new Response(null, { status, headers })))
-          return
-        }
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            response.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)))
-            response.on('end', () => { try { controller.close() } catch { /* Stream encerrado. */ } })
-            response.on('error', error => { try { controller.error(error) } catch { /* Stream encerrado. */ } })
-          },
-          cancel() {
-            req.abort()
-          },
-        })
-        finish(() => resolve(new Response(stream, { status, headers })))
-      })
-      req.on('error', error => {
-        finish(() => reject(new TypeError(error.message)))
-      })
-      req.end()
-    })
-  }
-}
-
 function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>) {
   ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<Result<T>> => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame
@@ -193,6 +118,9 @@ function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>
       return { ok: true, value: await handle(...args) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Operação indisponível.',
+        unavailable: error instanceof MissingDocument,
+        stopMonitoring: error instanceof MissingDocument && error.status === 410,
+        globalCooldown: error instanceof SiteError && error.globalCooldown,
         retryAfterMs: error instanceof SiteError ? error.retryAfterMs : undefined,
         verificationRequired: error instanceof SiteError ? error.verificationRequired : undefined }
     }
@@ -289,7 +217,8 @@ void app.whenReady().then(() => {
     },
     onRestored() {
       media.resetVerification()
-      adapter.resetCooldown()
+      // Respeita a validade concedida pelo site, inclusive cookies só de sessão.
+      void siteSession.cookies.flushStore().catch(() => {})
     },
     onEvent(event) {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -298,32 +227,20 @@ void app.whenReady().then(() => {
     },
   })
 
-  const downloadOriginal = async (value: unknown) => {
-    const url = mediaUrl(value)
-    if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
-    const response = await media.get(url, AbortSignal.timeout(60000))
-    const filename = decodeURIComponent(url.pathname.split('/').at(-1)!)
-    const mime = mimeByExtension[extension(filename)]
-    const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    if (!response.ok || !response.body || !compatibleMediaType(type, mime)) {
-      await response.body?.cancel()
-      throw new Error(response.status === 428 ? 'O site solicita verificação para este arquivo.' : 'O original não está disponível. Abra o anexo no site e tente novamente.')
-    }
-    const reader = response.body.getReader()
-    const chunks: Uint8Array[] = []
-    let size = 0
-    try {
-      for (;;) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        size += chunk.value.byteLength
-        if (size > 64 * 1024 * 1024) throw new Error('O arquivo excede 64 MiB.')
-        chunks.push(chunk.value)
-      }
-    } finally { await reader.cancel().catch(() => {}) }
-    if (!size) throw new Error('O servidor enviou um arquivo vazio. Tente novamente.')
-    return { bytes: Buffer.concat(chunks), filename }
-  }
+  const downloads = createDownloads(app.getPath('userData'), app.getPath('downloads'),
+    (url, signal) => media.get(url, signal), {
+      async choose() {
+        if (!mainWindow) return
+        const result = await dialog.showOpenDialog(mainWindow, { title: 'Pasta de downloads', properties: ['openDirectory'] })
+        if (!result.canceled) return result.filePaths[0]
+      },
+      async saveAs(defaultPath) {
+        if (!mainWindow) return
+        const result = await dialog.showSaveDialog(mainWindow, { title: 'Salvar mídia', defaultPath })
+        if (!result.canceled) return result.filePath
+      },
+    })
+  const { downloadOriginal } = downloads
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
   siteSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
     if (/^(?:\.)?(?:www\.)?1500chan\.org$/i.test(cookie.domain ?? '')) {
@@ -334,6 +251,7 @@ void app.whenReady().then(() => {
     if (typeof value !== 'string' || value.length > 1000) throw new Error('Texto inválido.')
     clipboard.writeText(value)
   })
+  register('chan:open-comment-link', (url, proof) => openCommentLink(url, proof, href => shell.openExternal(href)))
   register('chan:open-embed', async value => {
     const embed = typeof value === 'string' && parseEmbed(value)
     if (!embed) throw new Error('Link de mídia inválido.')
@@ -350,40 +268,8 @@ void app.whenReady().then(() => {
     }
     await createOfficialWindow(target.href, false, false, notifySiteWindowLoad).loaded
   })
-  register('chan:download-media', async (value, name) => {
-    const url = mediaUrl(value)
-    if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
-    let filename: string
-    try { filename = validFilename(name) }
-    catch {
-      filename = validFilename(decodeURIComponent(url.pathname.split('/').at(-1)!))
-    }
-    const window = mainWindow
-    if (!window) return false
-    const selected = await dialog.showSaveDialog(window, { title: 'Salvar mídia', defaultPath: join(app.getPath('downloads'), filename) })
-    if (selected.canceled || !selected.filePath) return false
-    const { bytes } = await downloadOriginal(url.href)
-    const path = selected.filePath
-    const output = await open(path, 'wx').catch(error => {
-      if (error?.code === 'EEXIST') throw new Error('Já existe um arquivo nesse destino. Escolha outro nome.')
-      throw new Error('Não foi possível criar o arquivo. Escolha uma pasta com permissão de gravação.')
-    })
-    try {
-      await output.writeFile(bytes)
-      await output.sync()
-      if ((await output.stat()).size !== bytes.length) throw new Error('Gravação incompleta.')
-      await output.close()
-    } catch {
-      const written = await output.stat().catch(() => undefined)
-      const destination = await lstat(path).catch(() => undefined)
-      if (written && destination && written.dev === destination.dev && written.ino === destination.ino) {
-        await unlink(path).catch(() => {})
-      }
-      await output.close().catch(() => {})
-      throw new Error('Não foi possível concluir a gravação. Verifique o espaço disponível e tente novamente.')
-    }
-    return true
-  })
+  register('chan:download-media', downloads.save)
+  register('chan:download-folder', downloads.folder)
   const posting = createPosting(app.getPath('userData'), siteSession, fetch,
     (url, hidden) => createOfficialWindow(url, true, hidden),
     library.cached, event => {
@@ -431,48 +317,9 @@ void app.whenReady().then(() => {
   register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
   register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
 
-  protocol.handle(mediaScheme, async request => {
-    try {
-      const url = new URL(request.url)
-      if (request.method !== 'GET' || url.protocol !== 'chan-media:') return new Response(null, { status: 400 })
-      const target = mediaUrl(url.href)
-      const fileName = target.pathname.split('/').at(-1) ?? ''
-      const lower = extension(fileName)
-      const audio = Object.fromEntries(Object.entries(mimeByExtension).filter(([, type]) => type.startsWith('audio/')))
-      const types = /\/(?:thumb|static)\//.test(target.pathname) ? imageTypes : { ...imageTypes, ...videoTypes, ...audio }
-      if (!Object.hasOwn(types, lower)) {
-        media.unsupported(target)
-        return new Response(null, { status: 415, headers: { 'Cache-Control': 'no-store' } })
-      }
-      const range = request.headers.get('range')
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120000)])
-      const headersToSend = range && /^bytes=(?:\d+-\d*|-\d+)$/.test(range) ? { Range: range } : undefined
-      let response = await media.get(target, signal, headersToSend)
-      if (response.status === 404 && /\/thumb\/.*\.jpg$/i.test(target.pathname)) {
-        await response.body?.cancel()
-        const alternate = new URL(target)
-        alternate.pathname = target.pathname.slice(0, -4) + '.jpeg'
-        const candidate = await media.get(alternate, signal, headersToSend)
-        if (candidate.ok) response = candidate
-        else await candidate.body?.cancel()
-      }
-      const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-      if (!response.ok || !compatibleMediaType(contentType, types[lower])) {
-        await response.body?.cancel()
-        if (response.ok) media.unsupported(target)
-        return new Response(null, { status: response.ok ? 415 : response.status >= 400 ? response.status : 502,
-          headers: { 'Cache-Control': 'no-store' } })
-      }
-      const headers = new Headers({ 'Content-Type': types[lower], 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' })
-      for (const name of ['Content-Range', 'Accept-Ranges', 'Content-Length']) {
-        const value = response.headers.get(name)
-        if (value && (name !== 'Content-Length' || !response.headers.has('content-encoding'))) headers.set(name, value)
-      }
-      return new Response(response.body, { status: response.status, headers })
-    } catch {
-      return new Response(null, { status: 502 })
-    }
-  })
+  const nativeMedia = mediaHandler(media)
+  const covers = youtubeCoverHandler(isolatedCoverFetch(session.fromPartition('youtube-covers')))
+  protocol.handle(mediaScheme, request => request.url.startsWith('chan-media://youtube/') ? covers(request) : nativeMedia(request))
 
   // Páginas file: não enviam Referer. Identifique o aplicativo somente na navegação do player.
   const appId = app.getName().toLowerCase()

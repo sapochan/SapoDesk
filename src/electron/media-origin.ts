@@ -168,6 +168,10 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => v
 
   return {
     resetVerification() { verificationUntil = 0; failed.clear() },
+    setStatus(url: URL, failure?: MediaFailure) {
+      if (failure) record(url, failure)
+      else failed.delete(url.pathname)
+    },
     unsupported(url: URL) { record(url, 'unsupported') },
     status(url: unknown) { return failed.get(mediaUrl(url).pathname) },
     async get(url: URL, signal: AbortSignal, headers?: HeadersInit) {

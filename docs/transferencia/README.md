@@ -4,7 +4,7 @@
 
 Cliente desktop não oficial para o 1500chan, Linux primeiro e Windows planejado. Leitura e publicação, navegação avançada, suíte multimídia, organização, arquivamento local e personalização. **Complexidade na implementação, simplicidade na utilização.** Escopo congelado: implementar, testar e corrigir; não ampliar automaticamente.
 
-Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências visuais, investigação técnica, relatórios do Codex e evidências de uso fornecidas na conversa. É uma transferência de conhecimento, não certificação de completude de código. Nenhum arquivo do repositório do usuário foi modificado.
+Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências visuais, investigação técnica, relatórios do Codex e evidências de uso fornecidas na conversa. É uma transferência de conhecimento, não certificação de completude de código. O pacote original foi produzido sem alterações no código. As revisões de implementação posteriores estão registradas em STATUS.
 
 ## Índice
 
@@ -21,7 +21,7 @@ Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências 
 
 ## Ponto de retomada
 
-**04.2 parcial.** O commit `05102ae` consolida o R-042A. A árvore de trabalho inclui R-042B, a revisão da rail pela referência 24, registro manual de boards, correção do salvamento e R-042C.1. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
+**04.2 em aceite.** Em 29/12/2026, o histórico até `f0fdebb` inclui R-042A (`05102ae`), R-042B, revisão de navegação, salvamento e R-042C.1 (`9d78ac5`). R-042C.2, correções de mídia, R-042D, R-042D.1, [R-042D.2](../04.2-desempenho.md), [R-042D.3](../04.2-paridade-d3.md), [R-042D.4](../04.2-leitura-d4.md) e [R-042D.4.1](../04.2-capas-d41.md) estão na árvore local, sem commit. Retomar pela aprovação visual e validações externas de S-NEXT. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
 
 ## Precedência e rastreabilidade
 

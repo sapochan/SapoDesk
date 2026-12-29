@@ -4,6 +4,7 @@ export interface FormattingRule {
   suffix: string
   key: string
   multiline: boolean
+  toolbar?: boolean
   line: boolean
 }
 
@@ -52,7 +53,7 @@ const paired = [
   { prefix: '==', suffix: '==', kind: 'heading', line: true },
 ]
 
-export function previewPieces(value: string, depth = 0, allowGreentext = true): RenderPiece[] {
+export function previewPieces(value: string, depth = 0, allowLineColor = true): RenderPiece[] {
   if (depth > 12) return [{ text: value }]
   const pieces: RenderPiece[] = []
   let pos = 0
@@ -70,10 +71,10 @@ export function previewPieces(value: string, depth = 0, allowGreentext = true): 
     const link = /^https?:\/\/[^\s<>"]+/i.exec(tail)
     if (quote) { insert({ text: quote[0], kind: 'reference' }, quote[0].length); continue }
     if (link) { insert({ text: link[0], kind: 'link' }, link[0].length); continue }
-    if (allowGreentext && atLine && tail.startsWith('>') && !tail.startsWith('>>')) {
+    if (allowLineColor && atLine && (tail.startsWith('<') || (tail.startsWith('>') && !tail.startsWith('>>')))) {
       const end = value.indexOf('\n', pos)
       const content = value.slice(pos, end < 0 ? value.length : end)
-      insert({ text: content, kind: 'greentext', parts: previewPieces(content, depth + 1, false) }, content.length)
+      insert({ text: content, kind: tail.startsWith('<') ? 'redtext' : 'greentext', parts: previewPieces(content, depth + 1, false) }, content.length)
       continue
     }
     let found = false

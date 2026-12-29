@@ -18,7 +18,8 @@ const api: ChanClient = {
   copyMediaText: text => ipcRenderer.invoke('chan:copy-media-text', text),
   openEmbed: url => ipcRenderer.invoke('chan:open-embed', url),
   openMedia: (url, reverse) => ipcRenderer.invoke('chan:open-media', url, reverse),
-  downloadMedia: (url, name) => ipcRenderer.invoke('chan:download-media', url, name),
+  downloadMedia: (url, name, quick) => ipcRenderer.invoke('chan:download-media', url, name, quick),
+  downloadFolder: action => ipcRenderer.invoke('chan:download-folder', action),
   retryMedia: () => ipcRenderer.invoke('chan:retry-media'),
   mediaStatus: url => ipcRenderer.invoke('chan:media-status', url),
   formOptions: target => ipcRenderer.invoke('chan:form-options', target),
@@ -48,3 +49,25 @@ const api: ChanClient = {
 }
 
 contextBridge.exposeInMainWorld('chan', api)
+
+// Não expor uma função de abertura ao renderer. O contexto isolado aceita
+// somente uma ação do usuário sobre o rótulo de uma âncora de comentário.
+function activateLink(event: MouseEvent | KeyboardEvent) {
+  if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return
+  const element = event.target
+  if (!(element instanceof HTMLElement) || !element.dataset.commentLink || !element.matches('.comment .fmt-link[role=link]')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.isTrusted) return
+  if (event instanceof KeyboardEvent) {
+    if (event.repeat || event.isComposing) return
+  } else {
+    const selection = window.getSelection()
+    if (event.button !== 0 || (selection && !selection.isCollapsed && selection.containsNode(element, true))) return
+  }
+  void ipcRenderer.invoke('chan:open-comment-link', element.title, element.dataset.commentLink)
+    .catch(() => { /* A janela pode ter sido fechada. */ })
+}
+document.addEventListener('click', activateLink, true)
+document.addEventListener('auxclick', activateLink, true)
+document.addEventListener('keydown', activateLink, true)

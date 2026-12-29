@@ -43,13 +43,16 @@ export interface CommentPart {
   color?: string
   backgroundColor?: string
   href?: string
+  linkProof?: string
 }
 
-export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'heading'
+export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'redtext' | 'bluetext' | 'heading'
 
 export interface Post {
   id: number
   author: string
+  tripcode?: string
+  removedFiles?: number
   authorId?: string
   subject: string
   embedded?: boolean
@@ -72,6 +75,7 @@ export interface ThreadSummary {
 export interface Thread {
   board: string
   id: number
+  locked?: boolean
   op: Post
   replies: Post[]
 }
@@ -81,10 +85,10 @@ export interface BoardPage {
   board: string
   page: number // zero-based, in native server order
   hasNext: boolean
-  threads: { thread: Thread; totalReplies: number | null }[]
+  threads: { thread: Thread; totalReplies: number | null; omittedImages?: number }[]
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; verificationRequired?: boolean }
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; globalCooldown?: boolean; unavailable?: boolean; stopMonitoring?: boolean; verificationRequired?: boolean }
 
 export type SessionAccessState = 'ok' | 'verification-required' | 'verifying' | 'restored'
 
@@ -113,7 +117,8 @@ export interface ChanClient {
   copyMediaText(text: string): Promise<Result<void>>
   openEmbed(url: string): Promise<Result<void>>
   openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
-  downloadMedia(url: string, name: string): Promise<Result<boolean>>
+  downloadMedia(url: string, name: string, quick?: boolean): Promise<Result<boolean>>
+  downloadFolder(action?: 'choose' | 'reset'): Promise<Result<string>>
   retryMedia(): Promise<Result<boolean>>
   mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
   formOptions(target: PostingTarget): Promise<Result<FormOptions>>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BoardPage, Post, Quote, Result, Thread, ThreadSummary } from '../shared/domain'
-import { postElementId, reconcileThread, tabKey, type Position, type Target } from './state'
+import { firstVisiblePost, postElementId, tabKey, type Position, type Target } from './state'
 
 export async function request<T>(operation: () => Promise<Result<T>>): Promise<Result<T>> {
   try { return await operation() }
@@ -10,37 +10,44 @@ export async function request<T>(operation: () => Promise<Result<T>>): Promise<R
 export interface PanelState {
   data?: Thread | ThreadSummary[]
   boardPage?: BoardPage
+  replyBlocks: Record<number, string>
+  onAvailability: (id: number, reason: string) => void
   busy: boolean
   error: string
   unread?: number
+  resumeAt?: number
   refresh: () => void
   jumpUnread: () => void
   viewport: React.RefObject<HTMLDivElement | null>
 }
 
-export function Panel({ target, active, loadInBackground, interval, revision, errorRetry, position, jump, consumeJump, save, onUnread, onSnapshot, children, boardPageNumber, positionKey, sharedCatalog, sharedCatalogBusy, sharedCatalogError, loadCatalog }: {
-  target: Target; active: boolean; loadInBackground: boolean; interval: number; revision?: number; errorRetry?: number; position?: Position; jump?: number
-  consumeJump: () => void; save: (key: string, position: Position) => void
-  onUnread: (key: string, count: number) => void; onSnapshot: (key: string, data: Thread | ThreadSummary[]) => void
+export function Panel({ target, active, loadInBackground, revision, errorRetry, position, markRead, jump, consumeJump, save, flush, onUnread, children,
+  boardPageNumber, positionKey, snapshot, loading, failure, load, observePage }: {
+  target: Target; active: boolean; loadInBackground: boolean; revision?: number; errorRetry?: number; position?: Position; markRead?: number; jump?: number
+  flush: () => void; consumeJump: (key: string) => void; save: (key: string, position: Position) => void
+  onUnread: (key: string, count: number) => void
   children: (state: PanelState) => ReactNode
   boardPageNumber?: number; positionKey?: string
-  sharedCatalog?: ThreadSummary[]; sharedCatalogBusy?: boolean; sharedCatalogError?: string
-  loadCatalog?: (board: string, force?: boolean) => Promise<Result<ThreadSummary[]>>
+  snapshot?: Thread | ThreadSummary[]; loading?: boolean; failure?: string
+  load: (target: Target, force?: boolean) => void; observePage: (thread: Thread) => void
 }) {
   const key = tabKey(target)
   const { board, threadId } = target
-  const [localData, setData] = useState<Thread | ThreadSummary[]>()
   const [boardPage, setBoardPage] = useState<BoardPage>()
-  const traditional = threadId === undefined && boardPageNumber !== undefined
-  const shared = !traditional && threadId === undefined && !!loadCatalog
-  const data = shared ? sharedCatalog : localData
+  const [replyBlocks, setReplyBlocks] = useState<Record<number, string>>({})
+  const onAvailability = useCallback((id: number, reason: string) => {
+    setReplyBlocks(previous => (previous[id] ?? '') === reason ? previous : { ...previous, [id]: reason })
+  }, [])
+  const traditional = boardPageNumber !== undefined
+  const data = traditional ? undefined : snapshot
   const ready = traditional ? !!boardPage : !!data
   const [localBusy, setBusy] = useState(false)
   const [localError, setError] = useState('')
-  const busy = shared ? localBusy || !!sharedCatalogBusy : localBusy
-  const error = shared ? sharedCatalogError ?? localError : localError
+  const busy = traditional ? localBusy : !!loading
+  const error = traditional ? localError : failure ?? ''
   const [notice, setNotice] = useState('')
-  const [read, setRead] = useState(position?.read ?? 0)
+  const [read, setRead] = useState(() => new Set(position?.seen))
+  const legacyRead = position?.read ?? 0
   const viewport = useRef<HTMLDivElement>(null)
   const restored = useRef(false)
   const wasActive = useRef(false)
@@ -54,47 +61,59 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   const savedPosition = useRef(position)
   const frame = useRef(0)
   const thread = data && !Array.isArray(data) ? data : undefined
-  const unread = useMemo(() => thread?.replies.filter(post => post.id > read) ?? [], [thread, read])
+  const unread = useMemo(() => thread?.replies.filter(post => post.id > legacyRead && !read.has(post.id)) ?? [], [thread, legacyRead, read])
 
-  const refresh = useCallback(async (automatic = false, force = true) => {
-    if (inFlight.current) return
-    if (!shared && Date.now() < cooldown.current) {
-      if (!automatic) setError('Aguarde o intervalo indicado pelo servidor antes de tentar novamente.')
-      return
-    }
+  // Fixar antes da primeira captura de visibilidade. Na primeira visita
+  // só há uma fronteira depois de colocar o fio em dia.
+  const wasCurrent = useRef(!!position)
+  const [resumeAt, setResumeAt] = useState<number>()
+  useLayoutEffect(() => {
+    if (!thread) return
+    if (!unread.length) setResumeAt(undefined)
+    else if (wasCurrent.current) setResumeAt(unread[0].id)
+    wasCurrent.current = !unread.length
+  }, [thread, unread])
+
+  const lastMark = useRef(markRead)
+  useLayoutEffect(() => {
+    if (!thread || lastMark.current === markRead) return
+    lastMark.current = markRead
+    const seen = new Set(savedPosition.current?.seen)
+    for (const post of thread.replies) seen.add(post.id)
+    const next = { top: 0, ...savedPosition.current, seen: [...seen] }
+    savedPosition.current = next
+    setRead(seen)
+    save(key, next)
+    flush()
+  }, [key, markRead, save, flush, thread])
+
+  const refresh = useCallback(async (force = true) => {
+    if (!traditional) return load({ board, threadId }, force)
+    if (inFlight.current || Date.now() < cooldown.current) return
     inFlight.current = true
     const generation = ++requestGeneration.current
     setBusy(true)
-    setError('')
-    const result: Result<Thread | ThreadSummary[] | BoardPage> = traditional
-      ? await request(() => window.chan.boardPage(board, boardPageNumber!))
-      : threadId === undefined
-        ? await (loadCatalog ? loadCatalog(board, force) : request(() => window.chan.catalog(board)))
-        : await request(() => window.chan.thread(board, threadId))
+    const result = await request(() => window.chan.boardPage(board, boardPageNumber))
     if (requestGeneration.current !== generation) return
     inFlight.current = false
     setBusy(false)
     if (result.ok) {
       const incoming = result.value
-      failures.current = 0
-      cooldown.current = 0
-      if (!Array.isArray(incoming) && 'threads' in incoming) {
-        if (!traditional || incoming.board !== board || incoming.page !== boardPageNumber) {
-          setError('A resposta não corresponde à página solicitada.')
-          return
-        }
-        setBoardPage(incoming)
-      } else {
-        if (!loadCatalog || threadId !== undefined) setData(previous => Array.isArray(incoming) ? incoming
-          : reconcileThread(previous && !Array.isArray(previous) ? previous : undefined, incoming))
-        if (!Array.isArray(incoming)) setRead(value => Math.max(value, incoming.op.id))
+      failures.current = cooldown.current = 0
+      if (incoming.board !== board || incoming.page !== boardPageNumber) {
+        setError('A resposta não corresponde à página solicitada.')
+        return
       }
+      setError('')
+      setReplyBlocks({})
+      setBoardPage(incoming)
+      incoming.threads.forEach(({ thread }) => observePage(thread))
     } else {
       setError(result.error)
       failures.current++
       cooldown.current = Date.now() + Math.max(result.retryAfterMs ?? 0, Math.min(300000, 5000 * 2 ** failures.current))
     }
-  }, [board, threadId, traditional, boardPageNumber, loadCatalog, shared])
+  }, [board, threadId, traditional, boardPageNumber, load, observePage])
 
   useEffect(() => () => {
     requestGeneration.current++
@@ -105,17 +124,17 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   useEffect(() => {
     if ((!active && !loadInBackground) || initialAttempt.current) return
     initialAttempt.current = true
-    void refresh(false, false)
+    void refresh(false)
   }, [active, loadInBackground, refresh])
 
   useEffect(() => {
-    if (latestRevision.current === revision || inFlight.current) return
+    if (latestRevision.current === revision || busy || inFlight.current) return
     latestRevision.current = revision
     void refresh()
   }, [busy, revision, refresh])
 
   useEffect(() => {
-    if (!errorRetry || latestErrorRetry.current === errorRetry || inFlight.current) return
+    if (!errorRetry || latestErrorRetry.current === errorRetry || busy || inFlight.current) return
     latestErrorRetry.current = errorRetry
     if (!error && (ready || (!active && !loadInBackground))) return
     failures.current = 0
@@ -124,49 +143,45 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   }, [active, busy, ready, error, errorRetry, loadInBackground, refresh])
 
   useEffect(() => {
-    if (!data || (Array.isArray(data) && loadCatalog)) return
-    onSnapshot(key, data)
-  }, [data, key, onSnapshot, loadCatalog])
-
-  useEffect(() => {
-    if (threadId !== undefined) onUnread(key, unread.length)
-  }, [key, onUnread, threadId, unread.length])
-
-  useEffect(() => {
-    if (!interval || threadId === undefined || !initialAttempt.current) return
-    let timer: ReturnType<typeof setTimeout>
-    const schedule = () => {
-      timer = setTimeout(() => {
-        if (document.visibilityState === 'visible') void refresh(true)
-        schedule()
-      }, interval * (active ? 1000 : 2000) + (active ? 0 : 1000 + threadId % 4000))
-    }
-    schedule()
-    return () => clearTimeout(timer)
-  }, [active, interval, loadInBackground, refresh, threadId])
+    if (thread) onUnread(key, unread.length)
+  }, [key, onUnread, thread, unread.length])
 
   const getPost = (id: number) => viewport.current?.querySelector<HTMLElement>('#' + postElementId(id))
 
   function capture() {
     const element = viewport.current
-    if (!active || !element || !restored.current) return
+    if (!active || document.hidden || !element || element.hidden || !restored.current) return
+    const last = savedPosition.current
+    const top = element.scrollTop
+    if (Array.isArray(data)) {
+      if (last?.top !== top) {
+        savedPosition.current = { top }
+        save(positionKey ?? key, savedPosition.current)
+      }
+      return
+    }
     const bounds = element.getBoundingClientRect()
     const visibleTop = element.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? bounds.top
-    const nodes = element.querySelectorAll<HTMLElement>('[data-post]')
+    const nodes = element.getElementsByClassName('post')
     let anchor: number | undefined
     let offset: number | undefined
-    let seen = savedPosition.current?.read ?? read
-    for (const node of nodes) {
+    let seen = read
+    for (let i = firstVisiblePost(nodes, visibleTop); i < nodes.length; i++) {
+      const node = nodes[i] as HTMLElement
       const rect = node.getBoundingClientRect()
       if (rect.bottom <= visibleTop) continue
       if (rect.top >= bounds.bottom) break
       const id = Number(node.dataset.post)
       if (anchor === undefined) { anchor = id; offset = rect.top - bounds.top }
-      if (rect.bottom <= bounds.bottom + 1) seen = Math.max(seen, id)
+      if (thread && rect.bottom <= bounds.bottom + 1 && id > legacyRead && !seen.has(id)) {
+        if (seen === read) seen = new Set(read)
+        seen.add(id)
+      }
     }
-    const next = { top: element.scrollTop, anchor, offset, read: seen }
+    if (seen === read && last?.top === top && last.anchor === anchor && last.offset === offset) return
+    const next = { top, anchor, offset, read: legacyRead, seen: seen === read ? last?.seen : [...seen] }
     savedPosition.current = next
-    setRead(value => Math.max(value, seen))
+    if (seen !== read) setRead(seen)
     save(positionKey ?? key, next)
   }
 
@@ -175,14 +190,38 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
     frame.current = requestAnimationFrame(capture)
   }
 
+  function scroll() {
+    cancelAnimationFrame(frame.current)
+    capture()
+  }
+
+  useLayoutEffect(() => {
+    if (!active) return
+    return () => {
+      cancelAnimationFrame(frame.current)
+      flush()
+    }
+  }, [active, flush])
+
+  const content = boardPage ?? data
+  const previous = useRef(content)
+  useLayoutEffect(() => {
+    if (active && ready) {
+      document.addEventListener('visibilitychange', captureSoon)
+      return () => document.removeEventListener('visibilitychange', captureSoon)
+    }
+  })
   useLayoutEffect(() => {
     if (!active) {
       wasActive.current = false
       return
     }
-    if (!ready || wasActive.current || !viewport.current) return
+    if (!ready || !viewport.current || (wasActive.current && previous.current === content)) return
+    previous.current = content
+    if (wasActive.current && Array.isArray(data)) return
     wasActive.current = true
     const element = viewport.current
+    if (Array.isArray(data)) element.dataset.catalog = ''
     const last = savedPosition.current
     if (last) {
       const node = last.anchor === undefined ? undefined : getPost(last.anchor)
@@ -205,23 +244,27 @@ export function Panel({ target, active, loadInBackground, interval, revision, er
   }
 
   useLayoutEffect(() => {
-    if (!active || jump === undefined || !thread) return
-    if (!getPost(jump) && (inFlight.current || latestRevision.current !== revision)) return
+    if (!active || jump === undefined) return
+    if (!thread) {
+      if (error && !busy) consumeJump(key)
+      return
+    }
+    if (!getPost(jump) && (busy || inFlight.current || latestRevision.current !== revision)) return
     if (jumpTo(jump)) {
       setNotice('')
-      consumeJump()
+      consumeJump(key)
       return
     }
     const retry = requestAnimationFrame(() => {
-      setNotice(jumpTo(jump) ? '' : 'O post #' + jump + ' não está neste fio.')
-      consumeJump()
+      setNotice(jumpTo(jump) ? '' : 'Post #' + jump + ' indisponível nesta leitura.')
+      consumeJump(key)
     })
     return () => cancelAnimationFrame(retry)
-  }, [active, busy, jump, revision, thread, consumeJump])
+  }, [active, busy, error, jump, key, revision, thread, consumeJump])
 
-  return <div className="panel" hidden={!active} ref={viewport} onScroll={captureSoon}>
+  return <div className="panel" hidden={!active} inert={!active} ref={viewport} onScroll={scroll}>
     {notice && <p className="feedback" role="status">{notice}</p>}
-    {children({ data, boardPage, busy, error, unread: unread[0]?.id, viewport, refresh: () => { void refresh() },
+    {children({ data, boardPage, replyBlocks, onAvailability, busy, error, resumeAt, unread: unread[0]?.id, viewport, refresh: () => { void refresh() },
       jumpUnread: () => { if (unread[0]) jumpTo(unread[0].id) } })}
   </div>
 }

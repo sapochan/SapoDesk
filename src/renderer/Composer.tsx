@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
@@ -6,11 +6,12 @@ import { MediaViewer, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { defaultRules, importVanillaRules, insertText, previewPieces, quoteText, wrapText, type FormattingRule } from './composer-tools'
-import { MediaRecoveryContext, tabKey, useLocal, type Target } from './state'
+import { MediaRecoveryContext, tabKey, useDeferredMap, useLocal, type Target } from './state'
 
 type TextEntry = { id: string; title: string; text: string; abbreviation?: string }
 type Cursor = { start: number; end: number }
-type Layout = { x: number; y: number; width: number; height: number }
+type Layout = { x: number; y: number; width: number; height: number; manualHeight?: boolean }
+const defaultHeight = 325
 export type AttachSource = 'native' | 'library'
 type Settings = {
   spell: boolean
@@ -28,8 +29,40 @@ const defaults: Settings = {
   rename: { mode: 'original', length: 10 },
 }
 
+// O editor embutido e o flutuante observam somente o próprio destino.
+// A digitação não precisa passar por App nem pelas abas em segundo plano.
+function useDraftStore() {
+  const storage = useDeferredMap<Draft | undefined>('drafts')
+  const [store] = useState(() => {
+    const listeners = new Map<string, Set<() => void>>()
+    return {
+      get: (key: string) => storage.values[key] ?? emptyDraft,
+      subscribe(key: string, notify: () => void) {
+        const group = listeners.get(key) ?? new Set()
+        listeners.set(key, group)
+        group.add(notify)
+        return () => {
+          group.delete(notify)
+          if (!group.size) listeners.delete(key)
+        }
+      },
+      save(key: string, value?: Draft) {
+        storage.save(key, value)
+        listeners.get(key)?.forEach(notify => notify())
+      },
+      flush: storage.flush,
+    }
+  })
+  return store
+}
+
+function useDraft(store: ReturnType<typeof useDraftStore>, key: string) {
+  const subscribe = useCallback((notify: () => void) => store.subscribe(key, notify), [store, key])
+  return useSyncExternalStore(subscribe, () => store.get(key))
+}
+
 export function useComposer() {
-  const [drafts, setDrafts] = useLocal<Record<string, Draft>>('drafts', {})
+  const drafts = useDraftStore()
   const [storedRules, storeRules] = useLocal('formatting', defaultRules)
   const withoutDefaultGreentext = (items: FormattingRule[]) => items.filter(rule =>
     !(rule.label === 'Greentext' && rule.prefix === '>' && !rule.suffix && rule.key === 'g'))
@@ -44,7 +77,7 @@ export function useComposer() {
   const [texts, setTexts] = useLocal<TextEntry[]>('saved-text', [])
   const [textHistory, setTextHistory] = useLocal<string[]>('text-history', [])
   const [layout, setLayout] = useLocal<Layout>('composer-layout', {
-    x: Math.max(72, window.innerWidth - 385), y: 68, width: 355, height: 325,
+    x: Math.max(72, window.innerWidth - 385), y: 68, width: 355, height: defaultHeight,
   })
   const [dismissedFloating, setDismissedFloating] = useState<Record<string, boolean>>({})
   const [explicitEmpty, setExplicitEmpty] = useState<Record<string, boolean>>({})
@@ -52,6 +85,8 @@ export function useComposer() {
   const [auxFloatingTarget, setAuxFloatingTarget] = useState<Target>()
   const [posts, setPosts] = useState<Record<string, PostingEvent>>({})
   const [options, setOptions] = useState<Record<string, FormOptions>>({})
+  const [optionErrors, setOptionErrors] = useState<Record<string, string>>({})
+  const boardSubmissions = useRef(new Set<string>())
   const [passwords, setPasswords] = useState<Record<string, string>>({})
   const [secure, setSecure] = useState(false)
   const cursor = useRef<Record<string, Cursor>>({})
@@ -72,16 +107,10 @@ export function useComposer() {
   }, [])
 
   function update(key: string, change: (draft: Draft) => Draft) {
-    setDrafts(value => {
-      const previous = value[key] ?? emptyDraft
-      const next = change(previous)
-      if (hasDraftContent(next)) {
-        setExplicitEmpty(flags => flags[key] ? { ...flags, [key]: false } : flags)
-      } else if (hasDraftContent(previous)) {
-        setExplicitEmpty(flags => flags[key] ? { ...flags, [key]: false } : flags)
-      }
-      return { ...value, [key]: next }
-    })
+    const previous = drafts.get(key)
+    const next = change(previous)
+    drafts.save(key, next)
+    if (explicitEmpty[key] && !hasDraftContent(next) && hasDraftContent(previous)) consumeInlineOpen(key)
   }
 
   function append(target: Target, files: DraftFile[]) {
@@ -104,7 +133,12 @@ export function useComposer() {
     setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
     setExplicitEmpty(previous => ({ ...previous, [key]: true }))
     setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
-    if (floatingOnly) setAuxFloatingTarget(target)
+    setAuxFloatingTarget(floatingOnly ? target : undefined)
+    if (floatingOnly && target.threadId !== undefined) {
+      // Ao fechar a resposta, não substituí-la pelo rascunho de criação.
+      const createKey = tabKey({ board: target.board })
+      setDismissedFloating(previous => previous[createKey] ? previous : { ...previous, [createKey]: true })
+    }
     focus.current[key] = true
   }
 
@@ -112,16 +146,19 @@ export function useComposer() {
     setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
   }
 
-  function quote(target: Target, id: number, selection?: string) {
+  function quote(target: Target, id: number, selection?: string, floatingOnly = false) {
     const key = tabKey(target)
-    setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
-    setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
-    focus.current[key] = true
+    activate(target, true, floatingOnly)
     update(key, draft => {
-      const start = Math.min(cursor.current[key]?.start ?? draft.body.length, draft.body.length)
+      // Um clique no número preserva o foco. O evento select pode ainda não
+      // ter chegado ou o cursor pode ter mudado sem selecionar caracteres.
+      const active = document.activeElement
+      const position = !selection && active instanceof HTMLTextAreaElement && active.dataset.draft === key
+        ? active.selectionStart : cursor.current[key]?.start
+      const start = Math.min(position ?? draft.body.length, draft.body.length)
       const separator = start && draft.body[start - 1] !== '\n' ? '\n' : ''
       const result = insertText(draft.body, start, start, separator + quoteText(id, selection))
-      cursor.current[key] = result
+      cursor.current[key] = { start: result.start, end: result.end }
       return { ...draft, body: result.body }
     })
   }
@@ -134,32 +171,40 @@ export function useComposer() {
     try {
       const result = await request(() => window.chan.formOptions(target))
       if (result.ok) setOptions(value => ({ ...value, [key]: result.value }))
+      setOptionErrors(value => {
+        const error = result.ok ? '' : result.error
+        return (value[key] ?? '') === error ? value : { ...value, [key]: error }
+      })
       return result
     } finally { pendingOptions.current.delete(key) }
   }
 
   function postingEvent(event: PostingEvent) {
     const key = tabKey(event.target)
+    const fromBoard = boardSubmissions.current.has(key)
+    if (event.state !== 'progress' && event.state !== 'review') boardSubmissions.current.delete(key)
     setPosts(value => ({ ...value, [key]: event }))
     if (event.state === 'confirmed') {
-      setDrafts(value => {
-        const current = value[key] ?? emptyDraft
+      const clearSubmitted = () => {
+        const current = drafts.get(key)
         const submitted = draftWithFormOptions(current, loadedOptions.current[key])
         const fields = ['body', 'subject', 'email', 'flag', 'embed', 'spoiler', 'mediaMode', 'noCountry'] as const
         if (fields.some(field => submitted[field] !== event.draft[field])
-            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) return value
-        const next = { ...value }
+            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) return
         const mode = draftMediaMode(current)
-        if (mode === 'embed' && current.files.length) next[key] = { ...emptyDraft, mediaMode: 'file', files: current.files, spoiler: current.spoiler }
-        else if (mode === 'file' && current.embed.trim()) next[key] = { ...emptyDraft, mediaMode: 'embed', embed: current.embed }
-        else delete next[key]
-        return next
-      })
+        if (mode === 'embed' && current.files.length) drafts.save(key, { ...emptyDraft, mediaMode: 'file', files: current.files, spoiler: current.spoiler })
+        else if (mode === 'file' && current.embed.trim()) drafts.save(key, { ...emptyDraft, mediaMode: 'embed', embed: current.embed })
+        else drafts.save(key)
+        drafts.flush()
+        delete cursor.current[key]
+      }
+      clearSubmitted()
       setPasswords(value => ({ ...value, [key]: '' }))
       setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
     }
+    return fromBoard
   }
 
   function rememberText(value: string) {
@@ -177,7 +222,7 @@ export function useComposer() {
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
     dismissedFloating, explicitEmpty, openRequests, consumeInlineOpen, auxFloatingTarget, setAuxFloatingTarget,
-    activate, quote, layout, setLayout, options, loadOptions, resetUnloadedOptions, posts, postingEvent,
+    activate, quote, layout, setLayout, options, optionErrors, loadOptions, resetUnloadedOptions, posts, postingEvent, boardSubmissions,
     passwords, setPasswords, secure, cursor, focus,
   }
 }
@@ -338,6 +383,10 @@ function TextLibrary({ insert }: { insert: (text: string) => void }) {
   </details>
 }
 
+function onToolbar(rule: FormattingRule, index: number) {
+  return rule.toolbar ?? index < 5
+}
+
 function Rules() {
   const state = useDrafts()
   const [json, setJson] = useState('')
@@ -350,6 +399,8 @@ function Rules() {
         <input aria-label="Prefixo" placeholder="Prefixo" value={rule.prefix} onChange={event => change({ prefix: event.target.value })} />
         <input aria-label="Sufixo" placeholder="Sufixo" value={rule.suffix} onChange={event => change({ suffix: event.target.value })} />
         <input aria-label="Tecla Ctrl ou Cmd" placeholder="Tecla" maxLength={1} value={rule.key} onChange={event => change({ key: event.target.value })} />
+        <label><input type="checkbox" aria-label={'Exibir ' + rule.label + ' na barra'} checked={onToolbar(rule, index)}
+          onChange={event => change({ toolbar: event.target.checked })} /> Na barra</label>
         <label><input type="checkbox" checked={rule.multiline} onChange={event => change({ multiline: event.target.checked })} /> Bloco</label>
         <label><input type="checkbox" checked={rule.line} onChange={event => change({ line: event.target.checked })} /> Linha inteira</label>
         <button onClick={() => state.setRules(items => items.filter((_, i) => i !== index))}>Remover</button>
@@ -415,10 +466,17 @@ export function ComposerSettings() {
   </>
 }
 
-function Editor({ target, openLibrary, visible }: { target: Target; openLibrary: () => void; visible: boolean }) {
+type EditorProps = {
+  target: Target
+  openLibrary: () => void
+  boardReply?: boolean
+  blocked?: string
+}
+
+function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorProps & { visible: boolean }) {
   const state = useDrafts()
   const key = tabKey(target)
-  const draft = state.drafts[key] ?? emptyDraft
+  const draft = useDraft(state.drafts, key)
   const [notice, setNotice] = useState('')
   const [working, setWorking] = useState(false)
   const [url, setUrl] = useState('')
@@ -459,11 +517,18 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       state.focus.current[key] = false
       area.current.focus({ preventScroll: true })
       area.current.setSelectionRange(selection.start, selection.end)
+      state.cursor.current[key] = selection
     }
   })
+  function rememberCursor(input: HTMLTextAreaElement) {
+    // Selecionar uma passagem no post pode zerar a seleção do textarea no Chromium.
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed && selection.anchorNode?.parentElement?.closest('.post')) return
+    state.cursor.current[key] = { start: input.selectionStart, end: input.selectionEnd }
+  }
   const position = () => state.cursor.current[key] ?? { start: draft.body.length, end: draft.body.length }
   function apply(result: { body: string; start: number; end: number }) {
-    state.cursor.current[key] = result
+    state.cursor.current[key] = { start: result.start, end: result.end }
     state.focus.current[key] = true
     update({ body: result.body })
   }
@@ -490,8 +555,16 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
     if (added.length) state.append(target, added)
   }
 
+  const formError = boardReply && state.optionErrors[key]
+  const disabled = !!blocked || (boardReply && (!options || !!formError)) || working || status?.state === 'progress'
+    || overLimit || invalidFileName || invalidEmbed || missingContent
   async function review(direct = true) {
-    if (working || status?.state === 'progress' || overLimit || invalidFileName || invalidEmbed || missingContent) return
+    if (disabled) return
+    if (state.boardSubmissions.current.has(key)) {
+      setNotice('Já há uma publicação em andamento para este fio.')
+      return
+    }
+    if (boardReply) state.boardSubmissions.current.add(key)
     setWorking(true)
     setNotice('')
     state.rememberText(draft.body)
@@ -500,10 +573,14 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       ? window.chan.publishPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure)
       : window.chan.reviewPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure))
     setWorking(false)
-    if (!result.ok) setNotice(result.error)
+    if (!result.ok) {
+      state.boardSubmissions.current.delete(key)
+      setNotice(result.error)
+    }
   }
 
-  const needsVerification = /verifica|captcha/i.test(notice + (status && 'message' in status ? status.message : ''))
+  const needsVerification = /verifica|captcha/i.test((formError || '') + notice + (status && 'message' in status ? status.message : ''))
+  const otherFormats = state.rules.filter((rule, index) => !onToolbar(rule, index))
   const marks: Record<string, string> = { Negrito: 'B', Itálico: 'I', Sublinhado: 'U', Riscado: 'S', Spoiler: '◐' }
 
   return <div className="composer-body"
@@ -514,10 +591,10 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
         onChange={event => update({ subject: event.target.value })} /></label>}
       <div className="editor">
         <div className="editor-toolbar">
-          <div className="format-buttons">{state.rules.slice(0, 5).map((rule, index) => <button key={index} className="icon-button format-mark"
+          <div className="format-buttons">{state.rules.filter(onToolbar).map((rule, index) => <button key={index} className="icon-button format-mark"
             aria-label={rule.label} title={rule.label + (rule.key ? ' · Ctrl ou Cmd + ' + rule.key.toUpperCase() : '')}
             onMouseDown={event => event.preventDefault()} onClick={() => format(rule)}>{marks[rule.label] ?? (rule.label || '?').slice(0, 2)}</button>)}
-            {state.rules.length > 5 && <Menu label="Outros formatos">{close => state.rules.slice(5).map((rule, index) =>
+            {otherFormats.length > 0 && <Menu label="Outros formatos">{close => otherFormats.map((rule, index) =>
               <MenuAction key={index} onClick={() => { close(); format(rule) }}>{rule.label}</MenuAction>)}</Menu>}
           </div>
           <div className="editor-views">
@@ -533,9 +610,9 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
             </>}</Menu>
           </div>
         </div>
-        <textarea aria-label="Comentário" className="compose-text" hidden={view !== 'write'} placeholder="Escreva seu post…" ref={area} lang="pt-BR" spellCheck={state.settings.spell} value={draft.body}
+        <textarea aria-label="Comentário" className="compose-text" data-draft={key} hidden={view !== 'write'} placeholder="Escreva seu post…" ref={area} lang="pt-BR" spellCheck={state.settings.spell} value={draft.body}
           onChange={event => update({ body: event.target.value })}
-          onSelect={event => { state.cursor.current[key] = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }}
+          onSelect={event => rememberCursor(event.currentTarget)} onBlur={event => rememberCursor(event.currentTarget)}
           onPaste={event => {
             if (fileMode && event.clipboardData.files.length) { event.preventDefault(); void addFiles([...event.clipboardData.files]) } }}
           onKeyDown={event => {
@@ -652,38 +729,51 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       {notice && <p className="inline-warning" role="status">{notice}</p>}
     </div>
     <footer className="composer-footer">
+      {blocked ? <span className="reply-blocked" role="alert">{blocked} Rascunho mantido.</span>
+        : formError && <span className="reply-blocked" role="alert">{formError}{' '}
+          <button className="text-link" onClick={() => void state.loadOptions(target, true)}>Tentar novamente</button>
+        </span>}
       {needsVerification && <span>O site solicitou verificação.</span>}
       {needsVerification && <button className="text-link" onClick={() => void request(() => window.chan.verification()).then(result => { if (!result.ok) setNotice(result.error) })}>Abrir verificação</button>}
-      <button className="primary action" disabled={working || status?.state === 'progress' || overLimit || invalidFileName || invalidEmbed || missingContent} onClick={() => void review()}>
+      <button className="primary action" disabled={disabled} onClick={() => void review()}>
         {working ? 'Preparando…' : status?.state === 'progress' ? 'Publicando…' : 'Publicar'}
       </button>
     </footer>
   </div>
 }
 
-export function FloatingComposer({ target, openLibrary }: { target: Target; openLibrary: () => void }) {
+export function AuxiliaryComposer(props: EditorProps) {
+  const state = useDrafts()
+  const key = tabKey(props.target)
+  const draft = useDraft(state.drafts, key)
+  if (state.dismissedFloating[key] || (!state.explicitEmpty[key] && !hasDraftContent(draft))) return null
+  return <FloatingComposer {...props} />
+}
+
+function FloatingComposer({ target, openLibrary, boardReply, blocked }: EditorProps) {
   const state = useDrafts()
   const floatingElement = useRef<HTMLDivElement>(null)
   const frame = useRef<Layout>(state.layout)
   frame.current = state.layout
   const isReply = target.threadId !== undefined
+  const autoHeight = isReply && !state.layout.manualHeight && state.layout.height === defaultHeight
+  const height = autoHeight ? `var(--reply-height, ${defaultHeight}px)` : `${state.layout.height}px`
 
+  const mediaRevision = useContext(MediaRecoveryContext)
   useEffect(() => {
-    void state.loadOptions(target)
-  }, [target.board, target.threadId])
+    if (!blocked) void state.loadOptions(target)
+  }, [target.board, target.threadId, mediaRevision, blocked])
 
   useEffect(() => {
     const node = floatingElement.current
     if (!node) return
     const observer = new ResizeObserver(() => {
-      const width = node.offsetWidth
-      const height = node.offsetHeight
-      const clampedHorizontally = window.innerWidth <= frame.current.width + 16 && width < frame.current.width
-      const clampedVertically = window.innerHeight * 0.9 <= frame.current.height + 16 && height < frame.current.height
-      const nextWidth = clampedHorizontally ? frame.current.width : width
-      const nextHeight = clampedVertically ? frame.current.height : height
-      if (width && height && (Math.abs(nextWidth - frame.current.width) >= 2 || Math.abs(nextHeight - frame.current.height) >= 2)) {
-        const updated = { ...frame.current, width: nextWidth, height: nextHeight }
+      // O redimensionador nativo escreve px no estilo inline. A altura automática
+      // e os limites do painel estreito afetam somente o tamanho calculado.
+      const width = parseFloat(node.style.width)
+      const height = parseFloat(node.style.height) || frame.current.height
+      if (width && (width !== frame.current.width || height !== frame.current.height)) {
+        const updated = { ...frame.current, width, height, manualHeight: frame.current.manualHeight || height !== frame.current.height }
         frame.current = updated
         state.setLayout(updated)
       }
@@ -692,17 +782,17 @@ export function FloatingComposer({ target, openLibrary }: { target: Target; open
     return () => observer.disconnect()
   }, [state.setLayout])
 
-  return <div className="composer-float" ref={floatingElement} role="region" aria-label={isReply ? 'Resposta rápida' : 'Novo fio flutuante'}
+  return <div className={'composer-float' + (isReply ? ' quick-reply' : '')} ref={floatingElement} role="region" aria-label={isReply ? 'Resposta rápida' : 'Novo fio flutuante'}
     style={{
       left: `clamp(8px, ${state.layout.x}px, calc(100vw - min(${state.layout.width}px, 100vw - 16px) - 8px))`,
-      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(${state.layout.height}px, 88vh) - 8px))`,
-      width: state.layout.width, height: state.layout.height,
+      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(${height}, 88vh) - ${isReply ? 46 : 8}px))`,
+      width: state.layout.width, height,
     }}>
     <header className="float-handle" onPointerDown={event => {
       if ((event.target as HTMLElement).closest('button')) return
       const handle = event.currentTarget
       const node = floatingElement.current
-      if (!node) return
+      if (!node || getComputedStyle(node).resize === 'none') return
       const start = { x: event.clientX, y: event.clientY }
       const rect = node.getBoundingClientRect()
       handle.setPointerCapture(event.pointerId)
@@ -718,22 +808,23 @@ export function FloatingComposer({ target, openLibrary }: { target: Target; open
       handle.addEventListener('pointermove', drag)
       handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', drag), { once: true })
     }}>
-      <strong>{isReply ? 'Resposta rápida · /' + target.board + '/ #' + target.threadId : 'Novo fio · /' + target.board + '/'}</strong>
+      <strong>{boardReply ? `Respondendo ao fio #${target.threadId} em /${target.board}/`
+        : isReply ? 'Resposta rápida · /' + target.board + '/ #' + target.threadId : 'Novo fio · /' + target.board + '/'}</strong>
       <button className="icon-button" title="Minimizar rascunho" aria-label="Minimizar rascunho" onClick={() => state.activate(target, false)}><Icon name="minimize" /></button>
       <button className="icon-button" title="Fechar e manter rascunho" aria-label="Fechar e manter rascunho" onClick={() => state.activate(target, false)}><Icon name="close" /></button>
     </header>
-    <Editor target={target} visible openLibrary={openLibrary} />
+    <Editor target={target} visible openLibrary={openLibrary} boardReply={boardReply} blocked={blocked} />
   </div>
 }
 
-export function ComposerPair({ target, active, viewport, openLibrary, defaultOpen }: {
-  target: Target; active: boolean; viewport: RefObject<HTMLDivElement | null>; openLibrary: () => void; defaultOpen?: boolean
+export function ComposerPair({ target, active, viewport, openLibrary, defaultOpen, blocked }: EditorProps & {
+  active: boolean; viewport: RefObject<HTMLDivElement | null>; defaultOpen?: boolean
 }) {
   const state = useDrafts()
   const mediaRevision = useContext(MediaRecoveryContext)
   const key = tabKey(target)
   const isReply = target.threadId !== undefined
-  const draft = state.drafts[key] ?? emptyDraft
+  const draft = useDraft(state.drafts, key)
   const hasContent = hasDraftContent(draft)
   const [embedded, setEmbedded] = useState(defaultOpen ?? isReply)
   const [inView, setInView] = useState(true)
@@ -742,8 +833,11 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   const lastOpenCount = useRef(openCount)
   const { board, threadId } = target
 
+  const auxiliary = state.auxFloatingTarget
+  const otherFloating = auxiliary && (auxiliary.threadId === undefined
+    ? tabKey(auxiliary) !== key : !isReply && auxiliary.board === board)
   const showFloating = shouldShowFloatingComposer({
-    active,
+    active: active && !otherFloating,
     embeddedVisible: embedded && inView,
     hasContent,
     dismissed: !!state.dismissedFloating[key],
@@ -769,20 +863,23 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   }, [active, viewport])
 
   useEffect(() => {
-    if (active && (embedded || showFloating)) void state.loadOptions({ board, threadId })
-  }, [active, board, embedded, mediaRevision, showFloating, threadId])
+    if (active && !blocked && (embedded || showFloating)) void state.loadOptions({ board, threadId })
+  }, [active, blocked, board, embedded, mediaRevision, showFloating, threadId])
 
   return <section className="composer-inline" ref={sentinel} style={{ maxWidth: Math.min(1100, Math.max(540, state.settings.width ?? 800)) }}>
     <header className="composer-heading">
       <strong>{isReply ? 'Responder ao fio' : 'Criar fio em /' + board + '/'}</strong>
       <div className="composer-heading-actions">
         {hasContent && !embedded && <small className="draft-indicator">Rascunho salvo</small>}
-        <button className="ghost action" aria-expanded={embedded} onClick={() => setEmbedded(value => !value)}>
+        <button className="ghost action" aria-expanded={embedded} onClick={() => {
+          if (!embedded) state.setAuxFloatingTarget(undefined)
+          setEmbedded(value => !value)
+        }}>
           <Icon name={embedded ? 'minimize' : 'plus'} />{embedded ? 'Recolher' : 'Abrir formulário'}
         </button>
       </div>
     </header>
-    {embedded && <Editor target={target} visible={active && inView && !showFloating} openLibrary={openLibrary} />}
-    {showFloating && <FloatingComposer target={target} openLibrary={openLibrary} />}
+    {embedded && <Editor target={target} blocked={blocked} visible={active && inView && !showFloating} openLibrary={openLibrary} />}
+    {showFloating && <FloatingComposer target={target} openLibrary={openLibrary} blocked={blocked} />}
   </section>
 }
