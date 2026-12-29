@@ -49,6 +49,7 @@ export class Updates {
   private globalUntil = 0
   private nextStart = 0
   private automatic = 0
+  private queuedCatalogs = new Set<string>()
   private paused = false
   private revision = 0
 
@@ -102,9 +103,26 @@ export class Updates {
     return Math.max(task.due, task.blocked, this.globalUntil, this.nextStart)
   }
 
+  // Uma abertura/atualização da Overboard pode envolver dezenas de boards.
+  // Compartilhar os dois lugares do agendador e descartar a fila obsoleta.
+  loadCatalogs(boards: string[]) {
+    this.queuedCatalogs = new Set(boards)
+    this.schedule()
+  }
+
   private schedule() {
     clearTimeout(this.timer)
     if (this.paused || this.automatic >= 2) return
+    if (this.queuedCatalogs.size) {
+      const board = this.queuedCatalogs.values().next().value!
+      this.queuedCatalogs.delete(board)
+      const joining = this.tasks.get(tabKey({ board }))?.pending
+      this.automatic++
+      void this.read({ board }).finally(() => { this.automatic--; this.schedule() })
+      // Uma consulta compartilhada já estava agendada antes da fila.
+      if (joining) this.schedule()
+      return
+    }
     // Entre os destinos já liberados para o próximo disparo, preferir o painel visível.
     const next = Math.max(Date.now(), this.nextStart, this.globalUntil)
     const rank = (task: Task) => Math.max(task.due, task.blocked) <= next && task.foreground
@@ -125,6 +143,7 @@ export class Updates {
   }
 
   read(target: Target, automatic = false): Promise<Result<Snapshot>> {
+    if (target.threadId === undefined) this.queuedCatalogs.delete(target.board)
     const task = this.task(target)
     if (task.pending) {
       if (!automatic) task.manual = true

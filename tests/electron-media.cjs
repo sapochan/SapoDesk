@@ -116,6 +116,8 @@ async function testPlayback() {
   const id = 17075530
   let calls = 0
   const respond = (channel,get) => ipcMain.handle('chan:'+channel, () => ({ok:true,value:get()}))
+  respond('archive-list', () => ({ entries: [], bytes: 0 }))
+  respond('archive-covers', () => {})
   respond('discover',()=>({boards:[{code:board,name:'Informática'}],source:'navigation'}))
   respond('session-state',()=>({state:'ok',revision:0}))
   respond('password-available',()=>false)

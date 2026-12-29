@@ -97,7 +97,7 @@ const nativeClasses: Partial<Record<string, CommentStyle>> = {
   heading: 'heading', underline: 'underline',
 }
 
-function safeColor(value: string | undefined) {
+export function safeColor(value: string | undefined) {
   const color = value?.trim()
   return color && /^(?:#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|rgb(?:a)?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|black|white|purple|orange|yellow|blue|navy|red|lime|green|aqua|cyan|magenta|pink|teal|fuchsia|gray|grey|silver|maroon|olive)$/i.test(color) ? color : undefined
 }
@@ -134,7 +134,7 @@ export function embeddedMedia(value: string) {
 // sem âncora não indica uma relação entre posts (nem mesmo em greentext).
 export function commentParts(html: string, base: string): CommentPart[] {
   const parts: CommentPart[] = []
-  type Appearance = Pick<CommentPart, 'color' | 'backgroundColor' | 'href' | 'linkProof'>
+  type Appearance = Pick<CommentPart, 'color' | 'backgroundColor' | 'href' | 'linkProof' | 'unavailableQuote'>
   function pushText(text: string, styles: CommentStyle[], link?: Quote, appearance: Appearance = {}) {
     if (text) parts.push({ text, ...(link ? { quote: link } : {}), ...(styles.length ? { styles } : {}), ...appearance })
   }
@@ -152,7 +152,14 @@ export function commentParts(html: string, base: string): CommentPart[] {
       const color = safeColor(/(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(inline)?.[1] ?? (node.tagName === 'font' ? attribute(node, 'color') : undefined))
       const backgroundColor = safeColor(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i.exec(inline)?.[1])
       if (color || backgroundColor) appearance = { ...appearance, ...(color ? { color } : {}), ...(backgroundColor ? { backgroundColor } : {}) }
-      if (node.tagName === 'a' && !classes.includes('deadlink')) {
+      if (!link && !appearance.href && classes.includes('deadlink')) {
+        // O destino morto serve só para procurar uma cópia. Sem href, aceitar
+        // apenas o marcador local explícito, nunca números soltos no comentário.
+        const text = textOf(node).trim()
+        const href = attribute(node, 'href') ?? (/^>>\d+$/.test(text) ? '#' + text.slice(2) : '')
+        const unavailableQuote = href && text.startsWith('>>') && linkedQuote(href, base)
+        if (unavailableQuote) appearance = { ...appearance, unavailableQuote }
+      } else if (node.tagName === 'a' && !classes.includes('deadlink')) {
         const href = attribute(node, 'href')
         if (href && /^>>/.test(textOf(node).trim())) link = linkedQuote(href, base)
         const targetLink = !link && commentLink(href, base)

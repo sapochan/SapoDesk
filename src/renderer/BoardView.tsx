@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { BoardPage, Thread } from '../shared/domain'
+import { OVERBOARD } from '../shared/catalog'
 import { reconcile, type Updates } from '../shared/updates'
 import { firstVisiblePost, postElementId, tabKey, type Saved, type Target } from './state'
 import { Icon } from './ui'
@@ -11,7 +12,7 @@ type BoardActions = {
   updates: Updates
   viewport: RefObject<HTMLDivElement | null>
   open: (target: Target, background?: boolean) => void
-  onAvailability: (threadId: number, reason: string) => void
+  onAvailability: (key: string, reason: string) => void
   renderThread: (thread: Thread, omittedNotice: ReactNode, fullThread: Thread | undefined, expanded: boolean) => ReactNode
 }
 
@@ -43,15 +44,16 @@ function readingAnchor(panel: HTMLDivElement | null, controls: HTMLDivElement | 
   const post = posts[firstVisiblePost(posts, edge)] as HTMLElement | undefined
   if (!post) return
   const top = post.getBoundingClientRect().top
+  const owner = post.closest('.board-thread-preview')
   return () => {
-    const anchor = post.isConnected ? post : panel.querySelector('#' + postElementId(Number(post.dataset.post)))
+    const anchor = post.isConnected ? post : owner?.querySelector('#' + postElementId(Number(post.dataset.post)))
     panel.scrollTop += anchor ? anchor.getBoundingClientRect().top - top : controls.getBoundingClientRect().top - edge - 6
   }
 }
 
 // A expansão é local ao fio. A página nunca substitui um snapshot completo
 // no leitor e o recorte de 50 nunca passa pelo controle de posts lidos.
-function BoardThread({ entry, updates, viewport, open, onAvailability, renderThread }: BoardActions & { entry: Entry }) {
+function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, renderThread }: BoardActions & { entry: Entry; mixed: boolean }) {
   const { thread, totalReplies, omittedImages } = entry
   const target = { board: thread.board, threadId: thread.id }
   const controls = useRef<HTMLDivElement>(null)
@@ -86,7 +88,7 @@ function BoardThread({ entry, updates, viewport, open, onAvailability, renderThr
     setPending(undefined)
     if (!result.ok) {
       setFailure({ mode: next, error: result.error })
-      if (result.unavailable) onAvailability(thread.id, result.error)
+      if (result.unavailable) onAvailability(tabKey(target), result.error)
       return
     }
     const full = result.value
@@ -99,7 +101,7 @@ function BoardThread({ entry, updates, viewport, open, onAvailability, renderThr
     const replies = new Map(full.replies.map(post => [post.id, post]))
     replies.delete(full.id)
     const snapshot = reconcile(loaded?.thread ?? thread, { ...full, replies: [...replies.values()] }) as Thread
-    onAvailability(thread.id, thread.locked || snapshot.locked ? 'Fio trancado.' : '')
+    onAvailability(tabKey(target), thread.locked || snapshot.locked ? 'Fio trancado.' : '')
     setLoaded({ entry, thread: snapshot, time: Date.now() })
     change(next)
   }
@@ -156,8 +158,11 @@ function BoardThread({ entry, updates, viewport, open, onAvailability, renderThr
     </div>}
   </div>
 
-  return <section className="board-thread-preview" aria-label={'Fio #' + thread.id} data-thread={thread.id} data-mode={mode}>
-    {total !== null && <span className="muted board-thread-heading">{total} {total === 1 ? 'resposta' : 'respostas'}</span>}
+  return <section className="board-thread-preview" aria-label={'Fio #' + thread.id + (mixed ? ' de /' + thread.board + '/' : '')} data-thread={thread.id} data-board={thread.board} data-thread-key={tabKey(target)} data-mode={mode}>
+    {(mixed || total !== null) && <span className="muted board-thread-heading">
+      {mixed && <strong className="source-board">/{thread.board}/ · #{thread.id}{total !== null ? ' · ' : ''}</strong>}
+      {total !== null && <>{total} {total === 1 ? 'resposta' : 'respostas'}</>}
+    </span>}
     {renderThread(current, notice, full, expanded)}
   </section>
 }
@@ -173,10 +178,11 @@ export function BoardView({ data, hidden, busy, onPage, ...actions }: BoardActio
     <span>Página {data.page + 1}</span>
     <button type="button" className="secondary" disabled={busy || !data.hasNext} onClick={() => onPage(data.page + 1)}>Próxima<Icon name="next" /></button>
   </nav>
-  return <section className="board-reading" aria-label={'Board /' + data.board + '/'}>
+  const mixed = data.board === OVERBOARD
+  return <section className="board-reading" aria-label={mixed ? 'Overboard' : 'Board /' + data.board + '/'}>
     {pagination('top')}
     {!visible.length && <p className="muted">Nenhum fio visível nesta página.</p>}
-    {visible.map(entry => <BoardThread key={entry.thread.id} entry={entry} {...actions} />)}
+    {visible.map(entry => <BoardThread key={tabKey({ board: entry.thread.board, threadId: entry.thread.id })} mixed={mixed} entry={entry} {...actions} />)}
     {pagination('bottom')}
   </section>
 }

@@ -4,6 +4,7 @@ import { isAbsolute, join, parse } from 'node:path'
 import { extension, mimeByExtension, validFilename } from '../shared/composer'
 import { mediaUrl } from './media-origin'
 import { compatibleMediaType } from './vichan'
+import { noFollow } from './file-tree'
 
 type Dialogs = {
   choose(): Promise<string | undefined>
@@ -27,7 +28,8 @@ async function writable(path: string) {
   } catch { throw new Error(invalidFolder) }
 }
 
-export function createDownloads(profile: string, system: string, get: (url: URL, signal: AbortSignal) => Promise<Response>, dialogs: Dialogs) {
+export function createDownloads(profile: string, system: string, get: (url: URL, signal: AbortSignal) => Promise<Response>,
+  dialogs: Dialogs, archived?: (url: string) => { path: string }) {
   const preference = join(profile, 'download-folder.json')
   const pending = new Map<string, Promise<boolean>>()
 
@@ -52,11 +54,32 @@ export function createDownloads(profile: string, system: string, get: (url: URL,
     }
   }
 
-  const downloadOriginal = async (value: unknown) => {
+  function original(value: unknown) {
+    if (archived && typeof value === 'string' && value.startsWith('chan-file://archive/')) {
+      const { path } = archived(value)
+      return { url: new URL(value), path }
+    }
     const url = mediaUrl(value)
     if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
-    const response = await get(url, AbortSignal.timeout(60000))
+    return { url, path: undefined }
+  }
+
+  const downloadOriginal = async (value: unknown) => {
+    const { url, path } = original(value)
     const filename = decodeURIComponent(url.pathname.split('/').at(-1)!)
+    if (path) {
+      try {
+        const file = await open(path, noFollow)
+        try {
+          const info = await file.stat()
+          if (!info.isFile() || !info.size || info.size > 64 * 1024 * 1024) throw new Error()
+          const bytes = await file.readFile()
+          if (bytes.length !== info.size) throw new Error()
+          return { bytes, filename }
+        } finally { await file.close() }
+      } catch { throw new Error('Não foi possível ler o arquivo salvo.') }
+    }
+    const response = await get(url, AbortSignal.timeout(60000))
     const mime = mimeByExtension[extension(filename)]
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     if (response.status !== 200 || !response.body || !compatibleMediaType(type, mime)) {
@@ -118,8 +141,7 @@ export function createDownloads(profile: string, system: string, get: (url: URL,
   }
 
   async function save(value: unknown, name: unknown, quick?: unknown) {
-    const url = mediaUrl(value)
-    if (!url.pathname.includes('/src/')) throw new Error('Informe o endereço do arquivo original.')
+    const { url } = original(value)
     const filename = safeName(name, url)
     if (quick === true) {
       const active = pending.get(url.href)

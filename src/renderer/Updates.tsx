@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { OVERBOARD } from '../shared/catalog'
 import type { PersonalPost } from '../shared/composer'
 import type { Result, Thread, ThreadSummary } from '../shared/domain'
 import { availability, monitoring, receive, stopMonitoring, toggleBell, type Inbox } from '../shared/notifications'
 import { catalogIntervals, reconcile, threadIntervals, Updates, type Interest, type Snapshot } from '../shared/updates'
-import { tabKey, useLocal, type Target } from './state'
+import { tabKey, useEventCallback, useLocal, type Target } from './state'
 
 function usePreference(key: string, options: number[]) {
   const [value, setValue] = useLocal(key, options[1])
@@ -28,7 +29,7 @@ export function IntervalSetting({ label, preference }: { label: string; preferen
   </label>
 }
 
-export function AutoUpdate({ target, preference, updates }: { target: Target; preference: Preference; updates: Updates }) {
+export function AutoUpdate({ target, preference, updates, boards }: { target: Target; preference: Preference; updates: Updates; boards?: string[] }) {
   const [, setTick] = useState(0)
   useEffect(() => {
     if (!preference.seconds) return
@@ -37,7 +38,10 @@ export function AutoUpdate({ target, preference, updates }: { target: Target; pr
   }, [preference.seconds])
   const label = (preference.seconds ? 'Desativar' : 'Ativar') + ' atualização automática de ' +
     (target.threadId === undefined ? 'catálogos' : 'fios')
-  const deadline = updates.deadline(target)
+  const deadline = boards ? boards.reduce<number | undefined>((earliest, board) => {
+    const time = updates.deadline({ board })
+    return time !== undefined && (earliest === undefined || time < earliest) ? time : earliest
+  }, undefined) : updates.deadline(target)
   const remaining = deadline === undefined ? undefined : Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
   return <button className="auto-update" aria-pressed={!!preference.seconds} aria-label={label}
     title={label} onClick={preference.toggle}>
@@ -46,7 +50,8 @@ export function AutoUpdate({ target, preference, updates }: { target: Target; pr
 }
 
 export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, side: string,
-  boardModes: Record<string, string>, preferred: string, paused: boolean) {
+  boardModes: Record<string, string>, preferred: string, paused: boolean, overboards: string[],
+  archiveTargets: Target[], onArchive: (target: Target, result: Result<Snapshot>) => void) {
   const threadAuto = usePreference('interval', threadIntervals)
   const catalogAuto = usePreference('catalog-interval', catalogIntervals)
   const [legacy] = useLocal<string[]>('personal-replies', [])
@@ -70,7 +75,8 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
 
   changed.current = (target, result, automatic) => {
     const key = tabKey(target)
-    const open = tabs.some(tab => tabKey(tab) === key) || (target.threadId === undefined && side === target.board)
+    const open = tabs.some(tab => tabKey(tab) === key) ||
+      (target.threadId === undefined && (side === target.board || overboards.includes(target.board)))
     const monitorOnly = automatic && !(target.threadId === undefined ? catalogAuto.seconds : threadAuto.seconds)
     if (open && !monitorOnly) {
       setBusy(values => ({ ...values, [key]: !result }))
@@ -78,6 +84,7 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     }
     if (result && (!open || monitorOnly)) setBusy(values => values[key] ? { ...values, [key]: false } : values)
     if (!result) return
+    if (target.threadId !== undefined && archiveTargets.some(item => tabKey(item) === key)) onArchive(target, result)
     if (!result.ok) {
       if (result.unavailable) setInbox(state => {
         const next = availability(state, target)
@@ -117,7 +124,12 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
 
   useEffect(() => {
     const interests: Interest[] = []
+    for (const board of overboards) {
+      interests.push({ target: { board }, seconds: catalogAuto.seconds, background: !visible || active !== tabKey({ board: OVERBOARD }) })
+    }
+    for (const target of archiveTargets) interests.push({ target, seconds: threadAuto.seconds, background: true })
     for (const target of tabs) {
+      if (target.board.startsWith('@')) continue
       const catalog = target.threadId === undefined
       if (catalog && (boardModes[target.board] ?? preferred) === 'board') continue
       interests.push({ target, seconds: catalog ? catalogAuto.seconds : threadAuto.seconds,
@@ -130,13 +142,33 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     }
     const stopped = new Set(inbox.stopped)
     updates.configure(interests.filter(item => !stopped.has(tabKey(item.target))), paused)
-  }, [updates, tabs, active, side, boardModes, preferred, visible, paused, own, inbox.bells, inbox.stopped, catalogAuto.seconds, threadAuto.seconds])
+  }, [updates, tabs, active, side, overboards, archiveTargets, boardModes, preferred, visible, paused, own, inbox.bells, inbox.stopped, catalogAuto.seconds, threadAuto.seconds])
 
-  const refresh = useCallback((target: Target, force = true) => {
+  const refresh = useEventCallback((target: Target, force = true) => {
+    if (target.board === OVERBOARD) {
+      if (force) updates.loadCatalogs(overboards)
+      return
+    }
     const key = tabKey(target)
+    if (!force && target.threadId === undefined && overboards.includes(target.board) && lastRead.current.has(key)) return
     if (!force && Date.now() - (lastRead.current.get(key) ?? 0) < 15000) return
     void updates.read(target)
-  }, [updates])
+  })
+
+  const previousBoards = useRef<string[]>([])
+  useEffect(() => {
+    const previous = previousBoards.current
+    if (previous.length === overboards.length && previous.every((board, i) => board === overboards[i])) return
+    updates.loadCatalogs(overboards.filter(board => {
+      const time = lastRead.current.get(tabKey({ board }))
+      const elsewhere = side === board || tabs.some(tab => tab.board === board && tab.threadId === undefined)
+      return !time || (!elsewhere && !previous.includes(board) && Date.now() - time > 15000)
+    }))
+    const removed = previousBoards.current.filter(board => !overboards.includes(board))
+    previousBoards.current = overboards
+    if (removed.length) forget(new Set(removed.filter(board =>
+      !tabs.some(tab => tab.board === board && tab.threadId === undefined)).map(board => tabKey({ board }))))
+  }, [updates, overboards])
 
   useEffect(() => { if (side) refresh({ board: side }, false) }, [refresh, side])
 
@@ -147,11 +179,12 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     }
   }
   function forget(keys: Set<string>) {
-    for (const key of keys) if (!side || key !== tabKey({ board: side })) lastRead.current.delete(key)
+    const retained = new Set([...overboards, side].map(board => tabKey({ board })))
+    for (const key of keys) if (!retained.has(key)) lastRead.current.delete(key)
     setSnapshots(values => {
       const next = { ...values }
       for (const key of keys) {
-        if (side && key === tabKey({ board: side })) continue
+        if (retained.has(key)) continue
         delete next[key]
       }
       return next
@@ -160,6 +193,12 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
   function catalog(board: string) {
     return snapshots[tabKey({ board })] as ThreadSummary[] | undefined
   }
-  return { updates, snapshots, busy, errors, refresh, forget, catalog, threadAuto, catalogAuto, observePage,
+  function rememberThread(thread: Thread) {
+    const key = tabKey({ board: thread.board, threadId: thread.id })
+    lastRead.current.set(key, Date.now())
+    setErrors(values => values[key] ? { ...values, [key]: '' } : values)
+    setSnapshots(values => ({ ...values, [key]: reconcile(values[key], thread) }))
+  }
+  return { updates, snapshots, busy, errors, refresh, forget, rememberThread, catalog, threadAuto, catalogAuto, observePage,
     newlySeen, setNewlySeen, inbox, setInbox, bell }
 }

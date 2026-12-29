@@ -88,9 +88,24 @@ test('omissão na board ou em recorte não é remoção, uma atualização compl
   const after = reconcile(full, parse(linked))
   assert.equal(text(after.replies[0]), '>>7467 >>7467')
   assert.equal(after.replies[0].comment.some(part => part.quote || part.href), false)
+  assert.deepEqual(after.replies[0].comment[0].unavailableQuote, { ...target, postId: 7467 })
   assert.equal(replyBacklinks(after).size, 0)
   assert.equal(receive(empty, [mine(7467)], target, after, 2000), empty)
   assert.equal(full.replies.at(-1).comment[0].quote.postId, 7467)
+})
+
+test('referências mortas retêm identidade para Salvos, sem navegação remota ou relações inventadas', () => {
+  const data = parse({ no: 7541, com:
+    '<a class="deadlink" href="/pc/res/800.html#7467">&gt;&gt;&gt;/pc/7467</a>' +
+    '<span class="deadlink">&gt;&gt;7467</span>' +
+    '<a class="deadlink" href="https://example.org/teste/res/6994.html#7467">&gt;&gt;7467</a>' +
+    '<span class="quote">&gt;&gt;7467</span>' +
+    '<span class="deadlink">&gt;&gt;0</span>' })
+  assert.deepEqual(data.replies[0].comment.flatMap(part => part.unavailableQuote ?? []), [
+    { board: 'pc', threadId: 800, postId: 7467 }, { ...target, postId: 7467 },
+  ])
+  assert.equal(replyBacklinks(data).size, 0)
+  assert.equal(receive(empty, [mine(7467)], target, data, 2000), empty)
 })
 
 test('tranca do servidor chega à board e ao leitor mesmo sem alteração dos posts', () => {

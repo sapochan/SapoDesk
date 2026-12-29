@@ -133,3 +133,20 @@ test('Salvar recusa concorrência tardia e não deixa arquivo parcial ou nome ex
   assert.equal(await f.client.save('Reações', url, 'inseguro.desktop'), '12345.gif')
   await f.check(transition(expected, { add: { 'Reações/12345.gif': gif } }), 'Extensão original protegida')
 })
+
+test('Anexo arquivado é copiado para a biblioteca sem rede e sobrevive à remoção de Salvos', async t => {
+  const { createArchive } = require('../dist-electron/electron/archive.js')
+  const { parseThread } = require('../dist-electron/electron/vichan.js')
+  const f = await fixture(t, { Reações: tree })
+  await writeFile(join(f.profile, 'pasta-midia.json'), JSON.stringify(f.root))
+  const thread = parseThread({ posts: [{ no: 1, tim: '12345', ext: '.gif' }] }, 'b', 1)
+  const store = createArchive(f.profile, async () => new Response(gif, { headers: { 'Content-Type': 'image/gif' } }), () => {})
+  const { key } = await store.save({ thread, complete: true, originals: true, youtube: false })
+  for (let i = 0; i < 100 && (await store.list()).entries[0].running; i++) await new Promise(done => setTimeout(done, 10))
+  const file = (await store.read(key)).op.attachments[0]
+  const { downloadOriginal } = createDownloads(f.profile, f.outside, assert.fail, {}, store.resolve)
+  const library = createLocalMedia(f.profile, () => null, downloadOriginal)
+  await library.save('Reações', file.url, 'cópia.gif')
+  await store.remove([key])
+  assert.deepEqual(await readFile(join(f.root, 'Reações/cópia.gif')), gif)
+})

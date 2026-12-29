@@ -96,8 +96,8 @@ export function stableMediaKey(key: string) {
   return key.replace(/^([^:]+:\d+:\d+:)\d+:/, '$1file:')
 }
 
-export function attachmentKey(target: Target, post: number, _index: number, file: { url: string }) {
-  return tabKey(target) + ':' + post + ':file:' + file.url
+export function attachmentKey(target: Target, post: number, _index: number, file: { url: string; originalUrl?: string }) {
+  return tabKey(target) + ':' + post + ':file:' + (file.originalUrl ?? file.url)
 }
 
 export function embedKey(target: Target, post: number, embed: NonNullable<Post['embed']>) {

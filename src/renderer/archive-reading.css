@@ -1,0 +1,13 @@
+.quote[data-local]::after {
+  content: " · local";
+  font-size: .78em;
+  opacity: .85;
+}
+
+.media-frame .media-button:disabled { opacity: 1; }
+.media-caption .caption-text > span[title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}

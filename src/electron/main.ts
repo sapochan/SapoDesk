@@ -9,6 +9,7 @@ import { boardCode, officialPage, PARTITION, postNumber, siteUrl } from '../shar
 import { MissingDocument, createAdapter, createSiteFetch, evaluateSiteRequest, SiteError } from './adapter'
 import { createManualSessionFetch, isolatedCoverFetch, mediaHandler, youtubeCoverHandler } from './media-transport'
 import { createDownloads } from './downloads'
+import { createArchive, registerArchive } from './archive'
 import { openCommentLink } from './comment-links'
 import { extension, mimeByExtension } from '../shared/composer'
 import { version, noFollow } from './file-tree'
@@ -227,6 +228,17 @@ void app.whenReady().then(() => {
     },
   })
 
+  const nativeMedia = mediaHandler(media)
+  const covers = youtubeCoverHandler(isolatedCoverFetch(session.fromPartition('youtube-covers')))
+  const serveMedia = (request: Request) => request.url.startsWith('chan-media://youtube/') ? covers(request) : nativeMedia(request)
+  protocol.handle(mediaScheme, serveMedia)
+  const archive = createArchive(app.getPath('userData'), request => {
+    // Documentos podem ser salvos, mas não servidos pelo protocolo de leitura.
+    const mime = mimeByExtension[extension(request.url)]
+    return /^(application\/|text\/|image\/svg)/.test(mime)
+      ? media.get(mediaUrl(request.url), request.signal) : serveMedia(request)
+  }, () => mainWindow?.webContents.send('chan:archive-event'))
+  registerArchive(archive, register)
   const downloads = createDownloads(app.getPath('userData'), app.getPath('downloads'),
     (url, signal) => media.get(url, signal), {
       async choose() {
@@ -239,7 +251,7 @@ void app.whenReady().then(() => {
         const result = await dialog.showSaveDialog(mainWindow, { title: 'Salvar mídia', defaultPath })
         if (!result.canceled) return result.filePath
       },
-    })
+    }, archive.resolve)
   const { downloadOriginal } = downloads
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
   siteSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
@@ -325,10 +337,6 @@ void app.whenReady().then(() => {
   register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
   register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
 
-  const nativeMedia = mediaHandler(media)
-  const covers = youtubeCoverHandler(isolatedCoverFetch(session.fromPartition('youtube-covers')))
-  protocol.handle(mediaScheme, request => request.url.startsWith('chan-media://youtube/') ? covers(request) : nativeMedia(request))
-
   // Páginas file: não enviam Referer. Identifique o aplicativo somente na navegação do player.
   const appId = app.getName().toLowerCase()
   if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(appId)) {
@@ -351,7 +359,11 @@ void app.whenReady().then(() => {
       const parts = url.pathname.slice(1).split('/').map(decodeURIComponent)
       let path: string
       let mime: string
-      if (url.host === 'draft' && parts.length === 1) {
+      if (url.host === 'archive') {
+        const saved = archive.resolve(request.url)
+        path = saved.path
+        mime = saved.mime
+      } else if (url.host === 'draft' && parts.length === 1) {
         const saved = await library.cached(parts[0])
         path = saved.path
         mime = saved.info.mime
@@ -379,6 +391,10 @@ void app.whenReady().then(() => {
       }
       const headers = new Headers({ 'Content-Type': mime, 'Content-Length': String(end - start + 1),
         'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff' })
+      if (url.host === 'archive') {
+        headers.set('Access-Control-Allow-Origin', development ? new URL(rendererUrl).origin : 'null')
+        headers.set('Cache-Control', 'no-store')
+      }
       if (range) headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
       return new Response(Readable.toWeb(input.createReadStream({ start, end })) as ReadableStream, {
         status: range ? 206 : 200, headers,

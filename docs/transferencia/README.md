@@ -21,7 +21,7 @@ Este conjunto reconcilia o roadmap rev.3, decisões mais recentes, referências 
 
 ## Ponto de retomada
 
-**04.2 em aceite.** Em 29/12/2026, o histórico até `f0fdebb` inclui R-042A (`05102ae`), R-042B, revisão de navegação, salvamento e R-042C.1 (`9d78ac5`). R-042C.2, correções de mídia, R-042D, R-042D.1, [R-042D.2](../04.2-desempenho.md), [R-042D.3](../04.2-paridade-d3.md), [R-042D.4](../04.2-leitura-d4.md) e [R-042D.4.1](../04.2-capas-d41.md) estão na árvore local, sem commit. Retomar pela aprovação visual e validações externas de S-NEXT. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
+**04.2 em aceite.** Em 29/12/2026, a branch `feat/r-042c-2` está em `8deba6a`, com R-042E.1 incorporado. R-042F (Salvos) e R-042G (Overboard) estão na árvore de trabalho, sem commit. Consulte [STATUS.md](STATUS.md) e o [relatório da fase 04.2](../04.2-ajustes-funcionais.md) para evidências e pendências.
 
 ## Precedência e rastreabilidade
 

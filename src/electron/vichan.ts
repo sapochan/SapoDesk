@@ -119,7 +119,15 @@ export function parseCatalog(input: unknown, board: string): ThreadSummary[] {
         ? Number(op.replies) : op.replies
       const post = parsePost(op, board, id)
       const lastModified = numeric(op.last_modified)
+      const recent = new Map<number, Post>()
+      if (Array.isArray(op.last_replies)) {
+        for (const entry of op.last_replies.slice(-5)) {
+          const number = numeric(entry?.no)
+          if (number && number !== id && numeric(entry.resto) === id) recent.set(number, parsePost(entry, board, id))
+        }
+      }
       threads.set(id, {
+        ...(recent.size ? { recentReplies: [...recent.values()].sort((a, b) => a.id - b.id) } : {}),
         board, id, op: post,
         activity: lastModified && lastModified <= 8.64e12 ? lastModified * 1000 : null,
         locked: locked(op),
@@ -194,19 +202,22 @@ export function parseThread(input: unknown, board: string, id: number): Thread {
   if (expected !== undefined && expected > posts.size - 1) {
     throw new Error('O servidor devolveu um fio incompleto.')
   }
-  // Somente o fio integral com contagem confirmada permite descartar
-  // âncoras locais obsoletas. Recortes e outros fios não provam ausência.
+  // Não seguir âncoras obsoletas no site. Manter o destino para Salvos.
+  // Recortes e outros fios não provam ausência.
   if (expected === posts.size - 1) {
     for (const post of posts.values()) {
       for (const part of post.comment) {
         const q = part.quote
-        if (q && q.board === board && q.threadId === id && !posts.has(q.postId)) delete part.quote
+        if (q && q.board === board && q.threadId === id && !posts.has(q.postId)) {
+          part.unavailableQuote = q
+          delete part.quote
+        }
       }
     }
   }
   posts.delete(id)
   return {
-    board, id, op, locked: isLocked,
+    board, id, op, locked: isLocked, countConfirmed: expected === posts.size,
     replies: [...posts.values()].sort((a, b) =>
       (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity) || a.id - b.id),
   }

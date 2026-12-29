@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 consolidados em commits locais, sem push. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
+**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, HEAD `8deba6a`. R-042F e R-042G implementados localmente, sem staging. A fase 04.2 segue em aceite. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 consolidados em commits locais, sem push. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
 
 ## Legenda de evidência
 
@@ -77,7 +77,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-XMAS | I, VF, VU Electron | Chave única em Leitura, desativada por padrão. Dicionário histórico, Unicode, links, citação e preservação de rascunho testados. Reversão aproximada. |
 | F-UI | I, VF/VU Electron (690, 970, 1250 e 1920 px) | R-042D antecipou a leitura inspirada no vanilla. D.1 refinou o catálogo, os anexos, a rail e o sino. Aprovação visual final pendente. Três áreas conforme `referencia-original.svg`: rail recolhível, catálogo lateral redimensionável e leitor principal. Botão global **Abrir no site**, retorno compacto **‹ /board/**, checkbox **Modo árvore**, rodapé rolável no fluxo e botões `28×28` topo/fim. |
 | F-PREV | I, VF, VU Electron | Prévia recursiva com formatação, anexos, metadados, rolagem, limite de profundidade e prevenção de ciclos. Electron verifica entrada pelo ponteiro e encadeamento. Abas deduplicadas e ações em lote preservadas. |
-| F-ARC / F-RET / F-SAVE | Planejadas/? | Nenhum arquivo/validação de arquivamento integral fornecido. Não confundir snapshot em memória ou favoritos com cópia offline durável. |
+| F-ARC / F-RET / F-SAVE | I, VF/VU Electron | R-042F entrega Salvos permanentes, mídia compartilhada, atualização e leitor offline. Retenção automática de visitas e exportação ficam fora do lote. |
 | F-SEARCH | Planejada/P | Importação do próprio chan existe; múltiplos provedores e interface completa não comprovados. |
 | F-EDIT / F-IMG / F-VID / F-GIF | Planejadas/? | Referências HTML, não código real. Não há validação de edição/exportação, pipeline/codec/licença; IA somente na fase 12. |
 | F-NAME | I/P, VF | Fase 04 nomes individuais/lote e preview, teste de formato real, aleatório/sequencial e sanitização; conferir todos métodos e overrides. |
@@ -85,7 +85,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-LIB2 | I/P, VF | Organização dentro da raiz antecipada em R-042E por autorização do usuário. salvar clipboard/frame e extensões de galeria não demonstrados. |
 | F-FILT | P/? | Ocultação manual básica presente; duas listas simplificadas e ocultação por ID inteiro no fio não comprovadas. Não implementar engine descartada. |
 | F-NSFW / F-AI | Planejadas | Última fase funcional, nenhum modelo validado. |
-| F-WATCH / F-OVR | Planejadas/P | Favoritos, abas e avisos persistentes de board/fio presentes. Watchlist completa, renomeação local, overboard, split e paleta ficam para fase posterior. |
+| F-WATCH / F-OVR | I/P, VF/VU Electron | R-042G entrega Overboard configurável em grade, lista e Board. Watchlist completa, renomeação local, split e paleta ficam para fase posterior. |
 | F-THEME / F-SET | P | Tema escuro/ajustes básicos em App; temas clássicos, editor, busca global, configurações reorganizadas e onboarding pendentes de inspeção. |
 | F-SCHED | Planejada | Sem evidência de implementação. |
 | F-DOWN | I/P, VF, VU Electron | Clique no nome salva o original na pasta configurada, com fallback seguro e colisões sem sobrescrever. Salvar como permanece no menu. Lotes e gerenciador completo são posteriores. |
@@ -105,7 +105,8 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 9. **R-042D.4 local.** [Ajustes de leitura](../04.2-leitura-d4.md) e [desempenho](../04.2-desempenho-d4.md). 78/78 e integrações com perfis temporários. Revisar o editor estreito com dois anexos e a fluidez da Board expandida. A verificação real permanece pendente. O gerenciador /b/ folder segue em lote próprio.
 10. **R-042D.4.1 local.** 83/83, tipos, build, ambos os diffs e integrações Electron. [Capas e links](../04.2-capas-d41.md), [espaçamento](../04.2-anexos-d41.md) e [medições](../04.2-desempenho-d41.md). Um JPEG público decodificado em perfil isolado. Navegador substituído por coletor de chamadas. Galeria temporária em `/tmp/SapoDesk-R042D41/index.html`.
 11. **R-042E local.** [Operações em disco, testes, medições e ponto de retorno](../04.2-folder.md). Aceite central exercitado em Electron headless. Rascunho sob quota e ocultação por identidade corrigidos. A pasta de testes, a sessão e os posts são sintéticos.
-12. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
+12. **R-042F e R-042G locais.** [Salvos e Overboard](../04.2-ajustes-funcionais.md#r-042f-e-r-042g--salvos-e-overboard--29122026). 108 testes rápidos, tipos, build, diff e integrações Electron aprovados com dados sintéticos. Aceite visual do usuário pendente.
+13. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
 
 ## Checklist de aceite da fase 04.2
 
@@ -133,4 +134,4 @@ A matriz cobre os itens do checklist de transferência. A evidência local consi
 | Aprovação da leitura e densidade | Pendente | Parecer do usuário sobre as comparações e o uso em seu monitor. |
 | Seletor nativo e /b/ folder | Implementado, aguardando validação real | Padrão nativo, pasta opcional, atalho condicional, inspeção sem anexar e preservação de originais. Diálogo gráfico simulado. |
 | Relatório de paridade e verificações | Implementado e validado | Relatório separa servidor, testes, Electron e inspeção visual. |
-| Arquivo offline, editores, Watchlist completa, filtros adicionais e temas | Fases posteriores | 05–09 conforme ROADMAP. Assistência ao formulário oficial adiada pelo usuário. |
+| Exportação de arquivos, editores, Watchlist completa, filtros adicionais e temas | Fases posteriores | 05–09 conforme ROADMAP. Assistência ao formulário oficial adiada pelo usuário. |

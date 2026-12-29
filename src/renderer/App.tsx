@@ -1,3 +1,7 @@
+import type { ArchiveEntry } from '../shared/archive'
+import { ArchiveContext } from './ArchiveContext'
+import { ArchiveCenter, ArchiveConfirmation, ArchiveIndicator, ArchiveReader } from './Archives'
+import { LOCAL, SAVED, targetFor, useArchive } from './useArchive'
 import { stableMediaKey } from '../shared/notifications'
 import mascot from './assets/pepe.jpeg'
 import { christmas } from '../shared/christmas'
@@ -15,6 +19,8 @@ import {
   resolveBoards, unpinBoard, type BatchTabCloseMode, type BoardPinState,
 } from '../shared/navigation'
 import { boardCode } from '../shared/site'
+import { OVERBOARD, selectedBoards } from '../shared/catalog'
+import { OverboardPicker, OverboardCreate, OverboardPages, useOverboard } from './Overboard'
 import { Catalog, type CatalogPreferences } from './Catalog'
 import { AutomaticCovers } from './YoutubeCover'
 import { BoardView } from './BoardView'
@@ -33,7 +39,15 @@ const draftLabel = (target: Target) => target.threadId === undefined
   ? 'Novo fio em /' + target.board + '/'
   : 'Responder em /' + target.board + '/ ao #' + target.threadId
 
-const labelFor = (target: Target) => '/' + target.board + '/' + (target.threadId === undefined ? '' : ' #' + target.threadId)
+function localLabel(board: string) {
+  const [code, ids] = board.split('/').slice(-2)
+  try { return 'Local · /' + decodeURIComponent(code) + '/ #' + ids.split('#').at(-1) }
+  catch { return 'Cópia local' }
+}
+
+const labelFor = (target: Target) => target.board === SAVED ? 'Salvos' : target.board === OVERBOARD ? 'Overboard'
+  : target.board.startsWith(LOCAL) ? localLabel(target.board)
+  : '/' + target.board + '/' + (target.threadId === undefined ? '' : ' #' + target.threadId)
 const initialPreferences: CatalogPreferences = { sort: 'activity', layout: 'list', size: 210 }
 const emptyIds: number[] = []
 const unchanged = (text: string) => text
@@ -97,16 +111,18 @@ export function App() {
   const [sidePreferences, setSidePreferences] = useLocal<CatalogPreferences>('catalog-side-preferences', { ...initialPreferences, ...preferences })
   const [mainQueries, setMainQueries] = useLocal<Record<string, string>>('catalog-main-queries', {})
   const [sideQueries, setSideQueries] = useLocal<Record<string, string>>('catalog-side-queries', {})
+  const [overSelection, setOverSelection] = useLocal<string[]>('overboard-boards', [])
   const [boardModes, setBoardModes] = useLocal<Record<string, BoardMode>>('board-modes', {})
   const [preferredBoardMode, setPreferredBoardMode] = useLocal<BoardMode>('board-preferred-mode', 'catalog')
   const [boardPages, setBoardPages] = useLocal<Record<string, number>>('board-pages', {})
-  const modeFor = (board: string): BoardMode => boardModes[board] ?? preferredBoardMode
+  const modeFor = (board: string): BoardMode => boardModes[board] ?? (board === OVERBOARD ? 'catalog' : preferredBoardMode)
   function changeBoardMode(board: string, mode: BoardMode) {
     setBoardModes(previous => ({ ...previous, [board]: mode }))
-    setPreferredBoardMode(mode)
+    if (board !== OVERBOARD) setPreferredBoardMode(mode)
   }
   const [manager, setManager] = useState<Manager>()
   const [discovery, setDiscovery] = useState<BoardDiscovery>()
+  const [lastBoards, setLastBoards] = useLocal<Board[]>('last-boards', [])
   const [discovering, setDiscovering] = useState(false)
   const [sessionAccess, setSessionAccess] = useState<SessionEvent>()
   const [mediaRevision, setMediaRevision] = useState(0)
@@ -167,11 +183,13 @@ export function App() {
     () => favorites.filter(item => item.target.threadId !== undefined || item.post !== undefined),
     [favorites],
   )
+  const localOnly = catalogCollapsed && !!tabs.length && !boardPickerAnchor &&
+    tabs.every(tab => tab.board === SAVED || tab.board.startsWith(LOCAL))
   const registeredBoards = useMemo(() => {
-    const boards = discovery?.boards ?? []
+    const boards = discovery?.boards ?? (localOnly ? lastBoards : [])
     const official = new Set(boards.map(board => board.code))
     return [...boards, ...manualBoards.filter(board => !official.has(board.code))]
-  }, [discovery?.boards, manualBoards])
+  }, [discovery?.boards, manualBoards, lastBoards, localOnly])
   const resolvedBoards = useMemo(
     () => resolveBoards(registeredBoards, hiddenBoards, boardPins, legacyFavoriteBoardCodes),
     [boardPins, registeredBoards, hiddenBoards, legacyFavoriteBoardCodes],
@@ -184,7 +202,7 @@ export function App() {
   const shownActive = tabs.some(tab => tabKey(tab) === active) ? active : ordered[0] ? tabKey(ordered[0]) : ''
   const activeTab = ordered.find(tab => tabKey(tab) === shownActive)
   useEffect(() => {
-    if (activeTab && activeTab.threadId === undefined) {
+    if (activeTab && !activeTab.board.startsWith('@') && activeTab.threadId === undefined) {
       setBoardModes(previous => previous[activeTab.board] ? previous : { ...previous, [activeTab.board]: preferredBoardMode })
     }
   }, [activeTab, preferredBoardMode, setBoardModes])
@@ -192,7 +210,7 @@ export function App() {
   const effectiveCatalogBoard = useMemo(() => {
     const hiddenSet = new Set(hiddenBoards.map(item => item.code))
     if (catalogBoard && !hiddenSet.has(catalogBoard)) return catalogBoard
-    if (activeTab && !hiddenSet.has(activeTab.board)) return activeTab.board
+    if (activeTab && !activeTab.board.startsWith('@') && !hiddenSet.has(activeTab.board)) return activeTab.board
     return resolvedBoards.pinned[0]?.code ?? resolvedBoards.visible[0]?.code ?? ''
   }, [activeTab, catalogBoard, hiddenBoards, resolvedBoards.pinned, resolvedBoards.visible])
 
@@ -203,23 +221,50 @@ export function App() {
   const discover = useCallback(async () => {
     setDiscovering(true)
     const result = await request(() => window.chan.discover())
-    if (result.ok) setDiscovery(result.value)
-    else setNotice(result.error)
+    if (result.ok) {
+      setDiscovery(result.value)
+      setLastBoards(result.value.boards)
+    } else setNotice(result.error)
     setDiscovering(false)
   }, [])
 
-  useEffect(() => { void discover() }, [discover])
+  // Ao restaurar somente cópias locais com a lateral recolhida, adiar
+  // inclusive a descoberta de boards até o usuário voltar ao conteúdo online.
+  const startedDiscovery = useRef(false)
+  useEffect(() => {
+    if (startedDiscovery.current || localOnly) return
+    startedDiscovery.current = true
+    void discover()
+  }, [discover, localOnly])
 
+  const overOpen = tabs.some(tab => tab.board === OVERBOARD)
+  const overActive = !manager && activeTab?.board === OVERBOARD
+  const overboards = useMemo(() => overOpen ? selectedBoards(resolvedBoards.visible, overSelection) : [],
+    [overOpen, overSelection, resolvedBoards.visible])
   const verificationPending = sessionAccess?.state === 'verifying' || sessionAccess?.state === 'verification-required'
-  const { updates, snapshots, busy: loading, errors, refresh: load, catalog, forget, threadAuto, catalogAuto, observePage,
+  const archive = useArchive({
+    youtube: youtubeCovers === true && !hideImages, current: getPreviewThread, visible: canPreview, notify: downloadFeedback,
+    readThread: target => updates.read(target),
+    open: (id, post, background) => {
+      const tab = { board: LOCAL + id }
+      if (post) revealTree(tab)
+      open(tab, background, post)
+    },
+  })
+  const { updates, snapshots, rememberThread, busy: loading, errors, refresh: load, catalog, forget, threadAuto, catalogAuto, observePage,
     newlySeen, setNewlySeen, inbox, setInbox, bell } = useUpdates(own, tabs, manager ? '' : shownActive,
-    catalogCollapsed ? '' : effectiveCatalogBoard, boardModes, preferredBoardMode, verificationPending)
+    catalogCollapsed ? '' : effectiveCatalogBoard, boardModes, preferredBoardMode, verificationPending, overboards, archive.targets, archive.observe)
+  const over = useOverboard(overboards, overActive, modeFor(OVERBOARD) === 'board', preferences, snapshots, loading, errors, hidden, pins)
+  function chooseOverboards(codes: string[]) {
+    setOverSelection(codes)
+    over.resetPages()
+  }
   const unread = useMemo(() => {
     const counts = { ...postCounts }
     for (const [key, ids] of Object.entries(newlySeen)) counts[key] = ids.length
     return counts
   }, [postCounts, newlySeen])
-  const bellTarget = !manager && activeTab && !hiddenBoards.some(item => item.code === activeTab.board) ? activeTab : undefined
+  const bellTarget = !manager && activeTab && !activeTab.board.startsWith('@') && !hiddenBoards.some(item => item.code === activeTab.board) ? activeTab : undefined
   const sideKey = tabKey({ board: effectiveCatalogBoard })
   const currentBoardHasCards = Boolean(effectiveCatalogBoard && catalog(effectiveCatalogBoard)?.length)
   const catalogRecovery = useRef(0)
@@ -279,7 +324,7 @@ export function App() {
         for (const target of [threadTarget, { board: record.board }]) next[tabKey(target)] = (next[tabKey(target)] ?? 0) + 1
         return next
       })
-      if (record.board === effectiveCatalogBoard && !catalogCollapsed) load({ board: record.board })
+      if ((record.board === effectiveCatalogBoard && !catalogCollapsed) || overboards.includes(record.board)) load({ board: record.board })
       if (!fromBoard) open(threadTarget, false, record.postId)
       transientNotice(record.created ? 'Fio publicado e confirmado.' : 'Post publicado e confirmado.')
     } else if (event.state === 'uncertain' || event.state === 'error') setNotice(event.message)
@@ -333,7 +378,7 @@ export function App() {
 
   function open(target: Tab, background = false, post?: number) {
     const key = tabKey(target)
-    if (target.threadId === undefined) setBoardModes(previous => previous[target.board]
+    if (target.threadId === undefined && !target.board.startsWith('@')) setBoardModes(previous => previous[target.board]
       ? previous : { ...previous, [target.board]: preferredBoardMode })
     setTabs(items => items.some(item => tabKey(item) === key) ? items : [...items, target])
     setClosed(items => items.some(item => tabKey(item) === key) ? items.filter(item => tabKey(item) !== key) : items)
@@ -350,6 +395,26 @@ export function App() {
       setNewlySeen(value => value[catalogKey]?.includes(target.threadId!)
         ? { ...value, [catalogKey]: value[catalogKey].filter(id => id !== target.threadId) } : value)
     }
+  }
+
+  async function online(entry: ArchiveEntry, reply = false, post?: number, selection?: string) {
+    const target = targetFor(entry)
+    const result = await updates.read(target)
+    if (!result.ok) { setNotice(result.error); return }
+    const data = result.value
+    if (Array.isArray(data) || data.board !== entry.board || data.id !== entry.threadId) {
+      setNotice('Não foi possível confirmar o destino.')
+      return
+    }
+    rememberThread(data)
+    const jump = post ?? entry.postId
+    const found = !jump || data.op.id === jump || data.replies.some(item => item.id === jump)
+    open(target, false, found ? jump : undefined)
+    if (!found) transientNotice('Post indisponível no site. Abrindo o fio original.')
+    if (!reply) return
+    if (data.locked) { setNotice('Fio trancado.'); return }
+    if (post) composer.quote(target, post, selection)
+    else composer.activate(target)
   }
 
   function close(tab: Tab) {
@@ -505,7 +570,7 @@ export function App() {
       }
       return next
     })
-    if (target.board === effectiveCatalogBoard && !catalogCollapsed) load({ board: target.board })
+    if ((target.board === effectiveCatalogBoard && !catalogCollapsed) || overboards.includes(target.board)) load({ board: target.board })
     if (target.kind === 'thread') {
       const tab = tabs.find(item => item.board === target.board && item.threadId === target.threadId)
       if (tab) close(tab)
@@ -543,13 +608,14 @@ export function App() {
   function selectDraft(target?: Target) {
     chooseDraft(false)
     setLibraryTarget(target)
-    const owner = target && (tabs.find(tab => tabKey(tab) === tabKey(target)) ??
+    const owner = target && (overActive && overboards.includes(target.board) ? activeTab
+      : tabs.find(tab => tabKey(tab) === tabKey(target)) ??
       tabs.find(tab => tab.board === target.board && tab.threadId === undefined))
     setLibraryOwner(owner && tabKey(owner))
     if (target) void composer.loadOptions(target)
   }
   function library(target?: Target) {
-    const fallback = activeTab ?? (effectiveCatalogBoard ? { board: effectiveCatalogBoard } : undefined)
+    const fallback = activeTab?.board.startsWith('@') ? undefined : activeTab ?? (effectiveCatalogBoard ? { board: effectiveCatalogBoard } : undefined)
     selectDraft(target ?? fallback)
     setVisitedLibrary(true)
     setManager('media')
@@ -655,6 +721,7 @@ export function App() {
   }
 
   function tabTitle(tab: Tab): string {
+    if (tab.board.startsWith('@')) return labelFor(tab)
     if (tab.threadId === undefined) return '/' + tab.board + '/ ' + (modeFor(tab.board) === 'board' ? 'Board' : 'Catálogo')
     const key = tabKey(tab)
     const snap = snapshots[key]
@@ -686,7 +753,7 @@ export function App() {
   const isCatalogLoading = effectiveCatalogBoard ? !!loading[sideKey] : false
   const currentCatalogError = effectiveCatalogBoard ? (errors[sideKey] ?? '') : ''
 
-  const officialTarget = officialTargetForView(manager, activeTab, effectiveCatalogBoard || undefined)
+  const officialTarget = activeTab?.board.startsWith('@') ? null : officialTargetForView(manager, activeTab, effectiveCatalogBoard || undefined)
   const officialLabel = officialTarget === null
     ? 'Abrir no site indisponível nesta tela'
     : officialTarget.threadId !== undefined
@@ -723,7 +790,7 @@ export function App() {
   const auxKey = auxTarget ? tabKey(auxTarget) : ''
   const showAuxFloating = auxTarget && auxTarget.threadId === undefined && auxKey !== activeReaderTargetKey
 
-  return <ReadingText.Provider value={display}><HideImagesContext.Provider value={hideImages}>
+  return <ArchiveContext.Provider value={archive.actions}><ReadingText.Provider value={display}><HideImagesContext.Provider value={hideImages}>
     <AutomaticCovers.Provider value={youtubeCovers === true}><DownloadFeedbackContext.Provider value={downloadFeedback}>
     <MediaRecoveryContext.Provider value={mediaRevision}><ComposerContext.Provider value={composer}>
     <div className={'app-shell' + (railCollapsed ? ' rail-hidden' : '')}>
@@ -752,6 +819,13 @@ export function App() {
           </svg>
         </button>
 
+        <button type="button" className={'rail-tool' + (overActive ? ' active' : '')}
+          aria-current={overActive ? 'page' : undefined} title="Overboard" aria-label="Overboard"
+          onClick={event => open({ board: OVERBOARD }, event.ctrlKey || event.metaKey)}
+          onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
+          onAuxClick={event => { if (event.button === 1) open({ board: OVERBOARD }, true) }}>
+          <Icon name="rail-overboard" /><span>Overboard</span>
+        </button>
         <nav className="rail-boards" aria-label="Boards fixadas">
           {resolvedBoards.pinned.map(board => {
             const isBoardSelected = !manager && activeTab?.board === board.code
@@ -798,6 +872,10 @@ export function App() {
         </nav>
 
         <nav className="rail-tools" aria-label="Ferramentas">
+          <button type="button" className={'rail-tool archive-rail' + (!manager && (activeTab?.board === SAVED || activeTab?.board.startsWith(LOCAL)) ? ' active' : '')}
+            title="Salvos" aria-label="Salvos" onClick={() => open({ board: SAVED })}>
+            <Icon name="rail-archive" /><span>Salvos</span><ArchiveIndicator archive={archive} />
+          </button>
           {destinations.map(({ key, label, icon }) => <button
             key={key}
             type="button"
@@ -871,7 +949,8 @@ export function App() {
                   onClick={() => close(tab)}><Icon name="close" /></button>
               </div>
             })}
-            {effectiveCatalogBoard && <button type="button" className="icon-button new-thread-tab"
+            {overActive ? !!overboards.length && <OverboardCreate compact codes={overboards} create={startNewThread} />
+              : effectiveCatalogBoard && <button type="button" className="icon-button new-thread-tab"
               title={`Novo fio em /${effectiveCatalogBoard}/`} aria-label={`Novo fio em /${effectiveCatalogBoard}/`}
               onClick={() => startNewThread(effectiveCatalogBoard)}><Icon name="plus" /></button>}
           </div>
@@ -1017,7 +1096,7 @@ export function App() {
               visible={canPreview} mediaHidden={mediaHidden} close={() => setManager(undefined)} />}
             {manager === 'media' && choosingDraft && <div className="draft-choice" role="dialog" aria-label="Escolha o rascunho">
               <strong>Escolha o rascunho</strong>
-              {ordered.map(tab => <button key={tabKey(tab)} className="secondary" onClick={() => selectDraft(tab)}>{draftLabel(tab)}</button>)}
+              {ordered.filter(tab => !tab.board.startsWith('@')).map(tab => <button key={tabKey(tab)} className="secondary" onClick={() => selectDraft(tab)}>{draftLabel(tab)}</button>)}
               {effectiveCatalogBoard && !ordered.some(tab => tab.board === effectiveCatalogBoard && !tab.threadId) && <button onClick={() => selectDraft({ board: effectiveCatalogBoard })}>Novo fio em /{effectiveCatalogBoard}/</button>}
               <button autoFocus className="ghost" onClick={() => chooseDraft(false)}>Cancelar</button>
             </div>}
@@ -1051,6 +1130,12 @@ export function App() {
                   <IntervalSetting label="Atualização automática de catálogos" preference={catalogAuto} />
                 </section>
                 <section className="settings-group"><h2>Anexos e mídias</h2>
+                  <label className="setting-row">Ao arquivar em Salvos
+                    <select value={archive.originals ? 'original' : 'thumbnail'} onChange={event => archive.setOriginals(event.target.value === 'original')}>
+                      <option value="original">Texto e mídias originais</option>
+                      <option value="thumbnail">Texto e miniaturas</option>
+                    </select>
+                  </label>
                   <DownloadFolder />
                   <label className="setting-row">Origem padrão ao anexar
                     <select aria-label="Origem padrão ao anexar" value={composer.attachSource}
@@ -1086,7 +1171,12 @@ export function App() {
                   <label className="setting-row">Recolher catálogo lateral <input type="checkbox" checked={catalogCollapsed}
                     onChange={event => setCatalogCollapsed(event.target.checked)} /></label>
                   <label className="setting-row">Ocultar fios trancados <input type="checkbox" checked={!!preferences.hideLocked}
-                    onChange={event => { const hideLocked = event.target.checked; setPreferences(previous => ({ ...previous, hideLocked })); setSidePreferences(previous => ({ ...previous, hideLocked })) }} /></label>
+                    onChange={event => {
+                      const hideLocked = event.target.checked
+                      setPreferences(previous => ({ ...previous, hideLocked }))
+                      setSidePreferences(previous => ({ ...previous, hideLocked }))
+                      over.changePreferences({ ...over.preferences, hideLocked })
+                    }} /></label>
                   <button className="secondary" disabled={discovering} onClick={() => void discover()}>Atualizar lista de boards</button>
                 </section>
               </div>
@@ -1184,24 +1274,50 @@ export function App() {
               const key = tabKey(tab)
               const isThread = tab.threadId !== undefined
               const isTabActive = !manager && shownActive === key
+              if (tab.board === SAVED) return <ArchiveCenter key={key} archive={archive} active={isTabActive}
+                online={online} hidden={hidden} mediaHidden={mediaHidden} animateGif={animateGif} removed={ids => {
+                  const keep = (item: Tab) => !item.board.startsWith(LOCAL) || !ids.includes(item.board.slice(LOCAL.length))
+                  setTabs(current => current.filter(keep))
+                  setClosed(current => current.filter(keep))
+                }} />
+              if (tab.board.startsWith(LOCAL)) {
+                if (!isTabActive) return null
+                const archiveId = tab.board.slice(LOCAL.length)
+                const item = archive.store.get(archiveId)
+                return <ArchiveReader key={key} archive={archive} archiveId={archiveId} target={tab}
+                  online={online} back={() => open({ board: SAVED })}
+                  markRead={markRead[key]} position={positions.values[key]} jump={jumps[key]} consumeJump={consumeJump}
+                  save={positions.save} flush={positions.flush} onUnread={onUnread}
+                  toggleTree={viewport => preserveAnchor(viewport, () => setThreaded(value => !value))}
+                  reader={{ hidden, favorites: nonBoardFavorites, hide, restore, favorite, own, rainbow, threaded,
+                    reveal: treeReveal[key] ?? 0, mediaHidden, setMedia, animateGif,
+                    reuse: file => { if (item) void reuse(targetFor(item), file) },
+                    save: composer.libraryConfigured ? file => { void saveMedia(file) } : undefined }} />
+              }
+              const mixed = tab.board === OVERBOARD
               const boardMode = modeFor(tab.board)
               const isTraditional = !isThread && boardMode === 'board'
-              const pageNumber = isTraditional ? Math.max(0, boardPages[tab.board] ?? 0) : undefined
-              const positionKey = isTraditional ? `${key}:board:${pageNumber}` : key
+              const pageNumber = isTraditional && !mixed ? Math.max(0, boardPages[tab.board] ?? 0) : undefined
+              const positionKey = mixed ? `${key}:${boardMode}:${over.page}` : isTraditional ? `${key}:board:${pageNumber}` : key
               const entry = { target: { board: tab.board, threadId: tab.threadId }, label: tabTitle(tab) }
               const isFavorite = isThread
                 ? nonBoardFavorites.some(item => savedKey(item) === savedKey(entry))
                 : resolvedBoards.pinnedSet.has(tab.board)
               const threadData = !Array.isArray(snapshots[key]) ? snapshots[key] : undefined
-              return <Panel key={positionKey} target={tab} active={isTabActive} loadInBackground={preload.includes(key)}
+              const pagination = mixed && !isTraditional && <OverboardPages {...over} />
+              return <Panel key={mixed ? key + boardMode : positionKey} className={mixed ? 'overboard' : undefined} target={tab} active={isTabActive} loadInBackground={preload.includes(key)}
                 markRead={markRead[key]} position={positions.values[positionKey]} positionKey={positionKey} boardPageNumber={pageNumber}
-                snapshot={snapshots[key]} loading={loading[key]} failure={errors[key]} load={load} observePage={observePage}
+                snapshot={mixed ? (overboards.length ? over.shown : undefined) : snapshots[key]}
+                loading={mixed ? over.busy : loading[key]} waitForContent={mixed && over.waiting}
+                failure={mixed ? over.failed.join(', ') : errors[key]} load={load} observePage={observePage}
                 revision={revisions[key]} errorRetry={errorRetry} jump={jumps[key]} consumeJump={consumeJump}
                 save={positions.save} flush={positions.flush} onUnread={onUnread}>
-                {({ data, boardPage, replyBlocks, onAvailability, busy, error, resumeAt, unread: firstUnread, refresh, jumpUnread, viewport }) => {
-                  const quick = isTabActive && isTraditional && auxTarget?.board === tab.board && auxTarget.threadId !== undefined
+                {({ data, boardPage: nativePage, replyBlocks, onAvailability, busy, error, resumeAt, unread: firstUnread, refresh, jumpUnread, viewport }) => {
+                  const boardPage = mixed ? over.boardPage : nativePage
+                  const quick = isTabActive && isTraditional && auxTarget?.threadId !== undefined
+                    && (mixed ? overboards.includes(auxTarget.board) : auxTarget.board === tab.board)
                     ? auxTarget : undefined
-                  const quickThread = quick && boardPage?.threads.find(entry => entry.thread.id === quick.threadId)?.thread
+                  const quickThread = quick && boardPage?.threads.find(entry => entry.thread.board === quick.board && entry.thread.id === quick.threadId)?.thread
                   const locked = 'Fio trancado.'
                   return <>
                   <header className="toolbar reader-header">
@@ -1213,15 +1329,18 @@ export function App() {
                         </button>
                         <span className="header-divider" aria-hidden="true" />
                       </>}
-                      <h1>{isThread
+                      <h1>{mixed ? 'Overboard' : isThread
                         ? display(threadData?.op.subject || `Fio #${tab.threadId}`)
                         : `/${tab.board}/`}</h1>
                       {isThread && ((!Array.isArray(data) && data?.op.subject) || threadData?.op.subject) && (
                         <small className="thread-id-badge">#{tab.threadId}</small>
                       )}
-                      {!isThread && <span className="context-description">{registeredBoards.find(board => board.code === tab.board)?.name || (isTraditional ? 'Board' : 'Catálogo')}</span>}
+                      {mixed && !!overboards.length && <Menu label="Editar boards" icon="filter" text={overboards.length + (overboards.length === 1 ? ' board' : ' boards')}
+                        popupClass="overboard-selection">{close => <OverboardPicker boards={resolvedBoards.visible} selected={overboards}
+                          apply={codes => { close(); chooseOverboards(codes) }} />}</Menu>}
+                      {!mixed && !isThread && <span className="context-description">{registeredBoards.find(board => board.code === tab.board)?.name || (isTraditional ? 'Board' : 'Catálogo')}</span>}
                     </div>
-                    <div className="toolbar-actions">
+                    {(!mixed || !!overboards.length) && <div className="toolbar-actions">
                       {!isThread && <div className="segmented board-view-switch" role="group" aria-label="Visualização da board">
                         <button type="button" aria-pressed={boardMode === 'board'} onClick={() => changeBoardMode(tab.board, 'board')}>Board</button>
                         <button type="button" aria-pressed={boardMode === 'catalog'} onClick={() => changeBoardMode(tab.board, 'catalog')}>Catálogo</button>
@@ -1233,34 +1352,49 @@ export function App() {
                           onChange={event => preserveAnchor(viewport.current, () => setThreaded(event.target.checked))} />
                         <span>Modo árvore</span>
                       </label>}
-                      <button className="icon-button toolbar-favorite" aria-pressed={isFavorite}
+                      {isThread && <button className="icon-button" aria-label="Salvar fio"
+                        title={archive.actions.savedThread(tab) ? 'Fio salvo · Atualizar arquivo' : 'Salvar fio'}
+                        aria-pressed={archive.actions.savedThread(tab)} onClick={() => archive.actions.saveThread(tab)}>
+                        <Icon name="archive" />
+                      </button>}
+                      {!mixed && <button className="icon-button toolbar-favorite" aria-pressed={isFavorite}
                         aria-label={isFavorite ? 'Remover favorito' : (isThread ? 'Favoritar fio' : 'Fixar board')}
                         title={isFavorite ? 'Remover favorito' : (isThread ? 'Favoritar fio' : 'Fixar board')}
-                        onClick={() => favorite(entry)}><Icon name="bookmark" /></button>
+                        onClick={() => favorite(entry)}><Icon name="bookmark" /></button>}
                       <span className="refresh-pair">
-                        {!isTraditional && isTabActive && <AutoUpdate target={tab} preference={isThread ? threadAuto : catalogAuto} updates={updates} />}
+                        {(!isTraditional || mixed) && isTabActive && <AutoUpdate target={tab} boards={mixed ? overboards : undefined} preference={isThread ? threadAuto : catalogAuto} updates={updates} />}
                         <button className="icon-button" title="Atualizar" aria-label="Atualizar" disabled={busy} onClick={refresh}><Icon name="refresh" /></button>
                       </span>
+                      {mixed ? <OverboardCreate codes={overboards} create={startNewThread} /> :
                       <button className="primary action" disabled={threadData?.locked} onClick={() => composer.activate(tab)}>
                         {isThread ? 'Responder' : <><Icon name="plus" />Criar fio</>}
-                      </button>
-                    </div>
+                      </button>}
+                    </div>}
                   </header>
                   <div className="content reader-content">
-                    {(!data || Array.isArray(data)) && <ComposerPair target={tab} active={isTabActive} viewport={viewport} openLibrary={() => library(tab)} />}
+                    {mixed && !overboards.length && <OverboardPicker boards={resolvedBoards.visible} selected={overboards} apply={chooseOverboards} />}
+                    {mixed && !!over.failed.length && <p className="overboard-errors" role="status">
+                      Indisponível agora · {over.failed.map(board => <span key={board} title={errors[tabKey({ board })]}>/{board}/ </span>)}
+                    </p>}
+                    {!mixed && (!data || Array.isArray(data)) && <ComposerPair target={tab} active={isTabActive} viewport={viewport} openLibrary={() => library(tab)} />}
                     {busy && !data && !boardPage && <p className="muted" role="status">Carregando…</p>}
-                    {error && <p className="feedback" role="alert">{error}</p>}
-                    {!isTraditional && Array.isArray(data) && <Catalog mediaHidden={mediaHidden} unread={unread} data={data} newlySeen={newlySeen[key] ?? emptyIds} preferences={preferences}
-                      setPreferences={setPreferences} search={mainQueries[tab.board] ?? ''}
-                      onSearch={value => setMainQueries(previous => ({ ...previous, [tab.board]: value }))} pins={pins} pin={id => setPins(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id])}
+                    {!mixed && error && <p className="feedback" role="alert">{error}</p>}
+                    {pagination}
+                    {(!isTraditional || mixed) && Array.isArray(data) && <Catalog mixed={mixed} controlsOnly={isTraditional} busy={busy}
+                      mediaHidden={mediaHidden} unread={unread} data={data} newlySeen={mixed ? newlySeen : newlySeen[key] ?? emptyIds}
+                      visited={mixed && isTabActive ? positions.values : undefined}
+                      preferences={mixed ? over.preferences : preferences} setPreferences={mixed ? over.changePreferences : setPreferences}
+                      search={mixed ? over.search : mainQueries[tab.board] ?? ''}
+                      onSearch={mixed ? over.changeSearch : value => setMainQueries(previous => ({ ...previous, [tab.board]: value }))} pins={pins} pin={id => setPins(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id])}
                       hidden={hidden} hide={hide} favorites={nonBoardFavorites} favorite={favorite} open={open} animateGif={animateGif} />}
-                    {isTraditional && boardPage && <BoardView data={boardPage} hidden={hidden} busy={busy} open={open}
-                      onPage={page => setBoardPages(previous => ({ ...previous, [tab.board]: page }))}
+                    {pagination}
+                    {isTraditional && (!mixed || !!overboards.length) && boardPage && <BoardView data={boardPage} hidden={hidden} busy={busy} open={open}
+                      onPage={mixed ? over.changePage : page => setBoardPages(previous => ({ ...previous, [tab.board]: page }))}
                       updates={updates} viewport={viewport} onAvailability={onAvailability}
                       renderThread={(thread, omittedNotice, fullThread, expanded) => {
                         const target = { board: thread.board, threadId: thread.id }
                         return <ThreadPosts thread={thread} boardView={expanded ? 'expanded' : 'compact'} boardThread={fullThread}
-                          reply={() => composer.activate(target, true, true)} replyBlocked={replyBlocks[thread.id]}
+                          reply={() => composer.activate(target, true, true)} replyBlocked={replyBlocks[tabKey(target)]}
                           afterOp={omittedNotice} hidden={hidden} favorites={nonBoardFavorites}
                           hide={hide} restore={restore} favorite={favorite} follow={follow}
                           lookup={quote => {
@@ -1283,7 +1417,7 @@ export function App() {
                       }} />}
                     {data && !Array.isArray(data) && <ThreadPosts thread={data} unread={firstUnread} resumeAt={resumeAt} hidden={hidden} favorites={nonBoardFavorites}
                       hide={hide} restore={restore} favorite={favorite} follow={follow}
-                      lookup={quote => canPreview(quote) ? lookupPost({ ...previewCache, ...snapshots }, quote) : undefined}
+                      lookup={quote => canPreview(quote) ? lookupPost(snapshots[tabKey(quote)] ? snapshots : previewCache, quote) : undefined}
                       preview={preview} lookupThread={getPreviewThread} viewport={viewport} quotePost={(post, selection) => composer.quote(tab, post, selection)}
                       onDelete={setDeleting} rainbow={rainbow} threaded={threaded} reveal={treeReveal[key] ?? 0}
                       own={own} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
@@ -1295,7 +1429,7 @@ export function App() {
                   <ScrollButtons viewport={viewport} active={isTabActive} />
                   {quick && boardPage && <AuxiliaryComposer key={auxKey} target={quick} boardReply openLibrary={() => library(quick)}
                     blocked={!quickThread ? 'O fio não aparece mais nesta página. Confira sua disponibilidade.'
-                      : quickThread.locked ? locked : replyBlocks[quickThread.id]} />}
+                      : quickThread.locked ? locked : replyBlocks[auxKey]} />}
                 </>
                 }}
               </Panel>
@@ -1305,6 +1439,7 @@ export function App() {
       </div>
 
       {showAuxFloating && <AuxiliaryComposer key={auxKey} target={auxTarget} openLibrary={() => library(auxTarget)} />}
+      <ArchiveConfirmation archive={archive} />
       {deleting && <DeleteDialog target={deleting} dismiss={() => setDeleting(undefined)} confirmed={confirmedDeletion} />}
 
       {boardPickerAnchor && createPortal(
@@ -1398,12 +1533,16 @@ export function App() {
         <div className="action-menu context-popup" role="menu" aria-label={`Ações da aba ${labelFor(tabMenu.tab)}`}
           style={{
             left: Math.max(8, Math.min(tabMenu.x, window.innerWidth - 220)),
-            top: Math.max(8, Math.min(tabMenu.y, window.innerHeight - 245)),
+            top: Math.max(8, Math.min(tabMenu.y, window.innerHeight - 302)),
           }}>
           <MenuAction icon={tabMenu.tab.pinned ? 'pin-outline' : 'pin'} onClick={() => {
             setTabs(items => items.map(item => tabKey(item) === tabMenu.key ? { ...item, pinned: !item.pinned } : item))
             setTabMenu(undefined)
           }}>{tabMenu.tab.pinned ? 'Desafixar aba' : 'Fixar aba'}</MenuAction>
+          {tabMenu.tab.threadId && <MenuAction icon="archive" onClick={() => {
+            archive.actions.saveThread(tabMenu.tab)
+            setTabMenu(undefined)
+          }}>Salvar fio</MenuAction>}
           {tabMenu.tab.threadId && !!postCounts[tabMenu.key] && <MenuAction onClick={() => {
             setMarkRead(values => ({ ...values, [tabMenu.key]: (values[tabMenu.key] ?? 0) + 1 }))
             setTabMenu(undefined)
@@ -1417,5 +1556,5 @@ export function App() {
         document.body,
       )}
     </div>
-  </ComposerContext.Provider></MediaRecoveryContext.Provider></DownloadFeedbackContext.Provider></AutomaticCovers.Provider></HideImagesContext.Provider></ReadingText.Provider>
+  </ComposerContext.Provider></MediaRecoveryContext.Provider></DownloadFeedbackContext.Provider></AutomaticCovers.Provider></HideImagesContext.Provider></ReadingText.Provider></ArchiveContext.Provider>
 }

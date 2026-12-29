@@ -17,6 +17,21 @@ window.addEventListener('drop', event => {
 }, true)
 
 const api: ChanClient = {
+  archiveList: query => ipcRenderer.invoke('chan:archive-list', query),
+  archiveRead: key => ipcRenderer.invoke('chan:archive-read', key),
+  archiveSave: input => ipcRenderer.invoke('chan:archive-save', input),
+  archiveExtract: (key, postId) => ipcRenderer.invoke('chan:archive-extract', key, postId),
+  archiveObserve: (board, id, ids) => ipcRenderer.invoke('chan:archive-observe', board, id, ids),
+  archiveAuto: (key, enabled) => ipcRenderer.invoke('chan:archive-auto', key, enabled),
+  archiveCancel: key => ipcRenderer.invoke('chan:archive-cancel', key),
+  archiveRetry: (key, youtube) => ipcRenderer.invoke('chan:archive-retry', key, youtube),
+  archiveCovers: enabled => ipcRenderer.invoke('chan:archive-covers', enabled),
+  archiveRemove: keys => ipcRenderer.invoke('chan:archive-remove', keys),
+  archiveEvents: handler => {
+    const listener = () => handler()
+    ipcRenderer.on('chan:archive-event', listener)
+    return () => { ipcRenderer.removeListener('chan:archive-event', listener) }
+  },
   recoverLibrary: token => ipcRenderer.invoke('chan:recover-library', token),
   acknowledgeLibrary: (token, ids) => ipcRenderer.invoke('chan:acknowledge-library', token, ids),
   scanLibrary: (...args) => ipcRenderer.invoke('chan:scan', ...args),

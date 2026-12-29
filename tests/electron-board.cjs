@@ -58,6 +58,8 @@ respond('session-state',()=>ok({state:'ok',revision:0}))
 respond('password-available',()=>ok(false))
 respond("download-folder",()=>ok("Downloads"))
 respond('library-status',()=>ok({configured:false}))
+respond('archive-list',()=>ok({entries:[],bytes:0}))
+respond('archive-covers',()=>ok())
 respond('catalog',()=>ok([...rows].map(([id,posts])=>({id,board,op:parseThread({posts:[{...posts[0],replies:0}]},board,id).op,
   replies:posts.length-1,attachmentCount:0,activity:20000-id}))))
 respond('board-page',(code,page)=>{

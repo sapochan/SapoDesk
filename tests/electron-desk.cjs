@@ -41,6 +41,8 @@ let calls = 0, catalogs = 0
 function respond(channel,get) {
   ipcMain.handle('chan:'+channel,async(_, ...args)=>({ok:true,value:await get(...args)}))
 }
+respond('archive-list', () => ({ entries: [], bytes: 0 }))
+respond('archive-covers', () => {})
 respond('discover',()=>({boards:[{code:board,name:'Informática'},{code:'b',name:'Aleatório'}],source:'navigation'}))
 respond('session-state',()=>({state:'ok',revision:0}))
 respond('password-available',()=>false)

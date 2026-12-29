@@ -1,5 +1,7 @@
 import { christmas, christmasParts } from '../shared/christmas'
 import { YoutubeCover } from './YoutubeCover'
+import { ArchiveContext } from './ArchiveContext'
+import './archive-reading.css'
 import { attachmentKey, embedKey } from '../shared/notifications'
 import { createContext, memo, use, useMemo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -137,6 +139,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   file: Attachment; viewport: RefObject<HTMLDivElement | null>; animateGif: boolean
   compact?: boolean; hide?: () => void; reuse?: () => void; save?: () => void
 }) {
+  const archived = file.originalUrl !== undefined
   const mediaRevision = useContext(MediaRecoveryContext)
   const downloadFeedback = useContext(DownloadFeedbackContext)
   const [downloading, setDownloading] = useState(false)
@@ -148,6 +151,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
     else if (result.value) downloadFeedback('Arquivo salvo.')
   }
   function filename(name: string) {
+    if (!file.url) return <span title={name}>{name}</span>
     return <button type="button" className="file-download" disabled={downloading} aria-label={'Baixar original ' + name}
       title={'Baixar original · ' + name}
       onClick={event => { event.stopPropagation(); void download(true) }}>{name}</button>
@@ -168,6 +172,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
     const decode = node instanceof HTMLImageElement || (node.error?.code ?? 0) >= 3
     remember()
     setOriginalError(true)
+    if (archived) { setFailure('decode'); return }
     const last = ++waitForFailure.current
     void request(() => window.chan.mediaStatus(file.url)).then(result => {
       if (last === waitForFailure.current) setFailure(result.ok ? result.value ?? (decode ? 'decode' : 'temporary') : 'temporary')
@@ -183,6 +188,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   const imageUrl = file.url + revision
   function failThumb() {
     setThumbError(true)
+    if (archived) { setThumbFailure('decode'); return }
     const last = ++waitForThumbFailure.current
     if (file.thumbnail) void request(() => window.chan.mediaStatus(file.thumbnail))
       .then(result => { if (last === waitForThumbFailure.current && result.ok) setThumbFailure(result.value ?? 'decode') })
@@ -215,7 +221,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   }, [expanded, ready, originalError])
 
   useEffect(() => {
-    if (mediaRevision === appliedRevision.current) return
+    if (archived || mediaRevision === appliedRevision.current) return
     appliedRevision.current = mediaRevision
     const retryThumb = thumbError && thumbFailure !== 'missing' && thumbFailure !== 'unsupported'
     const retryOriginal = originalError && failure !== 'missing' && failure !== 'unsupported'
@@ -235,7 +241,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       setOriginalError(false)
       setFailure(undefined)
     }
-  }, [failure, mediaRevision, originalError, thumbError, thumbFailure])
+  }, [archived, failure, mediaRevision, originalError, thumbError, thumbFailure])
 
   function toggle() {
     remember()
@@ -253,7 +259,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   }, [hideImages, file.kind])
 
   const hiddenImage = hideImages && file.kind === 'image'
-  const showOriginal = expanded && !originalError && !hiddenImage
+  const showOriginal = !!file.url && expanded && !originalError && !hiddenImage
   useLayoutEffect(() => {
     const player = audio.current
     if (player) return () => player.pause()
@@ -284,9 +290,9 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   const metadata = [file.format && !server.toLowerCase().endsWith('.' + file.format) ? file.format.toUpperCase() : '',
     formatBytes(file.size), file.width && file.height ? file.width + ' × ' + file.height : '',
     durationLabel(duration), file.spoiler ? 'Spoiler' : ''].filter(Boolean).join(', ')
-  return <figure draggable={!!save && !hideImages && (!file.spoiler || expanded)}
+  return <figure draggable={!!file.url && !!save && !hideImages && (!file.spoiler || expanded)}
     onDragStart={event => {
-      if (!save || hideImages || (file.spoiler && !expanded)) return
+      if (!save || !file.url || hideImages || (file.spoiler && !expanded)) return
       event.dataTransfer.clearData()
       event.dataTransfer.effectAllowed = 'copy'
       event.dataTransfer.setData('application/x-sapo-post', JSON.stringify({ url: file.url, name: original }))
@@ -307,12 +313,12 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
           {file.hash && <span>MD5: {file.hash}</span>}
         </div>
         {file.uploadedName && <MenuAction onClick={() => { close(); void mediaAction(() => window.chan.copyMediaText(file.uploadedName!)) }}>Copiar nome original</MenuAction>}
-        <MenuAction onClick={() => { close(); void mediaAction(() => window.chan.copyMediaText(file.url.replace('chan-media://1500chan', 'https://1500chan.org'))) }}>Copiar URL da mídia</MenuAction>
-        <MenuAction icon="external" onClick={() => { close(); void mediaAction(() => window.chan.openMedia(file.url)) }}>Abrir original</MenuAction>
-        <MenuAction icon="down" onClick={() => { close(); void download(false) }}>Salvar como…</MenuAction>
-        {reuse && <MenuAction icon="attach" onClick={() => { close(); reuse() }}>Reutilizar no rascunho</MenuAction>}
-        {save && <MenuAction icon="down" onClick={() => { close(); save() }}>Salvar na /b/ folder</MenuAction>}
-        {file.kind === 'image' && <MenuAction icon="external" onClick={() => { close(); void mediaAction(() => window.chan.openMedia(file.url, 'iqdb')) }}>Buscar no IQDB</MenuAction>}
+        <MenuAction onClick={() => { close(); void mediaAction(() => window.chan.copyMediaText((file.originalUrl ?? file.url).replace('chan-media://1500chan', 'https://1500chan.org'))) }}>Copiar URL da mídia</MenuAction>
+        {!archived && <MenuAction icon="external" onClick={() => { close(); void mediaAction(() => window.chan.openMedia(file.url)) }}>Abrir original</MenuAction>}
+        {file.url && <MenuAction icon="down" onClick={() => { close(); void download(false) }}>Salvar como…</MenuAction>}
+        {file.url && reuse && <MenuAction icon="attach" onClick={() => { close(); reuse() }}>Reutilizar no rascunho</MenuAction>}
+        {file.url && save && <MenuAction icon="down" onClick={() => { close(); save() }}>Salvar na /b/ folder</MenuAction>}
+        {!archived && file.kind === 'image' && <MenuAction icon="external" onClick={() => { close(); void mediaAction(() => window.chan.openMedia(file.url, 'iqdb')) }}>Buscar no IQDB</MenuAction>}
         {hide && <MenuAction icon="hidden" onClick={() => { close(); hide() }}>Ocultar anexo</MenuAction>}
       </>}</Menu>
     </figcaption>
@@ -327,10 +333,11 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       />}
       {showOriginal && file.kind === 'audio' && <audio ref={audio} controls src={imageUrl} preload="metadata" onError={fail}
         onLoadedMetadata={event => { remember(); setReady(true); if (Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration) }} />}
-      {hiddenImage ? <small>Imagem oculta</small> : file.kind === 'document' ? <small>Documento · {file.name}</small> : file.kind === 'image' || !showOriginal || !ready ?
-        <button className="media-button" type="button" aria-expanded={expanded} onClick={toggle}
-          title={expanded ? 'Recolher' : 'Abrir ' + file.name}
-          aria-label={expanded ? 'Recolher ' + file.name : 'Abrir ' + file.name}>
+      {hiddenImage ? <small>Imagem oculta</small> : !file.url && (!thumbUrl || hideImages || thumbError) ? null
+        : file.kind === 'document' ? <small>Documento · {file.name}</small> : file.kind === 'image' || !showOriginal || !ready ?
+        <button className="media-button" type="button" aria-expanded={expanded} onClick={toggle} disabled={!file.url && !file.spoiler}
+          title={expanded ? 'Recolher' : file.url ? 'Abrir ' + file.name : file.spoiler ? 'Revelar spoiler' : 'Somente a miniatura está disponível'}
+          aria-label={expanded ? 'Recolher ' + file.name : (file.url ? 'Abrir ' : 'Miniatura de ') + file.name}>
           {showThumbnail && !animateGif && /\.gif$/i.test(file.thumbnail)
             ? <StaticGif limit={limit} key={thumbUrl} url={thumbUrl} name={file.name} onError={failThumb} />
             : showThumbnail && <img loading="lazy" src={thumbUrl} alt={file.name}
@@ -340,17 +347,20 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
             src={imageUrl} alt={file.name} width={file.width} height={file.height}
             onLoad={() => { remember(); setReady(true) }}
             onError={fail} />}
-          {file.spoiler && !expanded && <>{!hideImages && <img className="native-spoiler" loading="lazy" alt=""
+          {file.spoiler && !expanded && <>{!archived && !hideImages && <img className="native-spoiler" loading="lazy" alt=""
             src="chan-media://1500chan/static/spoiler.png" onError={event => { event.currentTarget.hidden = true }} />}<span>Revelar spoiler</span></>}
           {!showThumbnail && (!showOriginal || !ready) && !(file.spoiler && !expanded) && <span>{thumbError && !expanded
             ? thumbFailure === 'verification' ? 'Miniatura exige verificação' : thumbFailure === 'missing' ? 'Miniatura ausente'
               : thumbFailure === 'decode' ? 'Erro ao decodificar miniatura' : thumbFailure === 'unsupported' ? 'Miniatura sem suporte' : 'Miniatura indisponível'
             : expanded && !originalError ? 'Carregando original…' : file.kind === 'video' ? 'Abrir vídeo' : file.kind === 'audio' ? 'Abrir áudio' : 'Abrir imagem'}</span>}
-          {showThumbnail && file.kind === 'video' && <span className="video-label">Vídeo</span>}
+          {showThumbnail && file.url && file.kind === 'video' && <span className="video-label">Vídeo</span>}
         </button> : <button onClick={toggle}>Recolher {file.kind === 'audio' ? 'áudio' : 'vídeo'}</button>}
       {showOriginal && ready && manualPlay && <small className="media-status" role="status">Use o botão de reprodução do vídeo.</small>}
       {showOriginal && !ready && showThumbnail && <small className="media-status" role="status">Carregando original…</small>}
-      {!hiddenImage && (originalError || thumbError) && <small className="media-status" role="status">
+      {archived && !hiddenImage && (!file.url || originalError || thumbError) && <small className="media-status" role="status">
+        {!file.url ? 'Original indisponível na cópia local' : originalError ? 'Falha ao abrir o original salvo' : 'Falha ao abrir a miniatura salva'}
+      </small>}
+      {!archived && !hiddenImage && (originalError || thumbError) && <small className="media-status" role="status">
         {originalError ? failure === 'verification' ? 'Verificação necessária'
           : failure === 'missing' ? 'Original ausente no servidor' : failure === 'unsupported' ? 'Formato sem suporte'
           : failure === 'decode' ? 'Erro ao decodificar original' : 'Original temporariamente indisponível' : ''}
@@ -385,11 +395,22 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   </figure>
 })
 
-function EmbeddedPlayer({ embed }: { embed: MediaEmbed }) {
+function EmbeddedPlayer({ embed, localCover }: { embed: MediaEmbed; localCover?: string }) {
   const [revealed, setRevealed] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const feedback = useContext(DownloadFeedbackContext)
+  const archived = useContext(ArchiveContext)?.offline
+  const hideImages = useContext(HideImagesContext)
+  const open = () => void request(() => window.chan.openEmbed(embedLink(embed))).then(result => {
+    if (!result.ok) feedback(result.error, true)
+  })
   if (embed.spoiler && !revealed) return <button className="text-link" onClick={() => setRevealed(true)}>Revelar spoiler</button>
+  if (archived) return <div className="post-embed">
+    {!hideImages && localCover && <div className="youtube-cover youtube-post">
+      <img loading="lazy" className="cover" src={localCover} alt="Capa salva do YouTube" />
+    </div>}
+    <button className="text-link" onClick={open}>Abrir no {embed.provider === 'youtube' ? 'YouTube' : 'Vocaroo'} <Icon name="external" /></button>
+  </div>
   return <div className="post-embed">
     {!expanded && embed.provider === 'youtube' &&
       <YoutubeCover surface="post" id={embed.id} play={() => setExpanded(true)} />}
@@ -399,9 +420,7 @@ function EmbeddedPlayer({ embed }: { embed: MediaEmbed }) {
     {expanded && <>
       <iframe className={embed.provider} src={embedPlayer(embed)} title={embed.provider === 'youtube' ? 'YouTube' : 'Vocaroo'}
         sandbox="allow-scripts allow-same-origin" allow="autoplay 'none'; fullscreen" allowFullScreen />
-      <button className="text-link" onClick={() => void request(() => window.chan.openEmbed(embedLink(embed))).then(result => {
-        if (!result.ok) feedback(result.error, true)
-      })}>Abrir no provedor <Icon name="external" /></button>
+      <button className="text-link" onClick={open}>Abrir no provedor <Icon name="external" /></button>
     </>}
   </div>
 }
@@ -425,6 +444,7 @@ type PreviewActions = {
   preview: (quote: Quote) => void
 }
 
+const PresentPosts = createContext<{ board: string; threadId: number; ids: Set<number> } | null>(null)
 const PreviewContext = createContext<{
   lookup: PreviewActions['lookup']
   mediaHidden: Set<string>
@@ -432,11 +452,39 @@ const PreviewContext = createContext<{
   authorLabel: (target: Quote, authorId: string) => React.ReactNode
 } | null>(null)
 
+// Ler do disco somente enquanto a prévia estiver aberta. O contexto local
+// também protege as capas e referências aninhadas de requisições remotas.
+function LocalPreview({ entry, quote, children }: {
+  entry: string; quote: Quote; children: (post: Post) => React.ReactNode
+}) {
+  const archive = useContext(ArchiveContext)!
+  const parent = useContext(PreviewContext)!
+  const [post, setPost] = useState<Post>()
+  const { board, threadId, postId } = quote
+  const { read } = archive
+  useEffect(() => {
+    let closed = false
+    void read(entry).then(thread => {
+      if (closed || thread?.board !== board || thread.id !== threadId) return
+      setPost(thread.op.id === postId ? thread.op : thread.replies.find(item => item.id === postId))
+    })
+    return () => { closed = true }
+  }, [read, entry, board, threadId, postId])
+  return post && <ArchiveContext.Provider value={{ ...archive, offline: true, saveLocalPost: undefined }}>
+    <PresentPosts.Provider value={null}>
+      <PreviewContext.Provider value={{ ...parent, lookup: () => undefined }}>{children(post)}</PreviewContext.Provider>
+    </PresentPosts.Provider>
+  </ArchiveContext.Provider>
+}
+
 const quoteKey = (quote: Quote) => tabKey(quote) + ':' + quote.postId
-function QuoteLink({ quote, text, actions, ancestry, styles, appearance }: {
+function QuoteLink({ quote, text, actions, ancestry, styles, appearance, unavailable }: {
   quote: Quote; text: string; actions: PreviewActions; ancestry: string[]; styles?: string; appearance?: CSSProperties
+  unavailable?: boolean
 }) {
   const display = useContext(ReadingText)
+  const archive = useContext(ArchiveContext)
+  const saved = archive?.find(quote)
   const key = quoteKey(quote)
   const eligible = ancestry.length <= 4 && !ancestry.includes(key)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -446,6 +494,12 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance }: {
   // Apenas uma prévia aberta acompanha mudanças nas outras abas.
   const live = position && eligible ? use(PreviewContext) : null
   const target = live?.lookup(quote)
+  // Consultar a presença no fio em O(1), sem assinar o contexto de prévias
+  // nem reler o arquivo a cada referência durante a renderização.
+  const posts = saved ? use(PresentPosts) : null
+  const sameThread = posts?.board === quote.board && posts.threadId === quote.threadId
+  const present = live ? !!target : sameThread ? posts.ids.has(quote.postId) : posts && !!actions.lookup(quote)
+  const local = present ? undefined : saved
   const open = !!position
   const stop = () => clearTimeout(timer.current)
 
@@ -473,7 +527,7 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance }: {
     stop()
     if (!eligible || open) return
     timer.current = setTimeout(() => {
-      if (!actions.lookup(quote)) actions.preview(quote)
+      if (!archive?.offline && !saved && !unavailable && !actions.lookup(quote)) actions.preview(quote)
       place()
     }, 270)
   }
@@ -499,19 +553,16 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance }: {
   function follow(background: boolean) {
     stop()
     setPosition(undefined)
-    actions.follow(quote, background)
+    if (local) archive?.open(local, quote.postId, background)
+    else actions.follow(quote, background)
   }
 
-  return <span className={styles} style={appearance}>
-    <button ref={link} className="quote" onClick={event => follow(event.ctrlKey || event.metaKey)}
-      onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
-      onAuxClick={event => { if (event.button === 1) { event.preventDefault(); follow(true) } }}
-      onPointerEnter={start} onPointerLeave={event => leave(event.relatedTarget)} onFocus={start}
-      onBlur={event => leave(event.relatedTarget)} onKeyDown={event => {
-        if (event.key === 'ArrowDown' && popup.current) { event.preventDefault(); popup.current.focus() }
-        if (event.key === 'Escape') { stop(); setPosition(undefined) }
-      }}>{text}</button>
-    {target && live && createPortal(<div className="quote-preview" style={position} tabIndex={0} ref={popup}
+  if (!saved && (unavailable || archive?.offline)) {
+    return <span className={styles} style={appearance}>{text}</span>
+  }
+  function preview(target: Post) {
+    if (!live) return null
+    return createPortal(<div className="quote-preview" style={position} tabIndex={0} ref={popup}
       role="region" aria-label={'Prévia do post #' + target.id}
       onPointerEnter={stop} onPointerLeave={event => leave(event.relatedTarget)}
       onFocus={stop} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) leave(event.relatedTarget) }}
@@ -525,20 +576,38 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance }: {
       }}>
       <header className="post-meta">
         <Author post={target} /><span>/{quote.board}/ #{target.id}</span>
-        {target.authorId && live.authorLabel(quote, target.authorId)}
+        {target.authorId && (local ? <AuthorId id={target.authorId} /> : live.authorLabel(quote, target.authorId))}
         {target.timestamp !== null && <time>{dates.format(target.timestamp)}</time>}
+        {local ? <button className="text-link" onClick={() => follow(false)}>Abrir cópia local</button>
+          : archive && (!archive.offline || archive.saveLocalPost) && <button className="text-link"
+            onClick={() => archive.offline ? archive.saveLocalPost?.(target.id) : archive.savePost(quote, target)}>Salvar post</button>}
+        {!!target.removedAt && <span className="muted">Removido do site</span>}
       </header>
       {target.subject && <strong className="preview-subject">{display(target.subject)}</strong>}
       {target.comment.length ? <Comment post={target} actions={actions} ancestry={[...ancestry, key]} />
         : <p className="muted">Post sem texto.</p>}
       {target.embed && !live.mediaHidden.has(embedKey(quote, target.id, target.embed)) &&
-        <EmbeddedPlayer key={target.embed.id} embed={target.embed} />}
+        <EmbeddedPlayer key={target.embed.id} embed={target.embed} localCover={target.localCover} />}
       <div className="attachments">{target.attachments.map((file, index) => {
         const fileKey = attachmentKey(quote, target.id, index, file)
         if (live.mediaHidden.has(fileKey)) return null
         return <Media compact key={fileKey} file={file} viewport={popup} animateGif={live.animateGif} />
       })}</div>
-    </div>, document.body)}
+    </div>, document.body)
+  }
+
+  return <span className={styles} style={appearance}>
+    <button ref={link} className="quote" data-local={local ? true : undefined}
+      title={local ? 'Abrir cópia local do post #' + quote.postId : undefined}
+      onClick={event => follow(event.ctrlKey || event.metaKey)}
+      onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
+      onAuxClick={event => { if (event.button === 1) { event.preventDefault(); follow(true) } }}
+      onPointerEnter={start} onPointerLeave={event => leave(event.relatedTarget)} onFocus={start}
+      onBlur={event => leave(event.relatedTarget)} onKeyDown={event => {
+        if (event.key === 'ArrowDown' && popup.current) { event.preventDefault(); popup.current.focus() }
+        if (event.key === 'Escape') { stop(); setPosition(undefined) }
+      }}>{text}</button>
+    {live && (target ? preview(target) : local && <LocalPreview key={local + key} entry={local} quote={quote}>{preview}</LocalPreview>)}
   </span>
 }
 
@@ -568,14 +637,15 @@ export function Comment({ post, actions, ancestry = [] }: {
   return <div className="comment">{post.comment.map((part, index) => {
     const styles = part.styles?.map(style => 'fmt-' + style).join(' ')
     const appearance = { color: part.color, backgroundColor: part.backgroundColor }
-    const text = part.quote || part.href ? part.text : readingText(part.text, display)
+    const quote = part.quote ?? part.unavailableQuote
+    const text = quote || part.href ? part.text : readingText(part.text, display)
     if (part.href && part.linkProof) return <span key={index} className={'fmt-link ' + (styles ?? '')}
       role="link" tabIndex={0} title={part.href} aria-description={part.href} style={appearance}
       data-comment-link={part.linkProof}>{text}</span>
-    if (!part.quote || !actions) return styles || part.color || part.backgroundColor || part.href
+    if (!quote || !actions) return styles || part.color || part.backgroundColor || part.href
       ? <span className={[styles, part.href && 'fmt-link'].filter(Boolean).join(' ')} style={appearance}
         title={part.href} key={index}>{text}</span> : text
-    return <QuoteLink key={index} quote={part.quote} text={part.text} actions={actions}
+    return <QuoteLink key={index} quote={quote} unavailable={!!part.unavailableQuote} text={part.text} actions={actions}
       ancestry={ancestry} styles={styles} appearance={appearance} />
   })}</div>
 }
@@ -618,6 +688,8 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
   reply?: () => void
   replyBlocked?: string
 }) {
+  const archive = useContext(ArchiveContext)
+  const isolatedPost = archive?.offline && !archive.saveLocalPost
   const target = useMemo(() => ({ board: thread.board, threadId: thread.id }), [thread.board, thread.id])
   const hiddenKeys = useMemo(() => new Set(hidden.map(savedKey)), [hidden])
   const favoriteKeys = useMemo(() => new Set(favorites.map(savedKey)), [favorites])
@@ -628,8 +700,9 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
 
   function navigate(quote: Quote, background?: boolean) {
     const panel = viewport.current
-    if (boardView && !background && quote.board === target.board && panel) {
-      const post = panel.querySelector<HTMLElement>('.board-thread-preview[data-thread="' + quote.threadId + '"] #' + postElementId(quote.postId))
+    if (boardView && !background && panel) {
+      const post = panel.querySelector<HTMLElement>('.board-thread-preview[data-board="' + quote.board +
+        '"][data-thread="' + quote.threadId + '"] #' + postElementId(quote.postId))
       if (post) {
         post.focus({ preventScroll: true })
         const top = panel.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? panel.getBoundingClientRect().top
@@ -652,7 +725,7 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
   }, [completeThread])
   const mediaHiddenSet = useMemo(() => new Set(mediaHidden), [mediaHidden])
   function authorLabel(from: Quote, id: string) {
-    const loadCount = () => preview(from)
+    const loadCount = archive?.offline ? undefined : () => preview(from)
     if (tabKey(from) !== tabKey(target)) {
       const otherThread = lookupThread(from)
       const count = otherThread && [otherThread.op, ...otherThread.replies].filter(post => post.authorId === id).length
@@ -668,7 +741,13 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
   }
   const ownKeys = useMemo(() => new Map(own.filter(post => !post.deleted)
     .map(post => [quoteKey(post), post])), [own])
-  const events = usePostEvents({ follow: navigate, lookup, preview, quotePost, reply, onDelete, setMedia, save, reuse, hide, restore, favorite })
+  const source = boardThread ?? thread
+  const present = useMemo(() => ({ board: source.board, threadId: source.id,
+    ids: new Set([source.op.id, ...source.replies.map(post => post.id)]),
+  }), [source])
+  const events = usePostEvents({ follow: navigate, lookup, preview, quotePost, reply, onDelete, setMedia, save, reuse, hide, restore, favorite,
+    source: () => source,
+  })
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set())
   const [isolated, setIsolated] = useState<number>()
   useLayoutEffect(() => {
@@ -678,7 +757,6 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
   const structure = useMemo(() => threaded ? visibleReplies(thread, collapsed, isolated) : undefined, [thread, threaded, collapsed, isolated])
   const rows = useMemo(() => structure?.rows ?? posts.map(post => ({ post, depth: 0, descendants: 0 })), [structure, posts])
   const stats = useMemo(() => boardView ? undefined : threadStatistics(thread).label, [thread, boardView])
-  const source = boardThread ?? thread
   const backlinks = useMemo(() => replyBacklinks(source), [source])
   const articles = useMemo(() => {
     // Uma árvore reordenada pode pôr respostas anteriores abaixo da linha.
@@ -686,7 +764,7 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
     const showBoundary = resumeAt !== undefined && boundary >= 0 && (!threaded || (isolated === undefined &&
       rows.every(({ post }, i) => (i < boundary) === (post.id < resumeAt))))
     return rows.map(({ post, depth, descendants }) => <PostRow key={post.id} post={post}
-      target={target} isOp={post === thread.op} depth={depth} descendants={descendants}
+      target={target} isOp={post.id === target.threadId} depth={depth} descendants={descendants}
       marker={showBoundary && post.id === resumeAt} threaded={threaded} collapsed={collapsed.has(post.id)}
       setCollapsed={setCollapsed} setIsolated={setIsolated} replies={backlinks.get(post.id)}
       highlighted={!!post.authorId && highlightIds.has(post.authorId)} setHighlightIds={setHighlightIds}
@@ -698,7 +776,7 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
     hiddenKeys, favoriteKeys, ownKeys, events, mediaHiddenSet, animateGif, viewport, rainbow, boardView, blocked])
   const replies = useMemo(() => boardView ? articles.slice(1) : articles, [boardView, articles])
   return <section className={'thread' + (boardView ? '' : ' thread-reader') + (boardView === 'compact' ? '' : ' reading-media')}>
-    {!boardView && <div className="thread-stats-bar">
+    {!boardView && !isolatedPost && <div className="thread-stats-bar">
       <span className="thread-stats">{stats}</span>
       {threaded && <div className="tree-actions">
         <button className="text-link" onClick={() => setCollapsed(new Set(structure!.tree.counts.keys()))}>Recolher ramos</button>
@@ -708,10 +786,12 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
       </div>}
     </div>}
     {!boardView && composerSlot}
-    <PreviewContext.Provider value={{ lookup, mediaHidden: mediaHiddenSet, animateGif, authorLabel }}>
-      {boardView ? <>{articles[0]}{afterOp}{replies}</> : articles}
-    </PreviewContext.Provider>
-  {!boardView && <footer className="thread-footer" role="status">
+    <PresentPosts.Provider value={present}>
+      <PreviewContext.Provider value={{ lookup, mediaHidden: mediaHiddenSet, animateGif, authorLabel }}>
+        {boardView ? <>{articles[0]}{afterOp}{replies}</> : articles}
+      </PreviewContext.Provider>
+    </PresentPosts.Provider>
+  {!boardView && !archive?.offline && <footer className="thread-footer" role="status">
     {busy ? 'Atualizando fio…' : !thread.replies.length ? 'Nenhuma resposta ainda · Você está em dia.'
       : unread === undefined ? 'Você está em dia.' : 'Há respostas não lidas acima.'}
   </footer>}
@@ -720,6 +800,7 @@ export function ThreadPosts({ thread, unread, resumeAt, hidden, favorites, hide,
 
 type PostActions = Pick<React.ComponentProps<typeof ThreadPosts>, 'follow' | 'lookup' | 'preview' | 'quotePost'
   | 'reply' | 'onDelete' | 'setMedia' | 'save' | 'reuse' | 'hide' | 'restore' | 'favorite'>
+  & { source: () => Thread }
 
 function usePostEvents(actions: PostActions) {
   const current = useRef(actions)
@@ -727,6 +808,7 @@ function usePostEvents(actions: PostActions) {
   const canSave = !!actions.save
   return useMemo<PostActions>(() => ({
     follow: (quote, background) => current.current.follow(quote, background),
+    source: () => current.current.source(),
     reply: () => current.current.reply?.(),
     lookup: quote => current.current.lookup(quote),
     preview: quote => current.current.preview(quote),
@@ -756,6 +838,8 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
   setCollapsed, setIsolated, replies, highlighted, setHighlightIds, authorCount, hiddenKeys, favoriteKeys,
   ownKeys, events, mediaHiddenSet, animateGif, viewport, rainbow, boardView, blocked }: PostRowProps) {
   const display = useContext(ReadingText)
+  const archive = useContext(ArchiveContext)
+  const saved = !archive?.offline && archive?.find({ ...target, postId: post.id })
   const { hide, restore, favorite, quotePost, setMedia, reuse, save, onDelete } = events
   const item = { target, post: post.id, label: post.subject || post.comment.map(part => part.text).join('').slice(0, 100) || 'Post #' + post.id }
   const isHidden = hiddenKeys.has(savedKey(item))
@@ -787,15 +871,18 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
         onPointerEnter={event => { event.currentTarget.title = timeAgo(post.timestamp!, Date.now()) }}
         dateTime={new Date(post.timestamp).toISOString()}>{dates.format(post.timestamp)}</time>}
       {!isHidden && authorId && <AuthorId id={authorId} count={authorCount} highlighted={highlighted}
-        loadCount={() => events.preview({ ...target, postId: post.id })}
+        loadCount={archive?.offline ? undefined : () => events.preview({ ...target, postId: post.id })}
         toggle={() => setHighlightIds(ids => {
           const updated = new Set(ids)
           if (!updated.delete(authorId)) updated.add(authorId)
           return updated
         })} />}
       {!isHidden ? <button className={'text-link post-number' + (rainbow && repeatedNumber(post.id) ? ' repeating-number' : '')}
-        title={blocked || 'Citar post #' + post.id} disabled={!!blocked} aria-label={'Citar post #' + post.id} onMouseDown={event => event.preventDefault()} onClick={event => cite(event.currentTarget)}>#{post.id}</button>
+        title={blocked || (archive?.offline ? 'Citar no fio online' : 'Citar post #' + post.id)} disabled={!!blocked} aria-label={'Citar post #' + post.id} onMouseDown={event => event.preventDefault()} onClick={event => cite(event.currentTarget)}>#{post.id}</button>
         : <span>#{post.id}</span>}
+      {archive && saved && !isHidden && <button className="text-link state-label" title="Abrir cópia local"
+        onClick={() => archive.open(saved, post.id)}>Salvo</button>}
+      {!!post.removedAt && !isHidden && <span className="muted" title={'Ausência detectada em ' + dates.format(post.removedAt)}>Removido do site</span>}
       {boardView && isOp && !isHidden && <button type="button" className="text-link board-reply" onClick={events.reply}
         disabled={!!blocked} title={blocked || 'Responder ao fio #' + post.id}>[Responder]</button>}
       {boardView && isOp && blocked && <span className="muted">{blocked}</span>}
@@ -811,13 +898,17 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
       <div className="post-actions">
         {isHidden ? <button className="text-link" onClick={() => restore(item)}>Restaurar</button> :
           <Menu label={'Ações do post #' + post.id}>{close => <>
+            {archive && !archive.offline && <MenuAction icon="archive" onClick={() => { close(); archive.savePost(target, post) }}>Salvar post</MenuAction>}
+            {archive?.saveLocalPost && <MenuAction icon="archive" onClick={() => { close(); archive.saveLocalPost?.(post.id) }}>Salvar post</MenuAction>}
+            {archive && !archive.offline && isOp && <MenuAction icon="archive"
+              onClick={() => { close(); archive.saveThread(target, events.source()) }}>Salvar fio</MenuAction>}
             <MenuAction icon="bookmark" onClick={() => { close(); favorite(item) }}>{isFavorite ? 'Remover favorito' : 'Favoritar post'}</MenuAction>
             <MenuAction icon="hidden" onClick={() => { close(); hide(item) }}>Ocultar post</MenuAction>
             {threaded && !isOp && <MenuAction icon="list" onClick={() => { close(); setCollapsed(new Set()); setIsolated(post.id) }}>Isolar cadeia</MenuAction>}
-            {ownership && (!isOp || ownership.created) && <MenuAction icon="close" danger onClick={() => {
+            {!archive?.offline && ownership && (!isOp || ownership.created) && <MenuAction icon="close" danger onClick={() => {
               close(); onDelete({ board: target.board, threadId: target.threadId, postId: post.id, kind: isOp ? 'thread' : 'post' })
             }}>{isOp ? 'Excluir fio' : 'Excluir post'}</MenuAction>}
-            {ownership && !!post.attachments.length && <MenuAction icon="close" danger onClick={() => {
+            {!archive?.offline && ownership && !!post.attachments.length && <MenuAction icon="close" danger onClick={() => {
               close(); onDelete({ board: target.board, threadId: target.threadId, postId: post.id, kind: 'attachments' })
             }}>Excluir somente anexos</MenuAction>}
             {attachmentKeys.some(key => !mediaHiddenSet.has(key)) && <MenuAction icon="hidden" onClick={() => { close(); setMedia(attachmentKeys, true) }}>Ocultar anexos</MenuAction>}
@@ -834,7 +925,7 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
           hide={() => setMedia([attachmentKeys[index]], true)} reuse={() => reuse(file)} save={save ? () => save(file) : undefined} />)}</div>}
       {post.embed && embeddedKey && (mediaHiddenSet.has(embeddedKey)
         ? <button className="text-link" onClick={() => setMedia([embeddedKey], false)}>Restaurar mídia incorporada</button>
-        : <EmbeddedPlayer key={embeddedKey + String(post.embed.spoiler)} embed={post.embed} />)}
+        : <EmbeddedPlayer key={embeddedKey + String(post.embed.spoiler)} embed={post.embed} localCover={post.localCover} />)}
       {post.embedded && !post.embed && <small className="muted">Mídia não identificada</small>}
       <Comment post={post} actions={events} ancestry={ancestry} />
     </>}

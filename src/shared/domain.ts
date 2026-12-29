@@ -1,3 +1,4 @@
+import type { ArchiveClient } from './archive'
 import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
 import type { DeletionTarget, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
@@ -14,6 +15,7 @@ export interface BoardDiscovery {
 }
 
 export interface Attachment {
+  originalUrl?: string
   name: string
   kind: 'image' | 'video' | 'audio' | 'document'
   url: string
@@ -40,6 +42,7 @@ export interface Quote {
 export interface CommentPart {
   text: string
   quote?: Quote
+  unavailableQuote?: Quote
   styles?: CommentStyle[]
   color?: string
   backgroundColor?: string
@@ -50,6 +53,8 @@ export interface CommentPart {
 export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'redtext' | 'bluetext' | 'heading'
 
 export interface Post {
+  removedAt?: number
+  localCover?: string
   id: number
   author: string
   tripcode?: string
@@ -69,11 +74,13 @@ export interface ThreadSummary {
   op: Post
   replies: number | null
   activity: number | null
+  recentReplies?: Post[]
   attachmentCount: number
   locked?: boolean
 }
 
 export interface Thread {
+  countConfirmed?: boolean
   board: string
   id: number
   locked?: boolean
@@ -105,7 +112,7 @@ export interface LibraryStatus {
   name?: string
 }
 
-export interface ChanClient extends FileClient {
+export interface ChanClient extends FileClient, ArchiveClient {
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>

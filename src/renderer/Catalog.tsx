@@ -1,11 +1,13 @@
+import { ArchiveContext } from './ArchiveContext'
 import { memo, useMemo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { catalogItems, summaryKey, type Sort } from '../shared/catalog'
 import { YoutubeCover } from './YoutubeCover'
 import { attachmentKey, embedKey } from '../shared/notifications'
 import type { Attachment, ThreadSummary } from '../shared/domain'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { Comment, StaticGif } from './reading'
-import { useEventCallback, catalogItems, ReadingText, HideImagesContext, MediaRecoveryContext, savedKey, tabKey, type Saved, type Sort, type Target } from './state'
+import { useEventCallback, ReadingText, HideImagesContext, MediaRecoveryContext, savedKey, tabKey, type Saved, type Target } from './state'
 
 export type CatalogPreferences = { sort: Sort; layout: 'grid' | 'list'; size: number; hideLocked?: boolean }
 const sorts: [Sort, string][] = [
@@ -46,8 +48,9 @@ function Cover({ file, animateGif }: { file: Attachment; animateGif: boolean }) 
   </div>
 }
 
-export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferences, pins, pin, hidden, hide, favorites, favorite, open, animateGif, activeThreadKey, sidebar = false, busy = false, onRefresh, automatic, unread, search, onSearch }: {
-  mediaHidden: string[]; data: ThreadSummary[]; newlySeen: number[]; preferences: CatalogPreferences; setPreferences: (settings: CatalogPreferences) => void
+export function Catalog({ mediaHidden, data, mixed = false, controlsOnly = false, visited, newlySeen, preferences, setPreferences, pins, pin, hidden, hide, favorites, favorite, open, animateGif, activeThreadKey, sidebar = false, busy = false, onRefresh, automatic, unread, search, onSearch }: {
+  mixed?: boolean; controlsOnly?: boolean; visited?: Record<string, unknown>
+  mediaHidden: string[]; data: ThreadSummary[]; newlySeen: number[] | Record<string, number[]>; preferences: CatalogPreferences; setPreferences: (settings: CatalogPreferences) => void
   pins: string[]; pin: (key: string) => void; hidden: Saved[]; hide: (item: Saved) => void
   animateGif: boolean; favorites: Saved[]; favorite: (item: Saved) => void; open: (target: Target, background?: boolean) => void
   activeThreadKey?: string; sidebar?: boolean; busy?: boolean; onRefresh?: () => void
@@ -58,11 +61,11 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
   const [localQuery, setLocalQuery] = useState('')
   const query = search ?? localQuery
   const setQuery = onSearch ?? setLocalQuery
-  const [expanded, setExpanded] = useState<number[]>([])
+  const [expanded, setExpanded] = useState<string[]>([])
   const layout = preferences.layout
-  const shown = useMemo(() => catalogItems(preferences.hideLocked ? data.filter(item => !item.locked) : data,
-    query, preferences.sort, hidden, pins), [data, query, preferences.sort, preferences.hideLocked, hidden, pins])
-  const order = useMemo(() => shown.map(item => item.id).join(','), [shown])
+  const shown = useMemo(() => mixed ? data : catalogItems(preferences.hideLocked ? data.filter(item => !item.locked) : data,
+    query, preferences.sort, hidden, pins), [mixed, data, query, preferences.sort, preferences.hideLocked, hidden, pins])
+  const order = useMemo(() => shown.map(summaryKey).join(','), [shown])
   const controls = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
@@ -99,14 +102,14 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
       observer.observe(tile, { box: 'border-box' })
     })
     return () => observer.disconnect()
-  }, [order, layout])
+  }, [order, layout, controlsOnly])
   const anchor = useRef<{ id: string; top: number } | undefined>(undefined)
   useLayoutEffect(() => {
-    const list = catalogue.current
+    const list = controlsOnly ? controls.current?.parentElement?.querySelector('.board-reading') : catalogue.current
     const pane = list?.closest<HTMLElement>('.panel, .catalog-pane-scroll')
     if (!pane || !list) return
     const toolbar = pane.querySelector('.toolbar, .sidebar-catalog-controls')
-    const cards = list.getElementsByClassName('card')
+    const cards = list.getElementsByClassName(controlsOnly ? 'board-thread-preview' : 'card')
     function remember() {
       if (!pane?.clientHeight) return
       anchor.current = undefined
@@ -119,7 +122,7 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
       while (low < high) {
         const mid = (low + high) >>> 1
         const rect = cards[mid].getBoundingClientRect()
-        const bottom = layout === 'list' ? rect.bottom : rect.top + maxHeight.current
+        const bottom = controlsOnly || layout === 'list' ? rect.bottom : rect.top + maxHeight.current
         if (bottom <= edge) low = mid + 1
         else high = mid
       }
@@ -127,32 +130,33 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
         const card = cards[i] as HTMLElement
         const rect = card.getBoundingClientRect()
         if (rect.bottom <= edge) continue
-        anchor.current = { id: card.dataset.thread!, top: rect.top }
+        anchor.current = { id: card.dataset.threadKey!, top: rect.top }
         break
       }
     }
     const last = anchor.current
-    const item = last && list.querySelector<HTMLElement>('[data-thread="' + last.id + '"]')
+    const item = last && list.querySelector<HTMLElement>('[data-thread-key="' + last.id + '"]')
     if (pane.clientHeight && item && last) pane.scrollTop += item.getBoundingClientRect().top - last.top
     remember()
     pane.addEventListener('scroll', remember, { passive: true })
     return () => pane.removeEventListener('scroll', remember)
-  }, [data, layout])
-  const recent = useMemo(() => new Set(newlySeen), [newlySeen])
+  }, [data, layout, controlsOnly])
+  const recent = useMemo(() => Array.isArray(newlySeen) ? new Set<number | string>(newlySeen) :
+    new Set<number | string>(Object.entries(newlySeen).flatMap(([key, ids]) => ids.map(id => key + id))), [newlySeen])
   const starred = useMemo(() => new Set(favorites.map(savedKey)), [favorites])
   const pinned = useMemo(() => new Set(pins), [pins])
   const onOpen = useEventCallback(open)
   const onHide = useEventCallback(hide)
   const onPin = useEventCallback(pin)
   const onFavorite = useEventCallback(favorite)
-  const cards = useMemo(() => shown.map(item => {
-    const id = tabKey({ board: item.board, threadId: item.id })
-    return <CatalogCard key={item.id} item={item} hiddenFiles={hiddenFiles} animateGif={animateGif}
+  const cards = useMemo(() => controlsOnly ? null : shown.map(item => {
+    const id = summaryKey(item)
+    return <CatalogCard key={id} item={item} mixed={mixed} visited={!!visited?.[id]} hiddenFiles={hiddenFiles} animateGif={animateGif}
       sidebar={sidebar} isActive={activeThreadKey === id} count={unread[id]}
-      isFavorite={starred.has(id + ':')} isPinned={pinned.has(id)} isNew={recent.has(item.id)}
-      expanded={expanded.includes(item.id)} setExpanded={setExpanded}
+      isFavorite={starred.has(id + ':')} isPinned={pinned.has(id)} isNew={recent.has(mixed ? id : item.id)}
+      expanded={expanded.includes(id)} setExpanded={setExpanded}
       open={onOpen} hide={onHide} pin={onPin} favorite={onFavorite} />
-  }), [shown, hiddenFiles, animateGif, sidebar, activeThreadKey, unread, starred, pinned,
+  }), [shown, mixed, visited, controlsOnly, hiddenFiles, animateGif, sidebar, activeThreadKey, unread, starred, pinned,
     recent, expanded, onOpen, onHide, onPin, onFavorite])
   const options = <Menu label="Opções do catálogo" icon="filter">{() => <div className="menu-fields">
     {sidebar && <label>Visualização
@@ -161,7 +165,7 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
         <option value="grid">Grade</option>
       </select>
     </label>}
-    {!showSize && <label>Tamanho dos cartões {size}</label>}
+    {!controlsOnly && !showSize && <label>Tamanho dos cartões {size}</label>}
     <label><input type="checkbox" checked={!!preferences.hideLocked}
       onChange={event => setPreferences({ ...preferences, hideLocked: event.target.checked })} /> Ocultar fios trancados</label>
   </div>}</Menu>
@@ -176,37 +180,38 @@ export function Catalog({ mediaHidden, data, newlySeen, preferences, setPreferen
           onChange={event => setPreferences({ ...preferences, sort: event.target.value as Sort })}>
           {sorts.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
         </select>
-        {!sidebar && <div className="segmented" aria-label="Formato do catálogo">
+        {!sidebar && !controlsOnly && <div className="segmented" aria-label="Formato do catálogo">
           <button className="icon-button" title="Grade" aria-label="Grade" aria-pressed={preferences.layout === 'grid'}
             onClick={() => setPreferences({ ...preferences, layout: 'grid' })}><Icon name="grid" /></button>
           <button className="icon-button" title="Lista" aria-label="Lista" aria-pressed={preferences.layout === 'list'}
             onClick={() => setPreferences({ ...preferences, layout: 'list' })}><Icon name="list" /></button>
         </div>}
-        {showSize && size}
+        {!controlsOnly && showSize && size}
         {!sidebar && options}
         {onRefresh && <span className="refresh-pair">{automatic}
           <button type="button" className="icon-button" title="Atualizar catálogo" aria-label="Atualizar catálogo"
           disabled={busy} onClick={onRefresh}><Icon name="refresh" /></button></span>}
       </div>
     </div>
-    {!shown.length && <p className="muted catalog-empty">{data.length ? 'Nenhum fio corresponde à visualização.' : busy ? 'Carregando catálogo…' : 'Catálogo vazio.'}</p>}
-    <section ref={catalogue} className={'catalog ' + layout + (sidebar ? ' sidebar-cards' : '')}
+    {!controlsOnly && !shown.length && <p className="muted catalog-empty">{data.length || (mixed && !!query) ? 'Nenhum fio corresponde à visualização.' : busy ? 'Carregando catálogo…' : 'Catálogo vazio.'}</p>}
+    {!controlsOnly && <section ref={catalogue} className={'catalog ' + layout + (sidebar ? ' sidebar-cards' : '')}
       style={{ '--card-size': preferences.size + 'px', gridTemplateColumns: layout === 'grid' ? `repeat(auto-fill, minmax(min(100%, ${preferences.size}px), 1fr))` : undefined } as CSSProperties}>
       {cards}
-    </section>
+    </section>}
   </>
 }
 
 type CardProps = Pick<React.ComponentProps<typeof Catalog>, 'open' | 'hide' | 'pin' | 'favorite' | 'animateGif'> & {
-  item: ThreadSummary; hiddenFiles: Set<string>; sidebar: boolean; count?: number; isActive: boolean
+  mixed: boolean; visited: boolean; item: ThreadSummary; hiddenFiles: Set<string>; sidebar: boolean; count?: number; isActive: boolean
   isFavorite: boolean; isPinned: boolean; isNew: boolean; expanded: boolean
-  setExpanded: React.Dispatch<React.SetStateAction<number[]>>
+  setExpanded: React.Dispatch<React.SetStateAction<string[]>>
 }
 
-const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, sidebar, isActive,
+const CatalogCard = memo(function CatalogCard({ item, mixed, visited, hiddenFiles, animateGif, sidebar, isActive,
   count, isFavorite, isPinned, isNew, expanded, setExpanded, open, hide, pin, favorite }: CardProps) {
   const display = useContext(ReadingText)
   const hideImages = useContext(HideImagesContext)
+  const archive = useContext(ArchiveContext)
   const target = { board: item.board, threadId: item.id }
   const concealed = hiddenFiles.has(tabKey(target) + ':' + item.id)
   const cover = !concealed && !hideImages && item.op.attachments.find((file, index) =>
@@ -222,8 +227,8 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
   }
   return <div className="card-slot"><article
     className={'card' + (isActive ? ' active-card' : '') + (isNew ? ' new-card' : '')}
-    data-thread={item.id}
-    tabIndex={0} aria-label={'Abrir ' + display(label)} aria-current={isActive ? 'true' : undefined} onKeyDown={launch}
+    data-board={item.board} data-thread={item.id} data-thread-key={id}
+    tabIndex={0} aria-label={'Abrir ' + (mixed ? '/' + item.board + '/ · ' : '') + display(label)} aria-current={isActive ? 'true' : undefined} onKeyDown={launch}
     onClick={event => event.shiftKey ? hide(entry) : open(target, event.ctrlKey || event.metaKey)}
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); open(target, true) } }}>
@@ -235,7 +240,9 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
         : item.op.embed?.spoiler ? 'Spoiler' : item.op.embed ? 'YouTube' : 'Mídia não identificada'}</div>)}
     <div className="card-body">
       <div className="card-meta">
-        <span>#{item.id}</span>
+        <span>{mixed && <><strong className="source-board">/{item.board}/</strong> · </>}#{item.id}</span>
+        {visited && <span>Visitado</span>}
+        {archive?.savedThread(target) && <span title="Fio salvo" className="state-label"><Icon name="archive" /></span>}
         {isPinned && <span className="state-label"><Icon name="pin" /> Fixado</span>}
         {isNew && <strong className="state-label">Novo</strong>}
         {!!count && <span className="unread-count" title="Respostas não lidas">{count}</span>}
@@ -244,16 +251,20 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
       {!concealed && item.op.subject && <h2>{display(label)}</h2>}
       <div className={expanded ? 'card-full-comment' : undefined}>{concealed ? 'Post ocultado' : <Comment post={item.op} />}</div>
       <div className="card-stats">
-        <span title={String(item.replies ?? '—') + ' respostas'}>{item.replies ?? '—'} {sidebar ? 'respostas' : 'resp.'}</span>
-        {item.attachmentCount > 0 && <span title={item.attachmentCount + ' mídias'}>· {item.attachmentCount} {sidebar ? 'mídias' : 'anex.'}</span>}
+        <span title={String(item.replies ?? '—') + ' respostas'}>{item.replies ?? '—'} {sidebar ? item.replies === 1 ? 'resposta' : 'respostas' : 'resp.'}</span>
+        {item.attachmentCount > 0 && <span title={item.attachmentCount + ' mídias'}>· {item.attachmentCount} {sidebar ? item.attachmentCount === 1 ? 'mídia' : 'mídias' : 'anex.'}</span>}
       </div>
     </div>
-    <div className="card-actions"><Menu label={'Ações do fio #' + item.id}>{close => <>
-      <MenuAction icon="text" onClick={() => { close(); setExpanded(value => value.includes(item.id) ? value.filter(id => id !== item.id) : [...value, item.id]) }}>
+    <div className="card-actions"><Menu label={'Ações do fio #' + item.id + (mixed ? ' de /' + item.board + '/' : '')}>{close => <>
+      <MenuAction icon="text" onClick={() => { close(); setExpanded(value => value.includes(id) ? value.filter(key => key !== id) : [...value, id]) }}>
         {expanded ? 'Recolher comentário' : 'Ler comentário'}
       </MenuAction>
       <MenuAction icon="pin" onClick={() => { close(); pin(id) }}>{isPinned ? 'Desafixar' : 'Fixar'}</MenuAction>
       <MenuAction icon="bookmark" onClick={() => { close(); favorite(entry) }}>{isFavorite ? 'Remover favorito' : 'Favoritar'}</MenuAction>
+      {archive && <MenuAction icon="archive" onClick={() => {
+        close()
+        archive.saveThread(target, { board: item.board, id: item.id, op: item.op, locked: item.locked, replies: item.recentReplies ?? [] })
+      }}>Salvar fio</MenuAction>}
       <MenuAction icon="hidden" onClick={() => { close(); hide(entry) }}>Ocultar fio</MenuAction>
       <MenuAction icon="plus" onClick={() => { close(); open(target, true) }}>Abrir em segundo plano</MenuAction>
     </>}</Menu></div>

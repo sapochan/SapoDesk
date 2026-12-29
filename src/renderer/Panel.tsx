@@ -10,8 +10,8 @@ export async function request<T>(operation: () => Promise<Result<T>>): Promise<R
 export interface PanelState {
   data?: Thread | ThreadSummary[]
   boardPage?: BoardPage
-  replyBlocks: Record<number, string>
-  onAvailability: (id: number, reason: string) => void
+  replyBlocks: Record<string, string>
+  onAvailability: (id: string, reason: string) => void
   busy: boolean
   error: string
   unread?: number
@@ -22,25 +22,25 @@ export interface PanelState {
 }
 
 export function Panel({ target, active, loadInBackground, revision, errorRetry, position, markRead, jump, consumeJump, save, flush, onUnread, children,
-  boardPageNumber, positionKey, snapshot, loading, failure, load, observePage }: {
+  boardPageNumber, positionKey, className, waitForContent, snapshot, loading, failure, load, observePage }: {
   target: Target; active: boolean; loadInBackground: boolean; revision?: number; errorRetry?: number; position?: Position; markRead?: number; jump?: number
   flush: () => void; consumeJump: (key: string) => void; save: (key: string, position: Position) => void
   onUnread: (key: string, count: number) => void
   children: (state: PanelState) => ReactNode
-  boardPageNumber?: number; positionKey?: string
-  snapshot?: Thread | ThreadSummary[]; loading?: boolean; failure?: string
+  boardPageNumber?: number; positionKey?: string; className?: string
+  snapshot?: Thread | ThreadSummary[]; waitForContent?: boolean; loading?: boolean; failure?: string
   load: (target: Target, force?: boolean) => void; observePage: (thread: Thread) => void
 }) {
   const key = tabKey(target)
   const { board, threadId } = target
   const [boardPage, setBoardPage] = useState<BoardPage>()
-  const [replyBlocks, setReplyBlocks] = useState<Record<number, string>>({})
-  const onAvailability = useCallback((id: number, reason: string) => {
+  const [replyBlocks, setReplyBlocks] = useState<Record<string, string>>({})
+  const onAvailability = useCallback((id: string, reason: string) => {
     setReplyBlocks(previous => (previous[id] ?? '') === reason ? previous : { ...previous, [id]: reason })
   }, [])
   const traditional = boardPageNumber !== undefined
   const data = traditional ? undefined : snapshot
-  const ready = traditional ? !!boardPage : !!data
+  const ready = traditional ? !!boardPage : !!data && !(waitForContent && position?.top)
   const [localBusy, setBusy] = useState(false)
   const [localError, setError] = useState('')
   const busy = traditional ? localBusy : !!loading
@@ -59,6 +59,14 @@ export function Panel({ target, active, loadInBackground, revision, errorRetry, 
   const latestRevision = useRef(revision)
   const latestErrorRetry = useRef(errorRetry)
   const savedPosition = useRef(position)
+  // A paginação local troca a coleção sem desmontar a caixa de pesquisa.
+  const previousKey = useRef(positionKey)
+  useLayoutEffect(() => {
+    if (previousKey.current === positionKey) return
+    previousKey.current = positionKey
+    savedPosition.current = position ?? { top: 0 }
+    restored.current = wasActive.current = false
+  }, [positionKey, position])
   const frame = useRef(0)
   const thread = data && !Array.isArray(data) ? data : undefined
   const unread = useMemo(() => thread?.replies.filter(post => post.id > legacyRead && !read.has(post.id)) ?? [], [thread, legacyRead, read])
@@ -262,7 +270,7 @@ export function Panel({ target, active, loadInBackground, revision, errorRetry, 
     return () => cancelAnimationFrame(retry)
   }, [active, busy, error, jump, key, revision, thread, consumeJump])
 
-  return <div className="panel" hidden={!active} inert={!active} ref={viewport} onScroll={scroll}>
+  return <div className={className ? 'panel ' + className : 'panel'} hidden={!active} inert={!active} ref={viewport} onScroll={scroll}>
     {notice && <p className="feedback" role="status">{notice}</p>}
     {children({ data, boardPage, replyBlocks, onAvailability, busy, error, resumeAt, unread: unread[0]?.id, viewport, refresh: () => { void refresh() },
       jumpUnread: () => { if (unread[0]) jumpTo(unread[0].id) } })}

@@ -25,6 +25,8 @@ let fail = false
 function respond(channel, get) {
   ipcMain.handle('chan:' + channel, (_, ...args) => ({ ok: true, value: get(...args) }))
 }
+respond('archive-list', () => ({ entries: [], bytes: 0 }))
+respond('archive-covers', () => {})
 respond('discover', () => ({ boards: [{ code: 'pc', name: 'Informática' }], source: 'navigation' }))
 respond('session-state', () => ({ state: 'ok', revision: 0 }))
 respond('password-available', () => false)
