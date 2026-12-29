@@ -1,3 +1,5 @@
+import { formatBytes } from '../shared/files'
+export { formatBytes } from '../shared/files'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './ui'
 
@@ -8,13 +10,6 @@ export interface ViewerFile {
   size?: number
   width?: number
   height?: number
-}
-
-export function formatBytes(bytes: number | undefined) {
-  if (bytes === undefined) return ''
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 ** 2) return (bytes / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' KiB'
-  return (bytes / 1024 ** 2).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' MiB'
 }
 
 export function durationLabel(seconds?: number) {
@@ -28,12 +23,32 @@ export function MediaViewer({ file, close, move, first, last, actions }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const [expanded, expand] = useState(false)
+  const full = useRef(false)
+  async function toggleScreen() {
+    try {
+      if (full.current) await document.exitFullscreen()
+      else if (!document.fullscreenElement) {
+        full.current = true
+        await document.documentElement.requestFullscreen()
+      }
+    } catch { full.current = false }
+    expand(!expanded)
+  }
   const [zoom, setZoom] = useState(0)
   const [info, setInfo] = useState<{ width?: number; height?: number; duration?: number; failed?: boolean }>({})
   useEffect(() => {
     const node = dialog.current
     if (node && !node.open) node.showModal()
-    return () => { if (node?.open) node.close() }
+    const onScreen = () => {
+      if (!document.fullscreenElement && full.current) { full.current = false; expand(false) }
+    }
+    document.addEventListener('fullscreenchange', onScreen)
+    return () => {
+      document.removeEventListener('fullscreenchange', onScreen)
+      if (full.current && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      if (node?.open) node.close()
+    }
   }, [])
   useEffect(() => {
     setZoom(0)
@@ -44,10 +59,11 @@ export function MediaViewer({ file, close, move, first, last, actions }: {
   const height = info.height ?? file.height
   const image = file.mime.startsWith('image/')
   const video = file.mime.startsWith('video/')
-  return <dialog className="media-viewer" ref={dialog} aria-label="Visualizador de mídia"
+  return <dialog className={'media-viewer' + (expanded ? ' fm-expanded' : '')} ref={dialog} aria-label="Visualizador de mídia"
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDown={event => {
       if (!move) return
+      if (event.key === ' ' && !(event.target instanceof HTMLMediaElement)) { event.preventDefault(); close() }
       if (event.key === 'ArrowLeft' && !first) { event.preventDefault(); move(-1) }
       if (event.key === 'ArrowRight' && !last) { event.preventDefault(); move(1) }
     }}>
@@ -55,6 +71,8 @@ export function MediaViewer({ file, close, move, first, last, actions }: {
       <div className="viewer-title"><strong>{file.name}</strong>
         <small>{[file.mime, formatBytes(file.size), width && height ? width + ' × ' + height : '', durationLabel(info.duration)].filter(Boolean).join(' · ')}</small>
       </div>
+      {move && <button type="button" className="icon-button" aria-label="Tela cheia"
+        aria-pressed={expanded} onClick={() => void toggleScreen()}>⛶</button>}
       {move && <>
         <button className="icon-button" type="button" aria-label="Arquivo anterior" disabled={first} onClick={() => move(-1)}><Icon name="back" /></button>
         <button className="icon-button" type="button" aria-label="Próximo arquivo" disabled={last} onClick={() => move(1)}><Icon name="next" /></button>

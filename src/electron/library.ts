@@ -1,10 +1,11 @@
+import { libraryManager } from './library-manager'
+import { anchored, ensure, existing, identity, inspect, noFollow, exclusiveMove, version } from './file-tree'
 import { dialog, nativeImage, shell, type BrowserWindow } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { link, lstat, mkdir, open, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { rename, lstat, mkdir, open, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileFormat } from './file-format'
-import { extension, mimeByExtension, validFilename, type DraftFile, type LocalEntry } from '../shared/composer'
+import { extension, validFilename, type DraftFile } from '../shared/composer'
 
 const maxBytes = 64 * 1024 * 1024
 const idPattern = /^[a-f0-9-]{36}$/
@@ -27,26 +28,34 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
   const cache = join(data, 'anexos')
   const config = join(data, 'pasta-midia.json')
   let approvedRoot: string | undefined
+  let duplicateJob: AbortController | undefined
+  const cancelDuplicates = () => duplicateJob?.abort()
+  const manager = libraryManager(data, parent, root, safePath)
+  const permitted = (base: string) => dirname(base) !== base && !inside(base, data) && !inside(data, base)
+
   const getDialog = (options: Electron.OpenDialogOptions) => {
     const window = parent()
     return window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options)
   }
 
   async function root() {
+    const expected = manager.current()
     if (!approvedRoot) {
       try {
         const value: unknown = JSON.parse(await readFile(config, 'utf8'))
-        if (typeof value === 'string' && isAbsolute(value)) approvedRoot = value
+        if (expected === manager.current() && typeof value === 'string' && isAbsolute(value)) approvedRoot = value
       } catch { /* A pasta ainda não foi escolhida. */ }
     }
-    if (!approvedRoot || await realpath(approvedRoot).catch(() => '') !== approvedRoot) {
+    if (!approvedRoot || !permitted(approvedRoot) || await realpath(approvedRoot).catch(() => '') !== approvedRoot) {
       throw new Error('Escolha uma pasta de mídia disponível.')
     }
+    ensure(expected === manager.current())
     return approvedRoot
   }
 
   async function safePath(relativePath: unknown) {
-    const base = await root()
+    const expected = manager.current()
+    const base = await manager.assertRoot(expected)
     let path = base
     for (const part of relativeParts(relativePath)) {
       path = join(path, part)
@@ -54,6 +63,7 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
     }
     const canonical = await realpath(path)
     if (!inside(base, canonical) || canonical !== path) throw new Error('Caminho fora da pasta aprovada.')
+    ensure(expected === manager.current())
     return canonical
   }
 
@@ -66,17 +76,30 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
     const size = image && !image.isEmpty() ? image.getSize() : undefined
     const info: DraftFile = { id, original, mime, format, outgoing, size: input.byteLength, ...(size ?? {}) }
     await mkdir(cache, { recursive: true, mode: 0o700 })
-    await writeFile(dataFile(cache, id), input, { flag: 'wx', mode: 0o600 })
-    await writeFile(metadataFile(cache, id), JSON.stringify(info), { flag: 'wx', mode: 0o600 })
+    await writeFile(dataFile(cache, id), input, { flag: 'wx', mode: 0o600, flush: true })
+    await writeFile(metadataFile(cache, id), JSON.stringify(info), { flag: 'wx', mode: 0o600, flush: true })
     return info
   }
 
-  async function addPath(path: string) {
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  async function addPath(path: string, check?: () => void, expected?: string) {
+    const file = await inspect(path)
+    if (!file.isFile() || !file.size || file.size > maxBytes) throw new Error('Selecione arquivos regulares de até 64 MiB.')
+    const before = version(file)
+    if (expected !== undefined) ensure(expected === before, 'O arquivo mudou. Selecione-o novamente antes de anexar.')
+    const handle = await open(path, noFollow)
     try {
-      const info = await handle.stat()
-      if (!info.isFile() || info.size > maxBytes) throw new Error('Selecione arquivos regulares de até 64 MiB.')
-      return await add(basename(path), await handle.readFile())
+      ensure(before === version(await handle.stat({ bigint: true })))
+      // Bound the preview and draft cache even when the source keeps growing.
+      const bytes = Buffer.allocUnsafe(Number(file.size))
+      for (let offset = 0; offset < bytes.length;) {
+        check?.()
+        const { bytesRead } = await handle.read(bytes, offset, Math.min(256 * 1024, bytes.length - offset))
+        ensure(bytesRead > 0, 'O arquivo foi truncado.')
+        offset += bytesRead
+      }
+      ensure(before === version(await handle.stat({ bigint: true })) && before === version(await inspect(path)))
+      check?.()
+      return await add(basename(path), bytes)
     } finally { await handle.close() }
   }
 
@@ -87,22 +110,30 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
 
   async function filePath(relativePath: unknown) {
     const path = await safePath(relativePath)
-    if (!(await stat(path)).isFile()) throw new Error('Selecione um arquivo.')
+    if (!(await inspect(path)).isFile()) throw new Error('Selecione um arquivo.')
     return path
   }
 
-  async function digest(path: string) {
+  async function digest(path: string, check: () => void) {
+    check()
     const hash = createHash('sha256')
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const entry = await inspect(path)
+    ensure(entry.isFile(), 'Arquivo inválido.')
+    const before = version(entry)
+    const handle = await open(path, noFollow)
     try {
-      if (!(await handle.stat()).isFile()) throw new Error('Arquivo inválido.')
-      for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk)
+      ensure(before === version(await handle.stat({ bigint: true })))
+      for await (const chunk of handle.createReadStream({ autoClose: false })) {
+        check()
+        hash.update(chunk)
+      }
+      ensure(before === version(await handle.stat({ bigint: true })) && before === version(await inspect(path)))
     } finally { await handle.close() }
     return hash.digest('hex')
   }
 
   return {
-    cached, filePath,
+    cached, filePath, manager, cancelDuplicates,
     async chooseAttachments() {
       const selected = await getDialog({ title: 'Selecionar anexos', properties: ['openFile', 'multiSelections'] })
       const files: DraftFile[] = []
@@ -121,7 +152,12 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
       const selected = await getDialog({ title: 'Escolher pasta de mídia', properties: ['openDirectory'] })
       if (!selected.filePaths[0]) return
       const path = await realpath(selected.filePaths[0])
-      await writeFile(config, JSON.stringify(path), { mode: 0o600 })
+      ensure(permitted(path) && (await inspect(path)).isDirectory(), 'Escolha uma pasta separada dos dados do aplicativo.')
+      const tmp = config + '-' + randomUUID()
+      await writeFile(tmp, JSON.stringify(path), { mode: 0o600, flag: 'wx', flush: true })
+      await rename(tmp, config)
+      cancelDuplicates()
+      manager.invalidate()
       approvedRoot = path
       return basename(path) || path
     },
@@ -134,119 +170,118 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
       }
     },
     async clear() {
-      approvedRoot = undefined
       await unlink(config).catch(error => { if (error?.code !== 'ENOENT') throw error })
-    },
-    async list(relativePath: unknown, offset: unknown, search: unknown, sort: unknown, prioritized: unknown, tagged: unknown) {
-      const path = await safePath(relativePath)
-      const directory = relativeParts(relativePath).join('/')
-      const start = typeof offset === 'number' && Number.isSafeInteger(offset) ? Math.max(0, offset) : 0
-      const query = typeof search === 'string' ? search.toLocaleLowerCase('pt-BR').slice(0, 200) : ''
-      const stringPaths = (value: unknown) => Array.isArray(value)
-        ? value.slice(0, 10000).filter((item): item is string => typeof item === 'string' && item.length < 1200) : []
-      const preferred = new Map(stringPaths(prioritized).map((item, index) => [item, index]))
-      const tagMatches = Array.isArray(tagged) ? new Set(stringPaths(tagged)) : undefined
-      const relativeEntry = (name: string) => [directory, name].filter(Boolean).join('/')
-      const entries = (await readdir(path, { withFileTypes: true })).filter(entry =>
-        (entry.isDirectory() || (entry.isFile() && (!tagMatches || tagMatches.has(relativeEntry(entry.name)))))
-          && entry.name.toLocaleLowerCase('pt-BR').includes(query))
-      entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory())
-        || (preferred.get(relativeEntry(a.name)) ?? Infinity) - (preferred.get(relativeEntry(b.name)) ?? Infinity)
-        || a.name.localeCompare(b.name, 'pt-BR'))
-      const details = async (entry: typeof entries[number]): Promise<LocalEntry | undefined> => {
-        const item = await lstat(join(path, entry.name)).catch(() => undefined)
-        if (!item || item.isSymbolicLink()) return
-        const rel = relativeEntry(entry.name)
-        const mime = mimeByExtension[extension(entry.name)] ?? ''
-        const preview = !item.isDirectory() && /^(?:image\/(?!svg)|video\/)/.test(mime)
-          ? 'chan-file://library/' + rel.split('/').map(encodeURIComponent).join('/') : undefined
-        return { name: entry.name, relative: rel, directory: item.isDirectory(), size: item.size, modified: item.mtimeMs, preview }
-      }
-      const page = entries.slice(start, start + 80)
-      let rows: LocalEntry[] = []
-      if (sort === 'size' || sort === 'date') {
-        for (let i = 0; i < entries.length; i += 80) {
-          rows.push(...(await Promise.all(entries.slice(i, i + 80).map(details))).filter(row => row !== undefined))
-        }
-        rows.sort((a, b) => Number(b.directory) - Number(a.directory)
-          || (sort === 'size' ? b.size - a.size : b.modified - a.modified) || a.name.localeCompare(b.name, 'pt-BR'))
-        rows = rows.slice(start, start + 80)
-      } else rows = (await Promise.all(page.map(details))).filter(row => row !== undefined)
-      const base = await root()
-      return { root: basename(base) || base, rootId: createHash('sha256').update(base).digest('hex'), entries: rows, more: start + 80 < entries.length }
+      cancelDuplicates()
+      manager.invalidate()
+      approvedRoot = undefined
     },
     async duplicates(directory: unknown) {
-      const path = await safePath(directory)
-      const candidates = new Map<number, string[]>()
-      for (const entry of await readdir(path, { withFileTypes: true })) {
-        if (!entry.isFile()) continue
-        const info = await lstat(join(path, entry.name)).catch(() => undefined)
-        if (!info?.isFile()) continue
-        const group = candidates.get(info.size) ?? []
-        group.push(entry.name)
-        candidates.set(info.size, group)
-      }
-      const duplicates: string[][] = []
-      for (const sameSize of candidates.values()) {
-        if (sameSize.length < 2) continue
-        const contents = new Map<string, string[]>()
-        for (const name of sameSize) {
-          try {
-            const fingerprint = await digest(await filePath([...relativeParts(directory), name].join('/')))
-            const group = contents.get(fingerprint) ?? []
-            group.push(name)
-            contents.set(fingerprint, group)
-          } catch { /* Arquivo removido ou indisponível. */ }
+      cancelDuplicates()
+      const job = new AbortController()
+      duplicateJob = job
+      const token = manager.current()
+      const check = () => ensure(!job.signal.aborted && token === manager.current(), 'Verificação cancelada.')
+      try {
+        const path = await safePath(directory)
+        const stamp = version(await inspect(path))
+        const candidates = new Map<number, string[]>()
+        for (const entry of await readdir(path, { withFileTypes: true })) {
+          check()
+          if (!entry.isFile()) continue
+          const info = await lstat(join(path, entry.name)).catch(() => undefined)
+          if (!info?.isFile()) continue
+          const group = candidates.get(info.size) ?? []
+          group.push(entry.name)
+          candidates.set(info.size, group)
         }
-        duplicates.push(...[...contents.values()].filter(group => group.length > 1))
-      }
-      return duplicates
+        const duplicates: string[][] = []
+        for (const sameSize of candidates.values()) {
+          if (sameSize.length < 2) continue
+          const contents = new Map<string, string[]>()
+          for (const name of sameSize) {
+            check()
+            try {
+              const fingerprint = await digest(join(path, validFilename(name)), check)
+              const group = contents.get(fingerprint) ?? []
+              group.push(name)
+              contents.set(fingerprint, group)
+            } catch { check() /* Arquivo removido ou indisponível. */ }
+          }
+          duplicates.push(...[...contents.values()].filter(group => group.length > 1))
+        }
+        ensure(stamp === version(await inspect(path)))
+        check()
+        return duplicates
+      } finally { if (duplicateJob === job) duplicateJob = undefined }
     },
-    async attach(relativePaths: unknown) {
+    async attach(relativePaths: unknown, token: unknown, versions: unknown) {
+      await manager.assertRoot(token)
       if (!Array.isArray(relativePaths) || relativePaths.length > 24) throw new Error('Seleção inválida.')
+      ensure(versions && typeof versions === 'object')
       const files: DraftFile[] = []
-      for (const path of relativePaths) files.push(await addPath(await filePath(path)))
+      for (const path of relativePaths) {
+        ensure(token === manager.current())
+        ensure(typeof path === 'string' && Object.hasOwn(versions, path))
+        const expected = (versions as Record<string, unknown>)[path]
+        ensure(typeof expected === 'string')
+        files.push(await addPath(await filePath(path), () => ensure(token === manager.current()), expected))
+      }
+      ensure(token === manager.current())
       return files
     },
-    async save(directory: unknown, url: unknown, name: unknown) {
+    async save(directory: unknown, url: unknown, name: unknown, token: unknown = manager.current(), destinationVersion?: unknown) {
+      await manager.assertRoot(token)
       const target = await safePath(directory)
-      const filename = validFilename(name)
+      const folder = await inspect(target)
+      if (destinationVersion !== undefined) ensure(version(folder) === destinationVersion)
+      const parentId = identity(folder)
+      const check = () => ensure(token === manager.current())
+      const original = validFilename(name)
+      ensure(!await existing(join(target, original)), 'Já existe um arquivo com esse nome.')
+      check()
       const received = await download(url)
+      const format = (name: string) => extension(name).replace(/^jpeg$/, 'jpg')
+      const filename = format(original) === format(received.filename) && !/[\u202a-\u202e\u2066-\u2069]/.test(original)
+        ? original : validFilename(received.filename)
+      ensure(parentId === identity(await inspect(target)))
+      check()
       const key = createHash('sha256').update(received.bytes).digest('hex')
       for (const entry of await readdir(target, { withFileTypes: true })) {
+        check()
         if (!entry.isFile()) continue
         const path = join(target, entry.name)
         const info = await lstat(path).catch(() => undefined)
-        if (info?.isFile() && info.size === received.bytes.length && await digest(path).catch(() => '') === key) {
+        if (info?.isFile() && info.size === received.bytes.length && await digest(path, check).catch(() => '') === key) {
           throw new Error('Arquivo duplicado: ' + entry.name)
         }
       }
       if (await safePath(directory) !== target) throw new Error('A pasta escolhida mudou. Confirme o destino e tente novamente.')
       const dest = join(target, filename)
-      await writeFile(dest, received.bytes, { flag: 'wx' }).catch(error => {
-        if (error?.code === 'EEXIST') throw new Error('Já existe um arquivo com esse nome.')
-        throw error
-      })
+      const temporary = join(target, '.sapodesk-' + randomUUID() + '.part')
+      const handle = await anchored(temporary, parentId, check, at => open(at, 'wx', 0o600))
+      try {
+        const id = identity(await handle.stat({ bigint: true }))
+        try {
+          ensure(parentId === identity(await inspect(target)))
+          check()
+          await handle.writeFile(received.bytes)
+          await handle.sync()
+          ensure(await digest(temporary, check) === key, 'Gravação incompleta.')
+          await exclusiveMove(temporary, dest, id, parentId, check)
+        } catch (e) {
+          await anchored(temporary, parentId, check, async at => {
+            if (identity(await lstat(at, { bigint: true })) === id) await unlink(at)
+          }).catch(() => { /* A pasta ou o arquivo mudaram. Conservar os dados. */ })
+          throw e
+        }
+      } finally { await handle.close() }
       return filename
     },
-    async createFolder(directory: unknown, name: unknown) {
-      await mkdir(join(await safePath(directory), validFilename(name)))
-    },
-    async rename(relativePath: unknown, name: unknown) {
-      const source = await filePath(relativePath)
-      const filename = validFilename(name)
-      const destination = join(dirname(source), filename)
-      if (destination === source) return relativeParts(relativePath).join('/')
-      await link(source, destination).catch(error => {
-        if (error?.code === 'EEXIST') throw new Error('Já existe um arquivo com esse nome.')
-        throw error
-      })
-      try { await unlink(source) } catch (error) { await unlink(destination).catch(() => {}); throw error }
-      return [...relativeParts(relativePath).slice(0, -1), filename].join('/')
-    },
     async open(relativePath: unknown) {
+      const token = manager.current()
       const path = await safePath(relativePath)
-      if (!(await stat(path)).isDirectory()) throw new Error('Selecione uma pasta.')
+      if (!(await inspect(path)).isDirectory()) throw new Error('Selecione uma pasta.')
+      ensure(token === manager.current())
       if (await shell.openPath(path)) throw new Error('Não foi possível abrir o gerenciador de arquivos.')
     },
   }

@@ -284,7 +284,14 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   const metadata = [file.format && !server.toLowerCase().endsWith('.' + file.format) ? file.format.toUpperCase() : '',
     formatBytes(file.size), file.width && file.height ? file.width + ' × ' + file.height : '',
     durationLabel(duration), file.spoiler ? 'Spoiler' : ''].filter(Boolean).join(', ')
-  return <figure className={'attachment' + (showOriginal && ready ? ' expanded' : '')}
+  return <figure draggable={!!save && !hideImages && (!file.spoiler || expanded)}
+    onDragStart={event => {
+      if (!save || hideImages || (file.spoiler && !expanded)) return
+      event.dataTransfer.clearData()
+      event.dataTransfer.effectAllowed = 'copy'
+      event.dataTransfer.setData('application/x-sapo-post', JSON.stringify({ url: file.url, name: original }))
+    }}
+    className={'attachment' + (showOriginal && ready ? ' expanded' : '')}
     style={{ '--thumb-width': (reservedWidth ?? limit) + 'px' } as CSSProperties}>
     <figcaption className="media-caption">
       <span className="caption-text">

@@ -958,24 +958,12 @@ details summary { cursor: pointer; color: var(--accent); }
 .navigation-note { margin: 2px 4px; font-size: 11px; color: var(--muted); }
 
 /* Media Library, Settings & Managers */
-.library-toolbar, .library-search, .breadcrumbs, .breadcrumbs > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
-.library-toolbar, .library-search { margin-bottom: 6px; }
-.breadcrumbs { flex: 1 1 160px; overflow-wrap: anywhere; }
-.breadcrumbs .text-link[aria-current=page] { color: var(--text); text-decoration: none; }
-.library-search .search-field { flex: 1 1 150px; max-width: 320px; }
-.library-destination { margin-left: auto; }
-.library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 7px; margin: 6px 0; }
-.library-file { position: relative; min-width: 0; border-radius: 5px; background: var(--card); }
-.library-select, .library-folder { display: grid; gap: 2px; width: 100%; color: var(--secondary); text-align: left; min-width: 0; padding: 5px; }
-.library-file strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 21px; }
-.library-file small { color: var(--muted); }
-.library-thumbnail { display: grid; place-items: center; position: relative; border-radius: 4px; overflow: hidden; background: var(--field); width: 100%; aspect-ratio: 1.45; color: var(--muted); }
-.library-thumbnail img, .library-thumbnail video { width: 100%; height: 100%; object-fit: contain; }
-.library-thumbnail > .glyph { font-size: 24px; }
-.library-inspect { display: block; width: 100%; padding: 4px; }
-.library-file-actions { position: absolute; top: 6px; right: 6px; background: var(--nav); border-radius: 4px; }
-.selected-file { background: var(--selected); outline: 1px solid var(--accent); outline-offset: -1px; }
-.selection-mark { position: absolute; left: 5px; top: 5px; background: var(--accent); color: var(--accent-text); border-radius: 3px; padding: 0 4px; font-weight: 700; }
+.manager.library[hidden], .catalog-pane[hidden] { display: none; }
+.draft-choice {
+  position: absolute; inset: 8px 8px auto auto; z-index: 15; display: grid;
+  gap: 6px; padding: 12px; background: var(--nav); border: 1px solid var(--line);
+  box-shadow: 0 8px 26px #0007; border-radius: 5px; max-height: 80%; overflow-y: auto;
+}
 
 .settings-content { max-width: 780px; padding: 10px 16px 52px; }
 .settings-group { border-bottom: 1px solid var(--line); padding: 10px 0; }

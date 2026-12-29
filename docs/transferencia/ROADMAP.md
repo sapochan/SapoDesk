@@ -9,7 +9,7 @@
 | 03 | Catálogo, abas, leitura, citações, favoritos, atualização | Núcleo implementado; complemento de UX e validação em 04.2/08. F-NAV, F-QUO, F-UPD, F-PREV. |
 | 04 | Compositor, rascunhos, postagem oficial, biblioteca, nomes de saída, histórico próprio | Núcleo implementado; envio real por fluxo antigo confirmado posteriormente; paridade e evolução na 04.2. F-PUB, F-CMP, F-FMT, F-OPT, F-ATT, F-INSP, F-NAME, F-LIB. |
 | 04.1 | Refinamento visual inicial | Implementado e visto em uso, não corresponde ao SVG final. F-UI. |
-| **04.2** | **Sessão, mídia, interface e paridade funcional** | A a C.1 consolidados. C.2, D, D.1, D.2, D.3, D.4 e D.4.1 implementados localmente. Aceite visual e verificação real dos fluxos externos pendentes. |
+| **04.2** | **Sessão, mídia, interface e paridade funcional** | A a C.1 consolidados. C.2, D, D.1, D.2, D.3, D.4, D.4.1 e E implementados localmente. Aceite visual e verificação real dos fluxos externos pendentes. |
 | 05–06 | Arquivamento/persistência offline e pesquisa de imagens/GIFs | Planejado: F-ARC, F-RET, F-SAVE, F-SEARCH. Infra compartilhada de cache/rede/persistência antes de depender dela. |
 | 07 | Suíte multimídia, galeria, anexos e biblioteca local avançada | Planejado com núcleo de anexos já presente: F-EDIT, F-IMG, F-VID, F-GIF, F-NAME, F-GAL, F-LIB2 e F-INSP. Não implementar modelos ainda. |
 | 08 | Filtros simples, Watchlist, overboard, organização e notificações completas | Planejado/parcial: F-FILT, F-WATCH, F-OVR, F-NOT, F-NAV, F-SET (organização). NSFW movido para 12. |
@@ -36,6 +36,7 @@ Os lotes abaixo registram a sequência histórica. Retomar pelo aceite do R-042D
 | R-042D.3 | [Resposta na Board, expansão, citações e mascote](../04.2-paridade-d3.md). Em aceite visual, fluxos oficiais pendentes. |
 | R-042D.4 | [Revisão de leitura](../04.2-leitura-d4.md). Aceite visual e real pendente. Abertura de URLs externas e custo da expansão longa permanecem em avaliação separada. Gerenciador /b/ folder em lote próprio. |
 | R-042D.4.1 | [Capas automáticas, anexos e links externos](../04.2-capas-d41.md). Em aceite. Revisar [riscos e caminhos](../04.2-checkpoint-d41.md), abertura pelo sistema, montagem longa e fluxos oficiais. |
+| R-042E | [Gerenciador local, integridade de rascunhos e ocultação](../04.2-folder.md). Em aceite. Validar integração com o desktop e apresentação física. |
 
 O adiamento de F-SES era uma proposta anterior a `05102ae`. Falta observar o ciclo oficial ao vivo. Preenchimento assistido segue adiado. Watchlist e acompanhamento ampliado ficam na fase 08. Temas completos permanecem na 09.
 

@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4 e R-042D.4.1 na árvore local, sem commit. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
+**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, base `f0fdebb`. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1 e R-042E na árvore local, sem commit. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
 
 ## Legenda de evidência
 
@@ -66,7 +66,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-TREE | I, VF/VU Electron | Checkbox único rotulado **Modo árvore** no cabeçalho do fio; `Recolher ramos · Expandir` alinhado à direita da linha de estatísticas somente quando ativo; isolamento de cadeia e preservação de âncora de leitura. |
 | F-MEDIA | I/P, VF, VU, VR delimitada | Três capas reais da /b/ validadas anteriormente. Em D.4.1, intervalo em #5190 corrigido e medido no Electron. Originais simultâneos, alternativa JPEG, cancelamento e seek WebM/MP4 testados localmente. R-042D verificou dimensões, fluxo e reprodução por clique, inclusive durante atualização. Pendente recuperação da sessão ao vivo e reprodução dos originais no servidor. |
 | F-ATT / F-INSP | I/P, VF/VU | Múltiplos sufixos/remoção/metadata parser testados; main tem copiar URL/nome, abrir, download/reuso, App oculta/restaura; relatada inspeção de cópia de saída e local. Conferir cada metadado, multi, spoiler, reordenação, formatos e casos de erro. |
-| F-LIB | I, VF/VU Electron | Seletor nativo do sistema por padrão (`attach-source = native`); `/b/ folder` opt-in em Configurações → Anexos e mídias com atalhos na rail, compositor e anexos exibidos somente quando há pasta configurada, botões `−`/`+` de miniatura e desativação sem apagar originais. Extensões avançadas na Fase 07 (`F-LIB2`). |
+| F-LIB | I, VF/VU Electron | Seletor nativo do sistema por padrão (`attach-source = native`); `/b/ folder` opt-in em Configurações → Anexos e mídias com atalhos na rail, compositor e anexos exibidos somente quando há pasta configurada, botões `−`/`+` de miniatura e desativação sem apagar originais. O [gerenciador em R-042E](../04.2-folder.md) foi exercitado com dados sintéticos. Arraste externo entre processos e lixeira do sistema seguem em aceite. |
 | F-EMB | I, VF, VU Electron | D.4.1 habilita capas ao faltar a preferência. A instalação que gravou false precisa ativá-las nos ajustes. JPEG externo confirmado no leitor. Modos Arquivo e Embutir exclusivos no envio com preservação do rascunho inativo. A fixture cobre submissão, URLs e isolamento do player. Reprodução de áudio/vídeo com os provedores ao vivo segue pendente. |
 | F-STATS | I, VF, VU Electron | Estatísticas neutras, restauração de ocultações e preferência global de imagens em Configurações. Fixture cobre ocultação global e comportamento de spoiler na prévia. |
 | F-UPD | I, VF, VU Electron | Agendamento comum com fila, intervalos e pausa por tipo, contador, manual, ETag, Retry-After, backoff, novidades e leitura por post. Testes com relógio controlado e ciclos reais de 15/30 s em Electron com IPC simulado. |
@@ -80,7 +80,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-EDIT / F-IMG / F-VID / F-GIF | Planejadas/? | Referências HTML, não código real. Não há validação de edição/exportação, pipeline/codec/licença; IA somente na fase 12. |
 | F-NAME | I/P, VF | Fase 04 nomes individuais/lote e preview, teste de formato real, aleatório/sequencial e sanitização; conferir todos métodos e overrides. |
 | F-GAL | P | Inline existente; galeria avançada, comparação, PiP/player externo e lote não comprovados. |
-| F-LIB2 | P | Núcleo local relatado; salvar clipboard/frame e extensões de galeria não demonstrados. |
+| F-LIB2 | I/P, VF | Organização dentro da raiz antecipada em R-042E por autorização do usuário. salvar clipboard/frame e extensões de galeria não demonstrados. |
 | F-FILT | P/? | Ocultação manual básica presente; duas listas simplificadas e ocultação por ID inteiro no fio não comprovadas. Não implementar engine descartada. |
 | F-NSFW / F-AI | Planejadas | Última fase funcional, nenhum modelo validado. |
 | F-WATCH / F-OVR | Planejadas/P | Favoritos, abas e avisos persistentes de board/fio presentes. Watchlist completa, renomeação local, overboard, split e paleta ficam para fase posterior. |
@@ -102,7 +102,8 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 8. **R-042D.3 local.** 78/78, tipos, build, diff, cinco integrações Electron e benchmark. VF e VU local para resposta e expansão na Board, semântica das citações e JPEG da rail. Galeria temporária em `/tmp/SapoDesk-R042D3/index.html` e `/tmp/SapoDesk-R042D3.zip`. O GET isolado de /teste/ retornou 302 para a verificação. Sem envio ou exclusão no servidor. Ver [matriz, limites e roteiro](../04.2-paridade-d3.md).
 9. **R-042D.4 local.** [Ajustes de leitura](../04.2-leitura-d4.md) e [desempenho](../04.2-desempenho-d4.md). 78/78 e integrações com perfis temporários. Revisar o editor estreito com dois anexos e a fluidez da Board expandida. A verificação real permanece pendente. O gerenciador /b/ folder segue em lote próprio.
 10. **R-042D.4.1 local.** 83/83, tipos, build, ambos os diffs e integrações Electron. [Capas e links](../04.2-capas-d41.md), [espaçamento](../04.2-anexos-d41.md) e [medições](../04.2-desempenho-d41.md). Um JPEG público decodificado em perfil isolado. Navegador substituído por coletor de chamadas. Galeria temporária em `/tmp/SapoDesk-R042D41/index.html`.
-11. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
+11. **R-042E local.** [Operações em disco, testes, medições e ponto de retorno](../04.2-folder.md). Aceite central exercitado em Electron headless. Rascunho sob quota e ocultação por identidade corrigidos. A pasta de testes, a sessão e os posts são sintéticos.
+12. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
 
 ## Checklist de aceite da fase 04.2
 

@@ -1,5 +1,6 @@
+import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
-import type { DeletionTarget, Draft, DraftFile, FormOptions, LocalListing, PostingEvent, PostingTarget } from './composer'
+import type { DeletionTarget, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
 
 export interface Board {
   code: string
@@ -104,7 +105,7 @@ export interface LibraryStatus {
   name?: string
 }
 
-export interface ChanClient {
+export interface ChanClient extends FileClient {
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
@@ -134,11 +135,8 @@ export interface ChanClient {
   chooseLibrary(): Promise<Result<string | undefined>>
   libraryStatus(): Promise<Result<LibraryStatus>>
   clearLibrary(): Promise<Result<void>>
-  listLibrary(relative: string, offset: number, search: string, sort: string, prioritized?: string[], tagged?: string[]): Promise<Result<LocalListing>>
   libraryDuplicates(relative: string): Promise<Result<string[][]>>
-  attachLibrary(relative: string[]): Promise<Result<DraftFile[]>>
-  saveLibrary(relative: string, url: string, name: string): Promise<Result<string>>
-  createFolder(relative: string, name: string): Promise<Result<void>>
-  renameLibrary(relative: string, name: string): Promise<Result<string>>
+  attachLibrary(relative: string[], token: string, versions: Record<string, string>): Promise<Result<DraftFile[]>>
+  saveLibrary(relative: string, url: string, name: string, token?: string, destinationVersion?: string): Promise<Result<string>>
   openLibrary(relative: string): Promise<Result<void>>
 }

@@ -75,6 +75,9 @@ export function App() {
   const [youtubeCovers, setYoutubeCovers] = useLocal('youtube-covers', true, false)
   const [animateGif, setAnimateGif] = useLocal('animate-gif', true)
   const [undoMedia, setUndoMedia] = useState<string[]>([])
+  const [visitedLibrary, setVisitedLibrary] = useState(false)
+  const [choosingDraft, chooseDraft] = useState(false)
+  const [libraryOwner, setLibraryOwner] = useState<string>()
   const [libraryTarget, setLibraryTarget] = useState<Target>()
   const [mediaFolder, setMediaFolder] = useLocal('library-location', '')
   const [revisions, setRevisions] = useState<Record<string, number>>({})
@@ -532,9 +535,19 @@ export function App() {
     open({ board: quote.board, threadId: quote.threadId }, background, quote.postId)
   }
 
+  const currentDraft = libraryOwner && !tabs.some(tab => tabKey(tab) === libraryOwner) ? undefined : libraryTarget
+  function selectDraft(target?: Target) {
+    chooseDraft(false)
+    setLibraryTarget(target)
+    const owner = target && (tabs.find(tab => tabKey(tab) === tabKey(target)) ??
+      tabs.find(tab => tab.board === target.board && tab.threadId === undefined))
+    setLibraryOwner(owner && tabKey(owner))
+    if (target) void composer.loadOptions(target)
+  }
   function library(target?: Target) {
     const fallback = activeTab ?? (effectiveCatalogBoard ? { board: effectiveCatalogBoard } : undefined)
-    setLibraryTarget(target ?? fallback)
+    selectDraft(target ?? fallback)
+    setVisitedLibrary(true)
     setManager('media')
   }
 
@@ -788,6 +801,12 @@ export function App() {
             aria-current={manager === key ? 'page' : undefined}
             aria-label={label}
             title={label}
+            onDragOver={event => {
+              if (key === 'media' && event.dataTransfer.types.includes('application/x-sapo-post')) {
+                event.preventDefault()
+                if (manager !== 'media') library()
+              }
+            }}
             onClick={() => key === 'media' ? library() : setManager(current => current === key ? undefined : key)}>
             <Icon name={'rail-' + icon} />
             <span>{key === 'settings' ? 'Ajustes' : label}</span>
@@ -895,9 +914,9 @@ export function App() {
           </div>
         </>, document.body)}
 
-        <div className={'three-pane-body' + (catalogCollapsed ? ' catalog-hidden' : '')}
+        <div className={'three-pane-body' + (catalogCollapsed || manager === 'media' ? ' catalog-hidden' : '')}
           style={{ '--catalog-width': `${catalogWidth}px` } as CSSProperties}>
-          {!catalogCollapsed && <aside className="catalog-pane" aria-label="Catálogo lateral">
+          {!catalogCollapsed && <aside hidden={manager === 'media'} className="catalog-pane" aria-label="Catálogo lateral">
             <header className="catalog-pane-header">
               <button
                 type="button"
@@ -992,13 +1011,27 @@ export function App() {
           <main className="reader-pane">
             {manager === 'notifications' && <Notifications animateGif={animateGif} inbox={inbox} setInbox={setInbox} follow={follow}
               visible={canPreview} mediaHidden={mediaHidden} close={() => setManager(undefined)} />}
-            {manager === 'media' && <MediaLibrary
+            {manager === 'media' && choosingDraft && <div className="draft-choice" role="dialog" aria-label="Escolha o rascunho">
+              <strong>Escolha o rascunho</strong>
+              {ordered.map(tab => <button key={tabKey(tab)} className="secondary" onClick={() => selectDraft(tab)}>{labelFor(tab)}</button>)}
+              {effectiveCatalogBoard && !ordered.some(tab => tab.board === effectiveCatalogBoard && !tab.threadId) && <button onClick={() => selectDraft({ board: effectiveCatalogBoard })}>Novo fio em /{effectiveCatalogBoard}/</button>}
+              <button autoFocus className="ghost" onClick={() => chooseDraft(false)}>Cancelar</button>
+            </div>}
+            {visitedLibrary && <MediaLibrary
+              visible={manager === 'media'} autoGif={animateGif} chooseTarget={() => chooseDraft(true)}
+              options={currentDraft && composer.options[tabKey(currentDraft)]}
+              existingFiles={currentDraft && composer.drafts.get(tabKey(currentDraft)).files.length}
               close={() => setManager(undefined)}
               folder={mediaFolder}
               setFolder={setMediaFolder}
-              destination={libraryTarget ? labelFor(libraryTarget) : undefined}
+              destination={currentDraft ? labelFor(currentDraft) : undefined}
               onConfigured={name => { composer.setLibraryConfigured(true); composer.setLibraryName(name) }}
-              add={files => { if (libraryTarget) { composer.append(libraryTarget, files); composer.activate(libraryTarget, true, auxKey === tabKey(libraryTarget)) } }}
+              add={files => {
+                if (!currentDraft) return
+                composer.append(currentDraft, files)
+                if (libraryOwner) setActive(libraryOwner)
+                composer.activate(currentDraft, true, auxKey === tabKey(currentDraft) || libraryOwner !== tabKey(currentDraft))
+              }}
             />}
 
             {manager === 'settings' && <section className="manager settings" ref={managerViewportRef}>

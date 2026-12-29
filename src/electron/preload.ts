@@ -1,7 +1,41 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ChanClient } from '../shared/domain'
 
+// O renderer não recebe nem fornece caminhos nativos. Consumir o gesto uma única vez.
+let drop: string[] = []
+window.addEventListener('drop', event => {
+  drop = []
+  if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest('.library')) return
+  const paths = Array.from(event.dataTransfer?.files ?? [], file => webUtils.getPathForFile(file)).filter(Boolean)
+  drop = paths
+  setTimeout(() => { if (drop === paths) drop = [] }, 0)
+}, true)
+
 const api: ChanClient = {
+  scanLibrary: (...args) => ipcRenderer.invoke('chan:scan', ...args),
+  releaseLibrary: () => ipcRenderer.invoke('chan:release-library'),
+  cancelDuplicates: () => ipcRenderer.invoke('chan:cancel-duplicates'),
+  cancelScan: panel => ipcRenderer.invoke('chan:cancel-scan', panel),
+  operate: (token, op) => ipcRenderer.invoke('chan:operate', token, op),
+  dropFiles: (token, destination, version) => {
+    const paths = drop
+    drop = []
+    if (!paths.length) return Promise.resolve({ ok: false, error: 'Solte arquivos locais do sistema.' })
+    return ipcRenderer.invoke('chan:drop-files', token, destination, paths, version)
+  },
+  revealFile: (token, path) => ipcRenderer.invoke('chan:reveal', token, path),
+  copyPaths: (token, paths) => ipcRenderer.invoke('chan:copy-paths', token, paths),
+  cancelOperation: () => ipcRenderer.invoke('chan:cancel-operation'),
+  onProgress: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof handler>[0]) => handler(value)
+    ipcRenderer.on('chan:file-progress', listener)
+    return () => { ipcRenderer.removeListener('chan:file-progress', listener) }
+  },
+  onFilesChanged: handler => {
+    const listener = () => handler()
+    ipcRenderer.on('chan:files-changed', listener)
+    return () => { ipcRenderer.removeListener('chan:files-changed', listener) }
+  },
   validateBoard: code => ipcRenderer.invoke('chan:validate-board', code),
   discover: () => ipcRenderer.invoke('chan:discover'),
   catalog: board => ipcRenderer.invoke('chan:catalog', board),
@@ -39,12 +73,9 @@ const api: ChanClient = {
   chooseLibrary: () => ipcRenderer.invoke('chan:choose-library'),
   libraryStatus: () => ipcRenderer.invoke('chan:library-status'),
   clearLibrary: () => ipcRenderer.invoke('chan:clear-library'),
-  listLibrary: (path, offset, query, sort, prioritized, tagged) => ipcRenderer.invoke('chan:list-library', path, offset, query, sort, prioritized, tagged),
   libraryDuplicates: path => ipcRenderer.invoke('chan:library-duplicates', path),
-  attachLibrary: paths => ipcRenderer.invoke('chan:attach-library', paths),
-  saveLibrary: (path, url, name) => ipcRenderer.invoke('chan:save-library', path, url, name),
-  createFolder: (path, name) => ipcRenderer.invoke('chan:mkdir-library', path, name),
-  renameLibrary: (path, name) => ipcRenderer.invoke('chan:rename-library', path, name),
+  attachLibrary: (paths, token, versions) => ipcRenderer.invoke('chan:attach-library', paths, token, versions),
+  saveLibrary: (...args) => ipcRenderer.invoke('chan:save-library', ...args),
   openLibrary: path => ipcRenderer.invoke('chan:open-library', path),
 }
 

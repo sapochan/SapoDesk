@@ -1,6 +1,5 @@
 import { embedLink, parseEmbed } from '../shared/embed'
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron'
-import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
@@ -12,6 +11,7 @@ import { createManualSessionFetch, isolatedCoverFetch, mediaHandler, youtubeCove
 import { createDownloads } from './downloads'
 import { openCommentLink } from './comment-links'
 import { extension, mimeByExtension } from '../shared/composer'
+import { version, noFollow } from './file-tree'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
 import { createPosting } from './posting'
@@ -303,12 +303,18 @@ void app.whenReady().then(() => {
   register('chan:choose-library', library.chooseLibrary)
   register('chan:library-status', library.status)
   register('chan:clear-library', library.clear)
-  register('chan:list-library', library.list)
+  register('chan:scan', library.manager.scan)
+  register('chan:release-library', async () => { library.cancelDuplicates(); await library.manager.release() })
+  register('chan:cancel-scan', library.manager.cancelScan)
+  register('chan:cancel-duplicates', async () => library.cancelDuplicates())
+  register('chan:operate', library.manager.operate)
+  register('chan:drop-files', library.manager.drop)
+  register('chan:cancel-operation', async () => { library.cancelDuplicates(); await library.manager.cancel() })
+  register('chan:reveal', library.manager.reveal)
+  register('chan:copy-paths', library.manager.copyPaths)
   register('chan:library-duplicates', library.duplicates)
   register('chan:attach-library', library.attach)
   register('chan:save-library', library.save)
-  register('chan:mkdir-library', library.createFolder)
-  register('chan:rename-library', library.rename)
   register('chan:open-library', library.open)
   register('chan:validate-board', code => adapter.validateBoard(boardCode(code)))
   register('chan:discover', () => adapter.discover())
@@ -339,7 +345,7 @@ void app.whenReady().then(() => {
   protocol.handle('chan-file', async request => {
     try {
       const url = new URL(request.url)
-      if (request.method !== 'GET' || url.username || url.password || url.search || url.hash) return new Response(null, { status: 400 })
+      if (request.method !== 'GET' || url.username || url.password || (url.search && url.host !== 'library') || url.hash) return new Response(null, { status: 400 })
       const parts = url.pathname.slice(1).split('/').map(decodeURIComponent)
       let path: string
       let mime: string
@@ -348,12 +354,20 @@ void app.whenReady().then(() => {
         path = saved.path
         mime = saved.info.mime
       } else if (url.host === 'library' && parts.every(part => !part.includes('/'))) {
+        const revision = url.searchParams.get('v')
+        if (!revision?.startsWith(library.manager.current() + '.')) return new Response(null, { status: 404 })
         path = await library.filePath(parts.join('/'))
         mime = mimeByExtension[extension(path)] ?? ''
       } else return new Response(null, { status: 404 })
       if (!/^(?:image\/(?!svg)|video\/|audio\/)/.test(mime)) return new Response(null, { status: 415 })
-      const input = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      const { size } = await input.stat().catch(async error => { await input.close(); throw error })
+      const input = await open(path, noFollow)
+      const info = await input.stat({ bigint: true }).catch(async error => { await input.close(); throw error })
+      const size = Number(info.size)
+      if (!info.isFile() || (url.host === 'library' &&
+          url.searchParams.get('v') !== library.manager.current() + '.' + version(info))) {
+        await input.close()
+        return new Response(null, { status: 404 })
+      }
       const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '')
       const start = range ? Number(range[1]) : 0
       const end = range?.[2] ? Math.min(size - 1, Number(range[2])) : size - 1
