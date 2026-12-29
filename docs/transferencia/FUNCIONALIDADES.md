@@ -310,6 +310,8 @@ Arquivar fio inteiro, post individual, somente texto ou texto e mídias. Atualiz
 
 ## F-SEARCH — Pesquisa integrada de imagens e GIFs
 
+**R-042H · 29/12/2026.** A entrega atual usa janela própria com grade e prévia dos provedores. Só a preferência de mecanismo é persistida. A busca abre pelo compositor, resposta rápida ou opções de importação da biblioteca. [Fluxos e limites](../04.2-ajustes-funcionais.md#r-042h). Os parágrafos seguintes registram o escopo histórico mais amplo.
+
 Pesquisa por texto, seleção de provedores, alternância Imagens/GIFs, histórico, prévia, importação por URL, busca reversa deliberada, seleção múltipla, tamanho de miniaturas, editor e reutilização de mídia de outros posts. Anexar ao rascunho de origem; salvar na /b/ folder quando configurada ou em destino escolhido. **Sem filtros avançados nem ordenação customizada**. Verificar compatibilidade no momento de anexar; oferecer ajuste no editor. Mostrar origem e falhas. Provedores do HTML são ilustrativos: verificar limites, autenticação, custos e uso autorizado. Validar URLs, restringir acesso local involuntário e downloads/tamanhos, nunca enviar arquivos a terceiros sem ação explícita. Carregar originais sob demanda.
 
 Aba interna, possibilidade de destacar em janela, prévia lateral sob demanda, seleção de Imagens/GIFs e provedor, histórico, URL e tamanho de miniaturas. Não confundir com filtros convencionais da biblioteca local. Opções de Google/Bing/DDG/GIPHY/Tenor dos exemplos não são integrações aprovadas/contratadas; preferir alternativas de uso autorizado sem obrigatoriedade de pagamento.

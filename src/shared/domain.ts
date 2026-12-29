@@ -1,3 +1,4 @@
+import type { InternetClient } from './internet'
 import type { ArchiveClient } from './archive'
 import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
@@ -112,7 +113,7 @@ export interface LibraryStatus {
   name?: string
 }
 
-export interface ChanClient extends FileClient, ArchiveClient {
+export interface ChanClient extends FileClient, ArchiveClient, InternetClient {
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>

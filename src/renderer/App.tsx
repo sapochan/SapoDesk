@@ -1,3 +1,4 @@
+import { InternetImports } from './InternetImports'
 import type { ArchiveEntry } from '../shared/archive'
 import { ArchiveContext } from './ArchiveContext'
 import { ArchiveCenter, ArchiveConfirmation, ArchiveIndicator, ArchiveReader } from './Archives'
@@ -968,8 +969,9 @@ export function App() {
           </button>
         </header>
 
-        {(draftError || verificationPending || notice || undo || undoBoard || !!undoMedia.length) && createPortal(<>
+        {createPortal(<>
           <div className="app-toast-stack" aria-label="Avisos do aplicativo">
+            <InternetImports />
             {draftError && <Toast label="Rascunho pendente" actions={
               <button className="secondary" onClick={() => composer.drafts.flush()}>Tentar salvar novamente</button>}>
               Não foi possível salvar o rascunho. As alterações estão apenas na memória. Libere espaço antes de fechar.
@@ -1101,7 +1103,7 @@ export function App() {
               <button autoFocus className="ghost" onClick={() => chooseDraft(false)}>Cancelar</button>
             </div>}
             {visitedLibrary && <MediaLibrary
-              visible={manager === 'media'} autoGif={animateGif} chooseTarget={() => chooseDraft(true)}
+              searchTarget={currentDraft} visible={manager === 'media'} autoGif={animateGif} chooseTarget={() => chooseDraft(true)}
               options={currentDraft && composer.options[tabKey(currentDraft)]}
               existingFiles={currentDraft && composer.drafts.get(tabKey(currentDraft)).files.length}
               close={() => setManager(undefined)}

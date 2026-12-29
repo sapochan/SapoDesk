@@ -1,3 +1,4 @@
+import { imageImports } from './image-import'
 import { embedLink, parseEmbed } from '../shared/embed'
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron'
 import { open } from 'node:fs/promises'
@@ -96,7 +97,7 @@ function navigateOfficial(window: BrowserWindow, target: string) {
   })
 }
 
-function createWindow() {
+function createWindow(onClose: () => void) {
   const window = new BrowserWindow({
     width: 1200, height: 820, minWidth: 680, backgroundColor: '#12151c',
     webPreferences: { ...isolated, preload: join(__dirname, 'preload.js') },
@@ -105,7 +106,7 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.webContents.on('will-redirect', event => event.preventDefault())
-  window.on('closed', () => { mainWindow = null })
+  window.on('closed', () => { mainWindow = null; onClose() })
   void (development ? window.loadURL(rendererUrl) : window.loadFile(rendererFile)).catch(console.error)
 }
 
@@ -254,6 +255,12 @@ void app.whenReady().then(() => {
     }, archive.resolve)
   const { downloadOriginal } = downloads
   const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
+  const images = imageImports(rendererUrl, () => mainWindow, library, downloads)
+  register('chan:image-search', images.search)
+  register('chan:image-import', images.start)
+  register('chan:image-confirm', images.confirm)
+  register('chan:image-cancel', images.cancel)
+  register('chan:image-save', images.saveDraft)
   siteSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
     if (/^(?:\.)?(?:www\.)?1500chan\.org$/i.test(cookie.domain ?? '')) {
       sessionAccess?.onCookieChanged(removed)
@@ -359,6 +366,7 @@ void app.whenReady().then(() => {
       const parts = url.pathname.slice(1).split('/').map(decodeURIComponent)
       let path: string
       let mime: string
+      if (url.host === 'import') return images.preview(request.url) ?? new Response(null, { status: 404 })
       if (url.host === 'archive') {
         const saved = archive.resolve(request.url)
         path = saved.path
@@ -404,7 +412,7 @@ void app.whenReady().then(() => {
     }
   })
 
-  createWindow()
-  app.on('activate', () => { if (!mainWindow) createWindow() })
+  createWindow(images.close)
+  app.on('activate', () => { if (!mainWindow) createWindow(images.close) })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

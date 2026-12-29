@@ -17,6 +17,28 @@ window.addEventListener('drop', event => {
 }, true)
 
 const api: ChanClient = {
+  hasLocalDrop: () => drop.length > 0,
+  searchImages: input => ipcRenderer.invoke('chan:image-search', input),
+  importImages: (input, sources) => ipcRenderer.invoke('chan:image-import', input, sources),
+  cancelImages: () => ipcRenderer.invoke('chan:image-cancel'),
+  saveDraftImage: id => ipcRenderer.invoke('chan:image-save', id),
+  imageProgress: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof handler>[0]) => handler(value)
+    ipcRenderer.on('chan:image-progress', listener)
+    return () => { ipcRenderer.removeListener('chan:image-progress', listener) }
+  },
+  imageLibrary: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, name: string) => handler(name)
+    ipcRenderer.on('chan:image-library', listener)
+    return () => { ipcRenderer.removeListener('chan:image-library', listener) }
+  },
+  imageAttachment: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, ...args: Parameters<typeof handler>) => {
+      void ipcRenderer.invoke('chan:image-confirm', args[1].id, handler(...args))
+    }
+    ipcRenderer.on('chan:image-attachment', listener)
+    return () => { ipcRenderer.removeListener('chan:image-attachment', listener) }
+  },
   archiveList: query => ipcRenderer.invoke('chan:archive-list', query),
   archiveRead: key => ipcRenderer.invoke('chan:archive-read', key),
   archiveSave: input => ipcRenderer.invoke('chan:archive-save', input),

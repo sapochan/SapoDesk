@@ -67,13 +67,13 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
     return canonical
   }
 
-  async function add(name: unknown, input: Uint8Array): Promise<DraftFile> {
+  async function add(name: unknown, input: Uint8Array, dimensions?: Electron.Size): Promise<DraftFile> {
     const original = validFilename(name)
     if (!input.byteLength || input.byteLength > maxBytes) throw new Error('O arquivo está vazio ou excede 64 MiB.')
     const id = randomUUID()
     const { format, mime, outgoing } = fileFormat(original, input)
-    const image = /^image\/(?:png|jpeg|gif|bmp|webp|avif)$/.test(mime) ? nativeImage.createFromBuffer(Buffer.from(input)) : undefined
-    const size = image && !image.isEmpty() ? image.getSize() : undefined
+    const image = !dimensions && /^image\/(?:png|jpeg|gif|bmp|webp|avif)$/.test(mime) ? nativeImage.createFromBuffer(Buffer.from(input)) : undefined
+    const size = dimensions ?? (image && !image.isEmpty() ? image.getSize() : undefined)
     const info: DraftFile = { id, original, mime, format, outgoing, size: input.byteLength, ...(size ?? {}) }
     await mkdir(cache, { recursive: true, mode: 0o700 })
     await writeFile(dataFile(cache, id), input, { flag: 'wx', mode: 0o600, flush: true })
@@ -132,8 +132,61 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
     return hash.digest('hex')
   }
 
+  async function save(directory: unknown, receive: () => ReturnType<typeof download>, name: unknown, token: unknown = manager.current(), destinationVersion?: unknown) {
+    await manager.assertRoot(token)
+    const target = await safePath(directory)
+    const folder = await inspect(target)
+    if (destinationVersion !== undefined) ensure(version(folder) === destinationVersion)
+    const parentId = identity(folder)
+    const check = () => ensure(token === manager.current())
+    const original = validFilename(name)
+    ensure(!await existing(join(target, original)), 'Já existe um arquivo com esse nome.')
+    check()
+    const received = await receive()
+    const format = (name: string) => extension(name).replace(/^jpeg$/, 'jpg')
+    const filename = format(original) === format(received.filename) && !/[\u202a-\u202e\u2066-\u2069]/.test(original)
+      ? original : validFilename(received.filename)
+    ensure(parentId === identity(await inspect(target)))
+    check()
+    const key = createHash('sha256').update(received.bytes).digest('hex')
+    for (const entry of await readdir(target, { withFileTypes: true })) {
+      check()
+      if (!entry.isFile()) continue
+      const path = join(target, entry.name)
+      const info = await lstat(path).catch(() => undefined)
+      if (info?.isFile() && info.size === received.bytes.length && await digest(path, check).catch(() => '') === key) {
+        throw new Error('Arquivo duplicado: ' + entry.name)
+      }
+    }
+    if (await safePath(directory) !== target) throw new Error('A pasta escolhida mudou. Confirme o destino e tente novamente.')
+    const dest = join(target, filename)
+    const temporary = join(target, '.sapodesk-' + randomUUID() + '.part')
+    const handle = await anchored(temporary, parentId, check, at => open(at, 'wx', 0o600))
+    try {
+      const id = identity(await handle.stat({ bigint: true }))
+      try {
+        ensure(parentId === identity(await inspect(target)))
+        check()
+        await handle.writeFile(received.bytes)
+        await handle.sync()
+        ensure(await digest(temporary, check) === key, 'Gravação incompleta.')
+        await exclusiveMove(temporary, dest, id, parentId, check)
+      } catch (e) {
+        await anchored(temporary, parentId, check, async at => {
+          if (identity(await lstat(at, { bigint: true })) === id) await unlink(at)
+        }).catch(() => { /* A pasta ou o arquivo mudaram. Conservar os dados. */ })
+        throw e
+      }
+    } finally { await handle.close() }
+    return filename
+  }
+
   return {
-    cached, filePath, manager, cancelDuplicates,
+    add, cached, filePath, manager, cancelDuplicates,
+    async discardRejected(id: string) {
+      if (!idPattern.test(id)) return
+      await Promise.allSettled([unlink(dataFile(cache, id)), unlink(metadataFile(cache, id))])
+    },
     async chooseAttachments() {
       const selected = await getDialog({ title: 'Selecionar anexos', properties: ['openFile', 'multiSelections'] })
       const files: DraftFile[] = []
@@ -229,53 +282,11 @@ export function createLocalMedia(data: string, parent: () => BrowserWindow | nul
       ensure(token === manager.current())
       return files
     },
-    async save(directory: unknown, url: unknown, name: unknown, token: unknown = manager.current(), destinationVersion?: unknown) {
-      await manager.assertRoot(token)
-      const target = await safePath(directory)
-      const folder = await inspect(target)
-      if (destinationVersion !== undefined) ensure(version(folder) === destinationVersion)
-      const parentId = identity(folder)
-      const check = () => ensure(token === manager.current())
-      const original = validFilename(name)
-      ensure(!await existing(join(target, original)), 'Já existe um arquivo com esse nome.')
-      check()
-      const received = await download(url)
-      const format = (name: string) => extension(name).replace(/^jpeg$/, 'jpg')
-      const filename = format(original) === format(received.filename) && !/[\u202a-\u202e\u2066-\u2069]/.test(original)
-        ? original : validFilename(received.filename)
-      ensure(parentId === identity(await inspect(target)))
-      check()
-      const key = createHash('sha256').update(received.bytes).digest('hex')
-      for (const entry of await readdir(target, { withFileTypes: true })) {
-        check()
-        if (!entry.isFile()) continue
-        const path = join(target, entry.name)
-        const info = await lstat(path).catch(() => undefined)
-        if (info?.isFile() && info.size === received.bytes.length && await digest(path, check).catch(() => '') === key) {
-          throw new Error('Arquivo duplicado: ' + entry.name)
-        }
-      }
-      if (await safePath(directory) !== target) throw new Error('A pasta escolhida mudou. Confirme o destino e tente novamente.')
-      const dest = join(target, filename)
-      const temporary = join(target, '.sapodesk-' + randomUUID() + '.part')
-      const handle = await anchored(temporary, parentId, check, at => open(at, 'wx', 0o600))
-      try {
-        const id = identity(await handle.stat({ bigint: true }))
-        try {
-          ensure(parentId === identity(await inspect(target)))
-          check()
-          await handle.writeFile(received.bytes)
-          await handle.sync()
-          ensure(await digest(temporary, check) === key, 'Gravação incompleta.')
-          await exclusiveMove(temporary, dest, id, parentId, check)
-        } catch (e) {
-          await anchored(temporary, parentId, check, async at => {
-            if (identity(await lstat(at, { bigint: true })) === id) await unlink(at)
-          }).catch(() => { /* A pasta ou o arquivo mudaram. Conservar os dados. */ })
-          throw e
-        }
-      } finally { await handle.close() }
-      return filename
+    save(directory: unknown, url: unknown, name: unknown, token?: unknown, version?: unknown) {
+      return save(directory, () => download(url), name, token, version)
+    },
+    saveImage(directory: string, filename: string, bytes: Buffer, token: string, version?: string) {
+      return save(directory, async () => ({ filename, bytes }), filename, token, version)
     },
     async open(relativePath: unknown) {
       const token = manager.current()

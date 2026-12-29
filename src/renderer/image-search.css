@@ -1,0 +1,13 @@
+.image-browser { display: grid; height: 100%; grid-template-rows: 46px 30px 1fr; }
+.image-browser form, .search-status { background: var(--nav); display: flex; align-items: center; gap: 5px; padding: 0 10px; }
+.image-browser form input { flex: 1; }
+.image-browser form .glyph { font-size: 20px; }
+.image-browser > p { align-self: center; text-align: center; }
+.search-status { padding-inline: 14px; font-size: 12px; gap: 10px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.search-status strong, .search-status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-status strong { color: var(--accent); max-width: 30%; }
+.search-status span[role=status] { flex: 1; }
+.search-status progress { width: 80px; accent-color: var(--accent); }
+
+.composer-tools .search-trigger { padding: 4px 6px; }
+.composer-float .search-trigger > span:last-child { display: none; }

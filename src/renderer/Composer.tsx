@@ -1,3 +1,4 @@
+import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
@@ -329,6 +330,11 @@ function FileList({ draft, options, change }: { draft: Draft; options?: FormOpti
             <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small></span>
           <Menu label={'Ações de ' + file.original}>{close => <>
             <MenuAction icon="media" onClick={() => { close(); setInspecting(file.id) }}>Inspecionar em tamanho completo</MenuAction>
+            {/^image\/(?!svg)/.test(file.mime) && <MenuAction icon="folder" onClick={async () => {
+              close()
+              const result = await request(() => window.chan.saveDraftImage(file.id))
+              if (!result.ok) setInvalid(result.error)
+            }}>Salvar na /b/ folder</MenuAction>}
             <MenuAction icon="edit" onClick={() => { close(); setRenaming(file.id) }}>Nome de saída</MenuAction>
             {index > 0 && <MenuAction icon="arrow" onClick={() => { close(); rotate(index, index - 1) }}>Mover para cima</MenuAction>}
             {index < draft.files.length - 1 && <MenuAction icon="down" onClick={() => { close(); rotate(index, index + 1) }}>Mover para baixo</MenuAction>}
@@ -503,12 +509,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   const hasFiles = fileMode && draft.files.length > 0
   const missingContent = !draft.body.trim() && !hasFiles && !activeEmbed
   const invalidFileName = fileMode && draft.files.some(file => file.outgoing === '')
-  const overLimit = fileMode && !!options && (draft.files.length > options.files || draft.files.some(file => {
-    const format = file.format ?? extension(file.original)
-    return (options.formats.length && !options.formats.includes(format)) || (!!options.maxBytes && file.size > options.maxBytes)
-      || (!!options.maxWidth && !!file.width && file.width > options.maxWidth)
-      || (!!options.maxHeight && !!file.height && file.height > options.maxHeight)
-  }))
+  const overLimit = fileMode && draft.files.some((file, index) => !!attachmentLimit(file, draft.files.slice(0, index), options))
   useEffect(() => {
     if (visible && state.focus.current[key] && view !== 'write') {
       setView('write')
@@ -537,24 +538,66 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   const insert = (value: string) => apply(insertText(draft.body, position().start, position().end, value))
   const format = (rule: FormattingRule) => apply(wrapText(draft.body, position().start, position().end, rule))
 
+  const [rejected, reject] = useState<DraftFile>()
+  function accept(files: DraftFile[]) {
+    const current = [...state.drafts.get(key).files]
+    const accepted: DraftFile[] = []
+    for (const file of files) {
+      const reason = attachmentLimit(file, current, state.options[key])
+      if (reason) { setNotice(file.original + ' · ' + reason); reject(file); continue }
+      accepted.push(file)
+      current.push(file)
+    }
+    if (accepted.length) state.append(target, accepted)
+  }
+  async function internet(sources?: Source[] | 'clipboard') {
+    setNotice('')
+    reject(undefined)
+    const result = await request(() => sources ? window.chan.importImages({ target }, sources) : window.chan.searchImages({ target }))
+    if (!result.ok) setNotice(result.error)
+  }
+  function transfer(data: DataTransfer, drop: boolean) {
+    const files = [...data.files]
+    const urls = transferredLinks(data.getData('text/html'), data.getData('text/uri-list') || data.getData('text/plain'), drop)
+    if (urls.length && !files.some(file => file.type === 'image/gif')) void importLinks(urls)
+    else if (files.length) void addFiles(files)
+    else return false
+    return true
+  }
+  async function importLinks(urls: string[]) {
+    if (urls.length > 24) { setNotice('Selecione até 24 arquivos.'); return }
+    const external: string[] = []
+    for (const link of urls) {
+      if (!/^https:\/\/(?:www\.)?1500chan\.org\//i.test(link)) { external.push(link); continue }
+      const result = await request(() => window.chan.importAttachment(link))
+      if (result.ok) accept([result.value])
+      else setNotice(result.error)
+    }
+    if (external.length) await internet(external)
+  }
   async function chooseNativeAttachments() {
+    setNotice('')
+    reject(undefined)
     const result = await request(() => window.chan.chooseAttachments())
-    if (result.ok) state.append(target, result.value)
+    if (result.ok) accept(result.value)
     else setNotice(result.error)
   }
 
   async function addFiles(files: File[]) {
     setNotice('')
-    const added: DraftFile[] = []
-    for (const file of files.slice(0, Math.max(0, 24 - draft.files.length))) {
+    if (files.length > 24) { setNotice('Selecione até 24 arquivos.'); return }
+    for (const file of files) {
       if (file.size > 64 * 1024 * 1024) { setNotice('Um anexo excede 64 MiB.'); continue }
       const name = file.name || 'imagem-colada.png'
       const bytes = await file.arrayBuffer()
+      if (/^image\/(png|jpeg|gif|bmp|webp|avif)$/.test(file.type)) {
+        await internet([{ name, bytes }])
+        continue
+      }
       const result = await request(() => window.chan.addAttachment(name, bytes))
-      if (result.ok) added.push(result.value)
+      if (result.ok) accept([result.value])
       else setNotice(result.error)
     }
-    if (added.length) state.append(target, added)
   }
 
   const formError = boardReply && state.optionErrors[key]
@@ -586,8 +629,8 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   const marks: Record<string, string> = { Negrito: 'B', Itálico: 'I', Sublinhado: 'U', Riscado: 'S', Spoiler: '◐' }
 
   return <div className="composer-body"
-    onDragOver={event => { if (fileMode && event.dataTransfer.types.includes('Files')) event.preventDefault() }}
-    onDrop={event => { if (fileMode && event.dataTransfer.files.length) { event.preventDefault(); void addFiles([...event.dataTransfer.files]) } }}>
+    onDragOver={event => { if (fileMode && event.dataTransfer.types.some(t => ['Files', 'text/uri-list', 'text/html', 'text/plain'].includes(t))) event.preventDefault() }}
+    onDrop={event => { if (fileMode && transfer(event.dataTransfer, true)) event.preventDefault() }}>
     <div className="editor-scroll">
       {target.threadId === undefined && <label className="subject-field"><span>Assunto</span><input placeholder="Opcional" maxLength={100} value={draft.subject}
         onChange={event => update({ subject: event.target.value })} /></label>}
@@ -616,7 +659,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
           onChange={event => update({ body: event.target.value })}
           onSelect={event => rememberCursor(event.currentTarget)} onBlur={event => rememberCursor(event.currentTarget)}
           onPaste={event => {
-            if (fileMode && event.clipboardData.files.length) { event.preventDefault(); void addFiles([...event.clipboardData.files]) } }}
+            if (fileMode && transfer(event.clipboardData, false)) event.preventDefault() }}
           onKeyDown={event => {
             if ((event.ctrlKey || event.metaKey) && !event.altKey) {
               const rule = state.rules.find(value => value.key && value.key.toLowerCase() === event.key.toLowerCase())
@@ -646,10 +689,13 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
           onClick={() => prefersIntegratedLibrary ? openLibrary() : void chooseNativeAttachments()}>
           <Icon name="attach" />Anexar{draft.files.length > 0 && <small>{draft.files.length}</small>}
         </button>}
+        {fileMode && (!options || options.files > 0) && <button className="ghost action search-trigger" title="Buscar na internet"
+          aria-label="Buscar na internet" onClick={() => void internet()}><Icon name="internet" /><span>Buscar na internet</span></button>}
         <Menu label="Opções do compositor">{close => <>
           {fileMode && state.libraryConfigured && (!options || options.files > 0) && (prefersIntegratedLibrary
             ? <MenuAction icon="attach" onClick={() => { close(); void chooseNativeAttachments() }}>Escolher pelo explorador nativo</MenuAction>
             : <MenuAction icon="media" onClick={() => { close(); openLibrary() }}>Abrir /b/ folder</MenuAction>)}
+          {fileMode && <MenuAction icon="attach" onClick={() => { close(); void internet('clipboard') }}>Importar da área de transferência</MenuAction>}
           <MenuAction icon="text" onClick={() => { close(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
           <MenuAction icon="settings" onClick={() => { close(); setExtra('options') }}>Opções do post</MenuAction>
           <MenuAction icon="external" onClick={() => { close(); void review(false) }}>Revisar no site oficial</MenuAction>
@@ -710,10 +756,11 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
             placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Opcional'}
             value={state.passwords[key] ?? ''} onChange={event => state.setPasswords(value => ({ ...value, [key]: event.target.value }))} /></label>}
           {fileMode && (!options || options.files > 0) && <div className="compact-controls">
-            <input aria-label="URL do anexo" placeholder="URL do original no 1500chan" value={url} onChange={event => setUrl(event.target.value)} />
+            <input aria-label="URL do anexo" placeholder="URL direta da imagem ou do anexo" value={url} onChange={event => setUrl(event.target.value)} />
             <button className="secondary" disabled={!url.trim()} onClick={async () => {
-              const result = await request(() => window.chan.importAttachment(url.trim()))
-              if (result.ok) { state.append(target, [result.value]); setUrl('') } else setNotice(result.error)
+              const input = url.trim()
+              setUrl('')
+              await importLinks([input])
             }}>Importar anexo</button>
           </div>}
         </div>}
@@ -728,7 +775,13 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       {overLimit && <p className="inline-warning" role="alert">Há anexos fora dos limites da board.</p>}
       {status?.state === 'progress' && <p role="status"><progress value={status.percent} max={100} /> {status.percent}% no site oficial</p>}
       {status && 'message' in status && <p className="inline-warning" role="status">{status.message}</p>}
-      {notice && <p className="inline-warning" role="status">{notice}</p>}
+      {notice && <p className="inline-warning" role="status">{notice}
+        {rejected?.mime.startsWith('image/') && <button className="text-link" onClick={async () => {
+          const saved = await request(() => window.chan.saveDraftImage(rejected.id))
+          setNotice(saved.ok ? saved.value ? 'Salvo como ' + saved.value : '' : saved.error)
+          reject(undefined)
+        }}>Salvar na /b/ folder</button>}
+      </p>}
     </div>
     <footer className="composer-footer">
       {blocked ? <span className="reply-blocked" role="alert">{blocked} Rascunho mantido.</span>

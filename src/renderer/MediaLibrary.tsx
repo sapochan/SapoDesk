@@ -1,7 +1,8 @@
+import { transferredLinks } from '../shared/internet'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Toast } from './Toast'
-import type { DraftFile, FormOptions } from '../shared/composer'
+import type { DraftFile, FormOptions, PostingTarget } from '../shared/composer'
 import { extension, mimeByExtension } from '../shared/composer'
 import type { FileOperation, FileProgress, FileReport } from '../shared/files'
 import { MediaViewer, formatBytes } from './MediaViewer'
@@ -21,7 +22,8 @@ function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(prefix + key) ?? 'null') ?? fallback }
   catch { return fallback }
 }
-export function MediaLibrary({ close, add, folder, setFolder, destination, onConfigured, visible, autoGif, chooseTarget, options: board, existingFiles = 0 }: {
+export function MediaLibrary({ searchTarget, close, add, folder, setFolder, destination, onConfigured, visible, autoGif, chooseTarget, options: board, existingFiles = 0 }: {
+  searchTarget?: PostingTarget
   close: () => void; add: (files: DraftFile[]) => void; folder: string; setFolder: (folder: string) => void; destination?: string
   onConfigured?: (name: string) => void; autoGif?: boolean; visible: boolean; chooseTarget?: () => void
   options?: FormOptions; existingFiles?: number
@@ -360,7 +362,10 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
     else if (e.ctrlKey && k === 'a') pane.update({ selection: rows.filter(row => !e.shiftKey || !pane.selected.has(row.relative)).map(r => r.relative) })
     else if (e.ctrlKey && k === 'x') saveClip(true)
     else if (e.ctrlKey && k === 'c') saveClip(false)
-    else if (e.ctrlKey && k === 'v') paste()
+    else if (e.ctrlKey && k === 'v') {
+      if (clip?.token === token) paste()
+      else void importClipboard()
+    }
     else if (e.ctrlKey && e.shiftKey && k === 'n') show('mkdir')
     else if (e.ctrlKey && k === 'z') void operate({ kind: e.shiftKey ? 'redo' : 'undo', paths: [] })
     else if (e.ctrlKey && e.shiftKey && k === 'm' && paths.length) show('move')
@@ -400,19 +405,40 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
   function postMedia(data: DataTransfer) {
     return data.types.includes('application/x-sapo-post') && !data.types.includes('Files')
   }
+  function importClipboard() {
+    return handle(() => window.chan.importImages({ folder: path, token, version: listing?.version }, 'clipboard'))
+  }
   async function drop(e: React.DragEvent) {
     e.preventDefault()
     const raw = postMedia(e.dataTransfer) ? e.dataTransfer.getData('application/x-sapo-post') : ''
-    if (!raw && !supportsCopy(e.dataTransfer.effectAllowed)) {
+    if (!raw && e.dataTransfer.types.includes('Files') && !supportsCopy(e.dataTransfer.effectAllowed)) {
       e.dataTransfer.dropEffect = 'none'
       notify('A origem não permite copiar. Nenhum arquivo importado.')
       return
     }
-    e.dataTransfer.dropEffect = 'copy'
+    e.dataTransfer.dropEffect = raw || supportsCopy(e.dataTransfer.effectAllowed) ? 'copy' : 'link'
     const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]')?.dataset
     const target = hit?.drop ?? path
     const destinationVersion = hit?.version ?? (target === path ? listing?.version : pane.entries.get(target)?.version)
-    if (!raw) return void operate({ kind: 'import', destination: target, destinationVersion, paths: [] }, Array.from(e.dataTransfer.files))
+    const links = transferredLinks(e.dataTransfer.getData('text/html'),
+      e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'), true)
+    // Um navegador também pode oferecer um File em memória, sem caminho
+    // do sistema. Arquivos locais continuam sob autorização do preload.
+    const files = Array.from(e.dataTransfer.files)
+    if (!raw && files.length && !window.chan.hasLocalDrop?.() && (!links.length || files.some(f => f.type === 'image/gif'))
+      && files.every(f => f.type.startsWith('image/'))) {
+      if (files.length > 24 || files.reduce((n, f) => n + f.size, 0) > 96 * 1024 ** 2) {
+        return notify('Selecione até 24 imagens e 96 MiB por vez.')
+      }
+      const images = await Promise.all(files.map(async file => ({ name: file.name, bytes: await file.arrayBuffer() })))
+        .catch(() => undefined)
+      if (!images) return notify('Não foi possível ler as imagens.')
+      return void handle(() => window.chan.importImages({ folder: target, token, version: destinationVersion }, images))
+    }
+    if (!raw && links.length) {
+      return void handle(() => window.chan.importImages({ folder: target, token, version: destinationVersion }, links))
+    }
+    if (!raw) return void operate({ kind: 'import', destination: target, destinationVersion, paths: [] }, files)
     try {
       const { url, name } = JSON.parse(raw)
       if (!url) { notify('Somente miniatura disponível.'); return }
@@ -438,7 +464,8 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
     onDragOver={e => {
       e.preventDefault()
       const data = e.dataTransfer
-      data.dropEffect = postMedia(data) || supportsCopy(data.effectAllowed) ? 'copy' : 'none'
+      data.dropEffect = postMedia(data) || supportsCopy(data.effectAllowed) ? 'copy'
+        : !data.types.includes('Files') && data.types.includes('text/uri-list') ? 'link' : 'none'
     }} onDrop={drop}>
     <header className="fm-bar">
       <h1>/b/ folder</h1>
@@ -471,6 +498,8 @@ export function MediaLibrary({ close, add, folder, setFolder, destination, onCon
       {wide && button('panel', 'Dois painéis (F3)', otherPanel, false, split)}
       <Menu label="Ações da pasta">{dismiss => <>
         <MenuAction onClick={() => { dismiss(); show('mkdir') }} icon="plus">Criar subpasta</MenuAction>
+        <MenuAction icon="search" onClick={() => { dismiss(); void handle(() => window.chan.searchImages({ folder: path, target: searchTarget, token })) }}>Buscar na internet</MenuAction>
+        <MenuAction onClick={() => { dismiss(); void importClipboard() }}>Importar da área de transferência</MenuAction>
         <MenuAction onClick={() => { dismiss(); void operate({ kind: 'import', destination: path, paths: [] }) }}>Importar arquivos…</MenuAction>
         <MenuAction onClick={() => { dismiss(); void operate({ kind: 'import', destination: path, paths: [], directories: true }) }}>Importar pastas…</MenuAction>
         <MenuAction onClick={() => { dismiss(); void chooseRoot() }}>Escolher pasta…</MenuAction>

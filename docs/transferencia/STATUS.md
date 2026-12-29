@@ -1,6 +1,6 @@
 # STATUS — estado conhecido e ponto de retomada
 
-**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, HEAD `8deba6a`. R-042F e R-042G implementados localmente, sem staging. A fase 04.2 segue em aceite. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 consolidados em commits locais, sem push. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
+**Corte documental de 29/12/2026.** Branch `feat/r-042c-2`, HEAD `a371187` com R-042F e R-042G. R-042H local, sem staging. A fase 04.2 segue em aceite. R-042C.2 aprovado tecnicamente com ressalvas. R-042C.2, R-042D, R-042D.1, R-042D.2, R-042D.3, R-042D.4, R-042D.4.1, R-042E e R-042E.1 consolidados em commits locais, sem push. Revisar o aceite visual e os fluxos externos antes do fechamento da 04.2.
 
 ## Legenda de evidência
 
@@ -78,7 +78,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-UI | I, VF/VU Electron (690, 970, 1250 e 1920 px) | R-042D antecipou a leitura inspirada no vanilla. D.1 refinou o catálogo, os anexos, a rail e o sino. Aprovação visual final pendente. Três áreas conforme `referencia-original.svg`: rail recolhível, catálogo lateral redimensionável e leitor principal. Botão global **Abrir no site**, retorno compacto **‹ /board/**, checkbox **Modo árvore**, rodapé rolável no fluxo e botões `28×28` topo/fim. |
 | F-PREV | I, VF, VU Electron | Prévia recursiva com formatação, anexos, metadados, rolagem, limite de profundidade e prevenção de ciclos. Electron verifica entrada pelo ponteiro e encadeamento. Abas deduplicadas e ações em lote preservadas. |
 | F-ARC / F-RET / F-SAVE | I, VF/VU Electron | R-042F entrega Salvos permanentes, mídia compartilhada, atualização e leitor offline. Retenção automática de visitas e exportação ficam fora do lote. |
-| F-SEARCH | Planejada/P | Importação do próprio chan existe; múltiplos provedores e interface completa não comprovados. |
+| F-SEARCH | I, VF/VU Electron, VR parcial | [R-042H](../04.2-ajustes-funcionais.md#r-042h). Bing e DuckDuckGo exibiram resultados. JPEG de 3456 × 1944 importado pela prévia do DuckDuckGo e conferido byte a byte. Google pediu verificação. |
 | F-EDIT / F-IMG / F-VID / F-GIF | Planejadas/? | Referências HTML, não código real. Não há validação de edição/exportação, pipeline/codec/licença; IA somente na fase 12. |
 | F-NAME | I/P, VF | Fase 04 nomes individuais/lote e preview, teste de formato real, aleatório/sequencial e sanitização; conferir todos métodos e overrides. |
 | F-GAL | P | Inline existente; galeria avançada, comparação, PiP/player externo e lote não comprovados. |
@@ -106,7 +106,8 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 10. **R-042D.4.1 local.** 83/83, tipos, build, ambos os diffs e integrações Electron. [Capas e links](../04.2-capas-d41.md), [espaçamento](../04.2-anexos-d41.md) e [medições](../04.2-desempenho-d41.md). Um JPEG público decodificado em perfil isolado. Navegador substituído por coletor de chamadas. Galeria temporária em `/tmp/SapoDesk-R042D41/index.html`.
 11. **R-042E local.** [Operações em disco, testes, medições e ponto de retorno](../04.2-folder.md). Aceite central exercitado em Electron headless. Rascunho sob quota e ocultação por identidade corrigidos. A pasta de testes, a sessão e os posts são sintéticos.
 12. **R-042F e R-042G locais.** [Salvos e Overboard](../04.2-ajustes-funcionais.md#r-042f-e-r-042g--salvos-e-overboard--29122026). 108 testes rápidos, tipos, build, diff e integrações Electron aprovados com dados sintéticos. Aceite visual do usuário pendente.
-13. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
+13. **R-042H local.** [Busca e importação de imagens](../04.2-ajustes-funcionais.md#r-042h). 117 testes rápidos e cinco de gravação. Busca isolada, GIF, lote, cancelamento, biblioteca e reinício exercitados em perfil temporário. R-042I e fase 05 não iniciados.
+14. **Próxima sessão.** Conferir o Git e preservar também os arquivos novos. Recolher parecer visual do responsável e resultados dos testes manuais abaixo. Corrigir discrepâncias reproduzíveis da 04.2. Não executar o antigo prompt de importação, preencher desafios, iniciar a 05 ou declarar validação integral do servidor.
 
 ## Checklist de aceite da fase 04.2
 

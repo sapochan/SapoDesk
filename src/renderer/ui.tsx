@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { createPortal } from 'react-dom'
 
 const railPaths: Record<string, string> = {
+  internet: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.3 5.7L22 22',
   'rail-archive': 'M3 4h18v4H3zM5 8v12h14V8M9 12h6',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M9 12h6',
   'rail-overboard': 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',

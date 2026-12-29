@@ -157,5 +157,12 @@ export function createDownloads(profile: string, system: string, get: (url: URL,
     return true
   }
 
-  return { downloadOriginal, folder, save }
+  async function saveImage(filename: string, bytes: Buffer) {
+    const path = await dialogs.saveAs(join(await folder().catch(() => system), filename))
+    if (!path) return false
+    if (!await writeExclusive(path, bytes)) throw new Error('Já existe um arquivo nesse destino. Escolha outro nome.')
+    return true
+  }
+
+  return { downloadOriginal, folder, save, saveImage }
 }
