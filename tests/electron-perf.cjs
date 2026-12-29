@@ -425,7 +425,7 @@ app.whenReady().then(async()=>{
     win.setFullScreen(true)
     await wait(650)
   }
-  if(!native) await cmd('Emulation.setDeviceMetricsOverride',{mobile:false,width,height,deviceScaleFactor:1})
+  if(!native || app.commandLine.hasSwitch('headless')) await cmd('Emulation.setDeviceMetricsOverride',{mobile:false,width,height,deviceScaleFactor:1})
   const metrics=async()=>Object.fromEntries((await cmd('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]))
   const gpu=await js(`(()=>{const gl=document.createElement('canvas').getContext('webgl');return gl?.getExtension('WEBGL_debug_renderer_info') ? gl.getParameter(37446) : 'unknown'})()`)
   console.log('Pronto',monitor(win),gpu)

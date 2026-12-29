@@ -51,6 +51,8 @@ function useDraftStore() {
         listeners.get(key)?.forEach(notify => notify())
       },
       flush: storage.flush,
+      failed: storage.failed,
+      subscribeError: storage.subscribeError,
     }
   })
   return store
@@ -870,7 +872,7 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
     <header className="composer-heading">
       <strong>{isReply ? 'Responder ao fio' : 'Criar fio em /' + board + '/'}</strong>
       <div className="composer-heading-actions">
-        {hasContent && !embedded && <small className="draft-indicator">Rascunho salvo</small>}
+        {hasContent && !embedded && <small className="draft-indicator">Rascunho</small>}
         <button className="ghost action" aria-expanded={embedded} onClick={() => {
           if (!embedded) state.setAuxFloatingTarget(undefined)
           setEmbedded(value => !value)

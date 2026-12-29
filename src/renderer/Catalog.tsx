@@ -208,9 +208,10 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
   const display = useContext(ReadingText)
   const hideImages = useContext(HideImagesContext)
   const target = { board: item.board, threadId: item.id }
-  const cover = !hideImages && item.op.attachments.find((file, index) =>
+  const concealed = hiddenFiles.has(tabKey(target) + ':' + item.id)
+  const cover = !concealed && !hideImages && item.op.attachments.find((file, index) =>
     (file.thumbnail || file.spoiler) && !hiddenFiles.has(attachmentKey(target, item.id, index, file)))
-  const label = item.op.subject || 'Fio #' + item.id
+  const label = !concealed && item.op.subject || 'Fio #' + item.id
   const entry = { target, label }
   const id = tabKey(target)
   const launch = (event: KeyboardEvent) => {
@@ -227,7 +228,7 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); open(target, true) } }}>
     {cover && <Cover key={cover.thumbnail + String(cover.spoiler)} file={cover} animateGif={animateGif} />}
-    {!cover && item.op.embedded && (item.op.embed?.provider === 'youtube' && !hideImages && !item.op.embed.spoiler
+    {!concealed && !cover && item.op.embedded && (item.op.embed?.provider === 'youtube' && !hideImages && !item.op.embed.spoiler
       && !hiddenFiles.has(savedKey({ ...entry, post: item.id })) && !hiddenFiles.has(embedKey(target, item.id, item.op.embed))
       ? <YoutubeCover id={item.op.embed.id} surface="catalog" />
       : <div className="card-embed"><Icon name="media" /> {item.op.embed?.provider === 'vocaroo' ? 'Vocaroo'
@@ -240,8 +241,8 @@ const CatalogCard = memo(function CatalogCard({ item, hiddenFiles, animateGif, s
         {!!count && <span className="unread-count" title="Respostas não lidas">{count}</span>}
         {item.locked && <span className="state-label">Trancado</span>}
       </div>
-      {item.op.subject && <h2>{display(label)}</h2>}
-      <div className={expanded ? 'card-full-comment' : undefined}><Comment post={item.op} /></div>
+      {!concealed && item.op.subject && <h2>{display(label)}</h2>}
+      <div className={expanded ? 'card-full-comment' : undefined}>{concealed ? 'Post ocultado' : <Comment post={item.op} />}</div>
       <div className="card-stats">
         <span title={String(item.replies ?? '—') + ' respostas'}>{item.replies ?? '—'} {sidebar ? 'respostas' : 'resp.'}</span>
         {item.attachmentCount > 0 && <span title={item.attachmentCount + ' mídias'}>· {item.attachmentCount} {sidebar ? 'mídias' : 'anex.'}</span>}

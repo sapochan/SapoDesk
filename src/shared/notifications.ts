@@ -91,8 +91,13 @@ export function present(text: string, links: Ranges | undefined, display: (value
   return result + display(text.slice(start))
 }
 
-export function attachmentKey(target: Target, post: number, index: number, file: { url: string }) {
-  return tabKey(target) + ':' + post + ':' + index + ':' + file.url
+// Antes a posição mudava quando o parser descartava um arquivo removido.
+export function stableMediaKey(key: string) {
+  return key.replace(/^([^:]+:\d+:\d+:)\d+:/, '$1file:')
+}
+
+export function attachmentKey(target: Target, post: number, _index: number, file: { url: string }) {
+  return tabKey(target) + ':' + post + ':file:' + file.url
 }
 
 export function embedKey(target: Target, post: number, embed: NonNullable<Post['embed']>) {

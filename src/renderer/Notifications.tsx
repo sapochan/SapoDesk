@@ -1,5 +1,5 @@
 import { useContext, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { present, type Context, type Inbox, type Notification } from '../shared/notifications'
+import { stableMediaKey, present, type Context, type Inbox, type Notification } from '../shared/notifications'
 import type { Quote } from '../shared/domain'
 import { StaticGif } from './reading'
 import { YoutubeCover } from './YoutubeCover'
@@ -92,9 +92,9 @@ export function Notifications({ animateGif, inbox, setInbox, follow, visible, me
   function snippet(post: Context, mine = false) {
     const show = visible(post)
     return <div className={mine ? 'event-snippet mine' : 'event-snippet'}>
-      {show && !hideImages && post.thumb && !mediaHidden.includes(post.mediaKey ?? '') &&
+      {show && !hideImages && post.thumb && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
         <EventThumb key={post.thumb} url={post.thumb} animate={animateGif} />}
-      {show && !hideImages && post.youtube && !mediaHidden.includes(post.mediaKey ?? '') &&
+      {show && !hideImages && post.youtube && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
         <YoutubeCover surface="notification" id={post.youtube} />}
       <span><b>{mine && 'Você · '}#{post.postId}</b> {show ? present(post.excerpt, post.links, display) || 'Sem texto' : 'Conteúdo oculto'}</span>
     </div>

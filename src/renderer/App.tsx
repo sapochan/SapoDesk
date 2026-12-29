@@ -1,8 +1,9 @@
+import { stableMediaKey } from '../shared/notifications'
 import mascot from './assets/pepe.jpeg'
 import { christmas } from '../shared/christmas'
 import { AutoUpdate, IntervalSetting, useUpdates } from './Updates'
 import { NotificationBell, Notifications } from './Notifications'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DeleteDialog } from './DeleteDialog'
 import type { DeletionTarget, PersonalPost, PostingEvent } from '../shared/composer'
@@ -55,6 +56,7 @@ function DownloadFolder() {
 
 export function App() {
   const composer = useComposer()
+  const draftError = useSyncExternalStore(composer.drafts.subscribeError, composer.drafts.failed)
   const [hiddenBoards, setHiddenBoards] = useLocal<Board[]>('hidden-boards', [])
   const [manualBoards, setManualBoards] = useLocal<Board[]>('manual-boards', [])
   const [boardPins, setBoardPins] = useLocal<BoardPinState>('board-pins', { order: [], unpinned: [] })
@@ -67,7 +69,8 @@ export function App() {
   const [removeChristmas, setRemoveChristmas] = useLocal('remove-christmas', false)
   const display = removeChristmas ? christmas : unchanged
   const [historyQuery, setHistoryQuery] = useState('')
-  const [mediaHidden, setMediaHidden] = useLocal<string[]>('hidden-media', [])
+  const [storedMedia, setMediaHidden] = useLocal<string[]>('hidden-media', [])
+  const mediaHidden = useMemo(() => storedMedia.map(stableMediaKey), [storedMedia])
   const [hideImages, setHideImages] = useLocal('hide-images', false)
   const [youtubeCovers, setYoutubeCovers] = useLocal('youtube-covers', true, false)
   const [animateGif, setAnimateGif] = useLocal('animate-gif', true)
@@ -228,7 +231,7 @@ export function App() {
     restoredCatalogBoard.current = effectiveCatalogBoard
   }, [catalogCollapsed, currentBoardHasCards, effectiveCatalogBoard])
 
-  useLayoutEffect(() => () => catalogScrolls.flush(), [catalogScrolls, catalogCollapsed, effectiveCatalogBoard])
+  useLayoutEffect(() => () => { catalogScrolls.flush() }, [catalogScrolls, catalogCollapsed, effectiveCatalogBoard])
   useEffect(() => () => catalogDrag.current?.abort(), [catalogCollapsed])
 
   useEffect(() => window.chan.postingEvents(event => eventHandler.current(event)), [])
@@ -562,7 +565,7 @@ export function App() {
 
   function setMedia(keys: string[], hideItem: boolean) {
     const changed = hideItem ? keys.filter(key => !mediaHidden.includes(key)) : keys
-    setMediaHidden(items => hideItem ? [...new Set([...items, ...keys])] : items.filter(key => !keys.includes(key)))
+    setMediaHidden(items => hideItem ? [...new Set([...items.map(stableMediaKey), ...keys])] : items.map(stableMediaKey).filter(key => !keys.includes(key)))
     if (hideItem && changed.length) setUndoMedia(changed)
     if (!hideItem) setUndoMedia(items => items.filter(key => !keys.includes(key)))
   }
@@ -863,8 +866,12 @@ export function App() {
           </button>
         </header>
 
-        {(verificationPending || notice || undo || undoBoard || !!undoMedia.length) && createPortal(<>
+        {(draftError || verificationPending || notice || undo || undoBoard || !!undoMedia.length) && createPortal(<>
           <div className="app-toast-stack" aria-label="Avisos do aplicativo">
+            {draftError && <Toast label="Rascunho pendente" actions={
+              <button className="secondary" onClick={() => composer.drafts.flush()}>Tentar salvar novamente</button>}>
+              Não foi possível salvar o rascunho. As alterações estão apenas na memória. Libere espaço antes de fechar.
+            </Toast>}
             {verificationPending && <Toast label="Verificação do site" actions={<>
               <button className="secondary" onClick={() => void request(() => window.chan.verification()).then(result => { if (!result.ok) setNotice(result.error) })}>
                 {sessionAccess.windowOpen ? 'Focar verificação' : 'Abrir verificação'}

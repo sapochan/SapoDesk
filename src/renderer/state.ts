@@ -62,34 +62,55 @@ export function useDeferredMap<T>(key: string) {
     } catch { /* Perfil indisponível. */ }
     let idle = 0
     let deadline = 0
+    let dirty = false
+    let failed = false
+    const listeners = new Set<() => void>()
     function flush() {
-      if (!deadline) return
+      if (!dirty) return true
       clearTimeout(idle)
       clearTimeout(deadline)
       deadline = 0
-      try { localStorage.setItem(name, JSON.stringify(values)) } catch { /* Manter em memória. */ }
+      try {
+        localStorage.setItem(name, JSON.stringify(values))
+        dirty = false
+      } catch { /* setItem é atômico. Não remover a versão anterior para liberar espaço. */ }
+      if (failed !== dirty) {
+        failed = dirty
+        listeners.forEach(notify => notify())
+      }
+      return !dirty
     }
     function save(id: string, value: T) {
       if (values[id] === value) return
+      dirty = true
       values[id] = value
       clearTimeout(idle)
       idle = window.setTimeout(flush, 200)
       if (!deadline) deadline = window.setTimeout(flush, 2000)
     }
-    return { values, save, flush }
+    return { values, save, flush, failed: () => failed, subscribeError(notify: () => void) {
+      listeners.add(notify)
+      return () => { listeners.delete(notify) }
+    } }
   })
   useEffect(() => {
     const hide = () => { if (document.hidden) store.flush() }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', store.flush)
-    window.addEventListener('beforeunload', store.flush)
+    const leave = (event: BeforeUnloadEvent) => {
+      if (!store.flush() && key === 'drafts') {
+        event.preventDefault()
+        event.returnValue = false
+      }
+    }
+    window.addEventListener('beforeunload', leave)
     return () => {
       store.flush()
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', store.flush)
-      window.removeEventListener('beforeunload', store.flush)
+      window.removeEventListener('beforeunload', leave)
     }
-  }, [store])
+  }, [store, key])
   return store
 }
 
