@@ -42,6 +42,10 @@ const defaults: Settings = {
 function useDraftStore() {
   const storage = useDeferredMap<Draft | undefined>('drafts')
   const [store] = useState(() => {
+    // Uma escolha antiga não autoriza o próximo envio após reiniciar.
+    for (const [key, value] of Object.entries(storage.values)) {
+      if (value && (value.noCountry === false || value.flag)) storage.save(key, { ...value, noCountry: true, flag: '' })
+    }
     const listeners = new Map<string, Set<() => void>>()
     return {
       get: (key: string) => storage.values[key] ?? emptyDraft,
@@ -207,7 +211,14 @@ export function useComposer(animateGif=true) {
         const submitted = draftWithFormOptions(current, loadedOptions.current[key])
         const fields = ['body', 'subject', 'email', 'flag', 'embed', 'spoiler', 'mediaMode', 'noCountry'] as const
         if (fields.some(field => submitted[field] !== event.draft[field])
-            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) return
+            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) {
+          // Preservar edições feitas durante o envio, sem repetir a autorização.
+          if (current.noCountry === false || current.flag) {
+            drafts.save(key, { ...current, noCountry: true, flag: '' })
+            drafts.flush()
+          }
+          return
+        }
         const mode = draftMediaMode(current)
         if (mode === 'embed' && current.files.length) drafts.save(key, { ...emptyDraft, mediaMode: 'file', files: current.files, spoiler: current.spoiler })
         else if (mode === 'file' && current.embed.trim()) drafts.save(key, { ...emptyDraft, mediaMode: 'embed', embed: current.embed })
@@ -561,6 +572,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   const status = state.posts[key]
   const update = (values: Partial<Draft>) => state.update(key, value => ({ ...value, ...values }))
   const email = options?.email ?? []
+  const showCountry = draft.noCountry === false
   const preferredFlag = state.settings.flagChoices?.[target.board]
   const prefersIntegratedLibrary = state.attachSource === 'library' && state.libraryConfigured
 
@@ -815,10 +827,10 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
           title="Usar o spoiler nativo do site nos anexos" onClick={() => update({ spoiler: !draft.spoiler })}>
           {draft.spoiler ? '✓ ' : ''}Spoiler
         </button>}
-        {options?.noCountry && <button className="post-toggle" aria-pressed={!(draft.noCountry ?? options.noCountry.checked)}
+        {options?.noCountry && <button className="post-toggle" aria-pressed={showCountry}
           title="Exibir a bandeira automática do site"
-          onClick={() => update({ noCountry: !(draft.noCountry ?? options.noCountry!.checked) })}>
-          {!(draft.noCountry ?? options.noCountry.checked) ? '✓ ' : ''}{options.flags.length ? 'Bandeira automática' : 'Estadobolas'}
+          onClick={() => update({ noCountry: showCountry })}>
+          {showCountry ? '✓ ' : ''}{options.flags.length ? 'Bandeira automática' : 'Estadobolas'}
         </button>}
         {!!options?.flags.length && <div className="flag-picker">
           <button className="post-toggle" aria-pressed={!!draft.flag}

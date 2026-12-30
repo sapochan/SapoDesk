@@ -361,6 +361,7 @@ void app.whenReady().then(() => {
   register('chan:discover', () => adapter.discover())
   register('chan:catalog', board => adapter.catalog(boardCode(board)))
   register('chan:thread', (board, id) => adapter.thread(boardCode(board), postNumber(id)))
+  register('chan:board-flags', (board, page) => adapter.boardFlags(boardCode(board), page))
   register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
   register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
 

@@ -70,7 +70,7 @@ export function preservePost(old: Post, received: Post, complete: boolean) {
   }
   const length = (p: Post) => p.comment.reduce((sum, segment) => sum + segment.text.length, 0)
   return {
-    ...old, attachments, comment: !complete && length(received) > length(old) ? received.comment : old.comment,
+    ...old, estadobola: old.estadobola ?? received.estadobola, attachments, comment: !complete && length(received) > length(old) ? received.comment : old.comment,
     embed: old.embed ?? received.embed, embedded: old.embedded || received.embedded,
     subject: old.subject || received.subject, authorId: old.authorId || received.authorId,
     tripcode: old.tripcode || received.tripcode, timestamp: old.timestamp ?? received.timestamp,

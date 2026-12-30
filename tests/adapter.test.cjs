@@ -46,7 +46,7 @@ test('payloads inesperados e tópicos inconsistentes são rejeitados', () => {
 test('descoberta segue o iframe da navegação e lê catálogo e tópico na mesma sessão', async () => {
   const routes = new Map([
     ['/', 'home.html'], ['/sidebar.html', 'sidebar.html'],
-    ['/pc/catalog.json', 'catalog.json'], ['/pc/res/100.json', 'thread.json'],
+    ['/pc/catalog.json', 'catalog.json'], ['/pc/res/100.json', 'thread.json'], ['/pc/res/100.html', 'home.html'],
   ])
   const adapter = createAdapter(async (url, options) => {
     assert.equal(options.method, 'GET')
@@ -148,6 +148,7 @@ test('expõe contagem de anexos e atividade do catálogo para ordenação', () =
 test('reutiliza snapshot válido quando o servidor responde 304 ao ETag', async () => {
   let requests = 0
   const adapter = createAdapter(async (_url, options) => {
+    if (_url.endsWith('.html')) return new Response('<html></html>')
     requests++
     if (requests === 1) {
       assert.equal(options.headers.get('If-None-Match'), null)
@@ -874,4 +875,68 @@ test('a consulta do formulário separa nova publicação, resposta e board mesmo
   await assert.rejects(posting.options({ board: 'teste' }), /destino/)
   await assert.rejects(posting.options({ board: 'pc', threadId: 5188 }), /destino/)
   await assert.rejects(posting.options({ board: 'teste', threadId: 9225 }), /destino/)
+})
+
+test('estadobola vem apenas do cabeçalho nativo e mantém caixa da URL, entidades e dimensões', async () => {
+  const {parsePostFlags} = require('../dist-electron/electron/html')
+  const {mediaUrl} = require('../dist-electron/electron/media-origin')
+  const intro = (id, img) => '<p class="intro"><label for="delete_'+id+'"><span class="name">Anônimo</span> '+img+'</label></p>'
+  const flag = '<img class="flag" src="/static/bolas/9.PNG" style="width:auto;height:auto;vertical-align: top;" alt="Goi&#x00E1;s" title="Goi&#x00E1;s">'
+  const html = intro(100, '') + intro(101,flag) + '<div class="body">'+flag+'</div>' +
+    intro(102,flag.replace('flag','avatar')) + intro(103,flag.replace('/static/', 'https://example.org/static/')) +
+    intro(104,flag.replace('style=', 'width="17" height="18" style=')) + intro(105,flag.replace('9.PNG','9.svg'))
+  const flags = parsePostFlags(html)
+  assert.deepEqual(Object.keys(flags),['101','104'])
+  assert.equal(flags[104].height,18)
+  assert.equal(flags[104].width,17)
+  assert.equal(flags[101].title,'Goiás')
+  assert.equal(flags[101].alt,'Goiás')
+  assert.equal(mediaUrl(flags[101].url).pathname, '/static/bolas/9.PNG')
+  for (const path of ['9.svg','9.PNG?bad','9.PNG#x','foo.png','sub/9.PNG'])
+    assert.throws(()=>mediaUrl('chan-media://1500chan/static/bolas/'+path))
+  const paths = []
+  const adapter = createAdapter(async url=>{
+    const path = new URL(url).pathname
+    paths.push(path)
+    if (path.endsWith('.json')) return Response.json({posts:[{no:100},{no:101,resto:100}]})
+    return new Response(html)
+  })
+  for (let i=0;i<2;i++) {
+    const thread = await adapter.thread('b',100)
+    assert.equal(thread.op.estadobola,undefined)
+    assert.deepEqual(thread.replies[0].estadobola,flags[101])
+    assert.equal(thread.replies[0].attachments.length,0)
+  }
+  assert.deepEqual(await adapter.boardFlags('b',1),flags)
+  assert.deepEqual(paths,['/b/res/100.json','/b/res/100.html','/b/res/100.json','/b/2.html'])
+})
+
+test('a ausência do HTML não descarta o fio JSON e a privacidade ignora o padrão do formulário', async () => {
+  const {parseFormOptions} = require('../dist-electron/electron/posting')
+  const {emptyDraft,draftWithFormOptions} = require('../dist-electron/shared/composer')
+  const adapter = createAdapter(async url=>url.endsWith('.html') ? new Response('',{status:403}) : Response.json({posts:[{no:100}]}))
+  assert.equal((await adapter.thread('pc',100)).op.id,100)
+  for (const checked of ['', 'checked']) {
+    const options = parseFormOptions('<form name="post" action="/post.php"><input id="no_country" name="no_country" type="checkbox" '+checked+'><label for="no_country">Estadobolas</label></form>')
+    assert.equal(draftWithFormOptions(emptyDraft, options).noCountry,true)
+    assert.equal(draftWithFormOptions({...emptyDraft,noCountry:undefined}, options).noCountry,true)
+    assert.equal(draftWithFormOptions({...emptyDraft,noCountry:false}, options).noCountry,false)
+  }
+})
+
+test('recupera estadobola após falha temporária do HTML mesmo com JSON inalterado', async () => {
+  let attempts = 0
+  const adapter = createAdapter(async (url, options) => {
+    if (url.endsWith('.json')) return options.headers.has('If-None-Match')
+      ? new Response(null, {status:304})
+      : Response.json({posts:[{no:100}]}, {headers:{ETag:'"v1"'}})
+    if (++attempts === 1) throw Error('offline')
+    return new Response('<p class="intro"><label for="delete_100"><img class="flag" src="/static/bolas/9.PNG"></label></p>')
+  })
+  const first = await adapter.thread('b',100)
+  const next = await adapter.thread('b',100)
+  assert.equal(first.op.estadobola,undefined)
+  assert.equal(next.op.estadobola.url,'chan-media://1500chan/static/bolas/9.PNG')
+  assert.equal(await adapter.thread('b',100),next)
+  assert.equal(attempts,2)
 })

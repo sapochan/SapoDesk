@@ -1,7 +1,7 @@
-import type { Board, BoardDiscovery, Thread } from '../shared/domain'
-import { boardPageIndex, boardPath, maxBoardPage, postNumber, ROOT, siteUrl } from '../shared/site'
+import type { Board, BoardDiscovery, PostFlags, Thread } from '../shared/domain'
+import { boardPageIndex, boardPath, maxBoardPage, officialPage, postNumber, ROOT, siteUrl } from '../shared/site'
 import { historicalBoards } from './historical-boards'
-import { navigationBoards, sidebarUrl } from './html'
+import { navigationBoards, parsePostFlags, sidebarUrl } from './html'
 import { isVerificationHtml, isVerificationLocation, verificationUrl } from './media-origin'
 import { parseBoardPage, parseCatalog, parseThread } from './vichan'
 
@@ -142,8 +142,8 @@ async function readPreview(reader: ReadableStreamDefaultReader<Uint8Array> | und
   return text + decoder.decode()
 }
 
-async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string, onVerification?: () => void) {
-  const signal = AbortSignal.timeout(15000)
+async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string, onVerification?: () => void, timeout = 15000) {
+  const signal = AbortSignal.timeout(timeout)
   try {
     const headers = new Headers({ Accept: kind === 'json' ? 'application/json' : 'text/html' })
     if (etag) headers.set('If-None-Match', etag)
@@ -218,6 +218,29 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       throw error
     }
   }
+  // Somente metadados dos cabeçalhos ficam em memória. Uma página por
+  // grupo de posts, sem buscar HTML por citação ou por cartão do catálogo.
+  const headers = new Map<string, { flags: PostFlags; revision: string; until: number }>()
+  const pending = new Map<string, Promise<PostFlags>>()
+  function postFlags(address: string, revision = ''): Promise<PostFlags> {
+    const cached = headers.get(address)
+    if (cached && cached.revision === revision && cached.until > Date.now()) return Promise.resolve(cached.flags)
+    const current = pending.get(address)
+    if (current) return current
+    const url = new URL(address)
+    const work = limited(() => document(fetch, url, 'html', undefined, undefined, 3000)).then(result => {
+      const path = new URL(result.url).pathname
+      if (path !== url.pathname && !(url.pathname.endsWith('/') && path === url.pathname + 'index.html'))
+        throw new Error('Página de cabeçalhos incorreta.')
+      const flags = parsePostFlags(result.body)
+      headers.delete(address)
+      headers.set(address, { flags, revision, until: Date.now() + (revision ? 300000 : 15000) })
+      if (headers.size > 64) headers.delete(headers.keys().next().value!)
+      return flags
+    }).catch(() => cached?.flags ?? {}).finally(() => pending.delete(address))
+    pending.set(address, work)
+    return work
+  }
   async function jsonDocument(board: string, path: string, etag?: string) {
     const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, () => onVerification?.({ board })))
     // Um redirecionamento para outra board pode até devolver o mesmo ID de fio.
@@ -229,6 +252,8 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
   }
   return {
     invalidate(board: string, id: number) {
+      headers.delete(officialPage(board, id))
+      headers.delete(officialPage(board))
       threadCache.delete(boardPath(board) + '/res/' + postNumber(id) + '.json')
       catalogCache.delete(boardPath(board) + '/catalog.json')
     },
@@ -266,6 +291,9 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       }
       return data
     },
+    boardFlags(board: string, page: unknown) {
+      return postFlags(officialPage(board, undefined, boardPageIndex(page)))
+    },
     async boardPage(board: string, index: unknown) {
       const page = boardPageIndex(index)
       const path = (index: number) => boardPath(board) + '/' + index + '.json'
@@ -294,8 +322,17 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'
       const cached = threadCache.get(path)
       const result = await jsonDocument(board, path, cached?.etag)
-      if (cached && result.unchanged) return cached.thread
-      const thread = parseThread(parseJson(result.body), board, id)
+      const address = officialPage(board, id)
+      // Um 304 do JSON não confirma que a leitura anterior do HTML funcionou.
+      const previous = cached && result.unchanged ? cached.thread : undefined
+      if (previous && headers.get(address)?.revision === result.etag) return previous
+      const source = previous ?? parseThread(parseJson(result.body), board, id)
+      const revision = result.etag || source.replies.length + ':' + source.replies.at(-1)?.id
+      const flags = await postFlags(address, revision)
+      const decorate = (post: Thread['op']) => flags[post.id] ? { ...post, estadobola: flags[post.id] } : post
+      const thread = Object.keys(flags).length
+        ? { ...source, op: decorate(source.op), replies: source.replies.map(decorate) }
+        : source
       threadCache.delete(path)
       if (result.etag) {
         threadCache.set(path, { thread, etag: result.etag })

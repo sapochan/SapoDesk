@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import type { BoardPage, Thread } from '../shared/domain'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import type { BoardPage, PostFlags, Post, Thread } from '../shared/domain'
 import { OVERBOARD } from '../shared/catalog'
 import { reconcileOpen, type Updates } from '../shared/updates'
 import { firstVisiblePost, postElementId, tabKey, type Saved, type Target } from './state'
@@ -56,8 +56,8 @@ function readingAnchor(panel: HTMLDivElement | null, controls: HTMLDivElement | 
 
 // A expansão é local ao fio. A página nunca substitui um snapshot completo
 // no leitor e o recorte de 50 nunca passa pelo controle de posts lidos.
-function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, renderThread, tracker, observe }: BoardActions & {
-  entry: Entry; mixed: boolean; observe: ReturnType<typeof useCardVisibility>
+function BoardThread({ entry, flags, mixed, updates, viewport, open, onAvailability, renderThread, tracker, observe }: BoardActions & {
+  entry: Entry; flags?: PostFlags; mixed: boolean; observe: ReturnType<typeof useCardVisibility>
 }) {
   const { thread, totalReplies, omittedImages } = entry
   const isNew = useNewThread(tracker, thread.board, thread.id)
@@ -129,12 +129,16 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
   // mas ao recolher voltar à prévia mais nova e descartar o cache obsoleto.
   const full = mode === 'compact' && loaded?.entry !== entry ? undefined : loaded?.thread
   const current = useMemo(() => {
-    if (!full) return thread
+    if (!full) {
+      if (!flags) return thread
+      const decorate = (post: Post) => flags[post.id] ? { ...post, estadobola: flags[post.id] } : post
+      return { ...thread, op: decorate(thread.op), replies: thread.replies.map(decorate) }
+    }
     const snapshot = thread.locked && !full.locked ? { ...full, locked: true } : full
     if (mode === 'full') return snapshot
     const limit = mode === 'last' ? 50 : thread.replies.length
     return { ...snapshot, countConfirmed: false, replies: limit ? snapshot.replies.slice(-limit) : [] }
-  }, [full, thread, mode])
+  }, [full, thread, mode, flags])
   const total = full?.replies.length ?? totalReplies
   const omitted = total === null ? null : Math.max(0, total - current.replies.length)
   const media = useMemo(() => {
@@ -180,6 +184,39 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
   data: BoardPage; hidden: Saved[]; busy: boolean; active: boolean
   onPage: (page: number) => void
 }) {
+  // A Overboard agrupa recortes de páginas diferentes. Consultar apenas
+  // as páginas exibidas e não invalidar a expansão quando o HTML chegar.
+  const [headers, setHeaders] = useState<Map<Entry, PostFlags>>(new Map())
+  useEffect(() => {
+    if (!active) return
+    let stopped = false
+    const groups = new Map<string, Entry[]>()
+    for (const entry of data.threads) {
+      const key = entry.thread.board + ':' + (entry.boardPage ?? data.page)
+      const group = groups.get(key) ?? []
+      group.push(entry)
+      groups.set(key, group)
+    }
+    const queue = [...groups.values()]
+    async function load() {
+      while (!stopped && queue.length) {
+        const group = queue.shift()!
+        const first = group[0]
+        const result = await window.chan.boardFlags(first.thread.board, first.boardPage ?? data.page).catch(() => undefined)
+        if (!stopped && result?.ok && Object.keys(result.value).length) {
+          setHeaders(old => {
+            const next = new Map(old)
+            for (const entry of group) next.set(entry, result.value)
+            return next
+          })
+        }
+      }
+    }
+    setHeaders(new Map())
+    void load()
+    void load()
+    return () => { stopped = true }
+  }, [active, data])
   const observe = useCardVisibility(actions.tracker, active)
   const suppressed = new Set(hidden.filter(item => item.post === undefined).map(item => tabKey(item.target)))
   const visible = data.threads.filter(({ thread }) => !suppressed.has(tabKey({ board: thread.board, threadId: thread.id })))
@@ -192,7 +229,7 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
   return <section className="board-reading" aria-label={mixed ? 'Overboard' : 'Board /' + data.board + '/'}>
     {pagination('top')}
     {!visible.length && <p className="muted">Nenhum fio visível nesta página.</p>}
-    {visible.map(entry => <BoardThread key={tabKey({ board: entry.thread.board, threadId: entry.thread.id })} mixed={mixed} entry={entry} observe={observe} {...actions} />)}
+    {visible.map(entry => <BoardThread key={tabKey({ board: entry.thread.board, threadId: entry.thread.id })} mixed={mixed} entry={entry} flags={headers.get(entry)} observe={observe} {...actions} />)}
     {pagination('bottom')}
   </section>
 }

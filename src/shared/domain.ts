@@ -54,7 +54,17 @@ export interface CommentPart {
 
 export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'redtext' | 'bluetext' | 'heading'
 
+export interface Estadobola {
+  url: string
+  alt: string
+  title?: string
+  width?: number
+  height?: number
+}
+export type PostFlags = Record<number, Estadobola>
+
 export interface Post {
+  estadobola?: Estadobola
   removedAt?: number
   localCover?: string
   id: number
@@ -71,6 +81,7 @@ export interface Post {
 }
 
 export interface ThreadSummary {
+  boardPage?: number
   board: string
   id: number
   op: Post
@@ -95,7 +106,7 @@ export interface BoardPage {
   board: string
   page: number // zero-based, in native server order
   hasNext: boolean
-  threads: { thread: Thread; totalReplies: number | null; omittedImages?: number }[]
+  threads: { boardPage?: number; thread: Thread; totalReplies: number | null; omittedImages?: number }[]
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; globalCooldown?: boolean; unavailable?: boolean; stopMonitoring?: boolean; verificationRequired?: boolean }
@@ -118,6 +129,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
+  boardFlags(board: string, page: number): Promise<Result<PostFlags>>
   boardPage(board: string, page: number): Promise<Result<BoardPage>>
   thread(board: string, id: number): Promise<Result<Thread>>
   openSite(board?: string, threadId?: number, view?: number | 'catalog'): Promise<Result<void>>

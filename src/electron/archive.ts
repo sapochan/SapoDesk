@@ -43,6 +43,7 @@ function index(snapshot: Snapshot, bytes: number): Item {
   }
   let preview: string | undefined
   for (const post of posts) {
+    if (post.estadobola) files.set(post.estadobola.url, filename(post.estadobola.url))
     for (const [i, file] of post.attachments.entries()) {
       if (file.thumbnail) {
         files.set(file.thumbnail, filename(file.thumbnail))
@@ -347,7 +348,9 @@ export function createArchive(profile: string, get: Transport, changed: () => vo
     }
     function restore(post: Post): Post {
       return {
-        ...post, localCover: available(cover(post)) || undefined,
+        ...post, estadobola: post.estadobola && available(post.estadobola.url)
+          ? { ...post.estadobola, url: available(post.estadobola.url) } : undefined,
+        localCover: available(cover(post)) || undefined,
         comment: post.comment.map(part => {
           // Uma âncora quebrada no site pode pertencer à árvore local.
           const q = part.unavailableQuote

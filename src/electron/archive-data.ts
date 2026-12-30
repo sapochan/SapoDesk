@@ -1,7 +1,7 @@
 import { preservePost, type ArchiveSave } from '../shared/archive'
 import type { Attachment, CommentPart, CommentStyle, Post, Quote, Thread } from '../shared/domain'
 import { embedLink, parseEmbed } from '../shared/embed'
-import { boardCode, boardPath, postNumber, ROOT } from '../shared/site'
+import { boardCode, boardPath, estadobolaPath, postNumber, ROOT } from '../shared/site'
 import { commentLink } from './comment-links'
 import { safeColor } from './html'
 import { mediaUrl } from './media-origin'
@@ -71,10 +71,19 @@ function attachment(value: Attachment, board: string): Attachment {
 // autorização temporária de links ou um caminho fornecido pelo renderer.
 function post(value: Post, board: string): Post {
   check(Array.isArray(value.comment) && Array.isArray(value.attachments) && value.attachments.length <= 100)
+  let estadobola: Post['estadobola']
+  if (value.estadobola) {
+    const icon = value.estadobola
+    const path = mediaUrl(icon.url).pathname
+    check(estadobolaPath.test(path))
+    const dimension = (n?: number) => n && Number.isInteger(n) && n > 0 && n <= 128 ? n : undefined
+    estadobola = { url: 'chan-media://1500chan' + path, alt: text(icon.alt, 128),
+      title: optional(icon.title), width: dimension(icon.width), height: dimension(icon.height) }
+  }
   const embed = value.embed && parseEmbed(embedLink(value.embed))
   if (embed && value.embed?.spoiler) embed.spoiler = true
   return {
-    id: postNumber(value.id), author: text(value.author), tripcode: optional(value.tripcode),
+    estadobola, id: postNumber(value.id), author: text(value.author), tripcode: optional(value.tripcode),
     removedFiles: numeric(value.removedFiles), authorId: optional(value.authorId), subject: text(value.subject),
     embedded: !!value.embedded, embed, timestamp: numeric(value.timestamp ?? undefined) ?? null,
     comment: value.comment.map(part), attachments: value.attachments.map(file => attachment(file, board)),

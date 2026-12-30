@@ -1,7 +1,7 @@
 import { parseEmbed, youtubeId } from '../shared/embed'
 import { parse, parseFragment, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import type { Board, CommentPart, CommentStyle, Quote } from '../shared/domain'
-import { boardCode, postNumber, siteUrl } from '../shared/site'
+import type { Board, CommentPart, CommentStyle, PostFlags, Quote } from '../shared/domain'
+import { boardCode, estadobolaPath, postNumber, siteUrl } from '../shared/site'
 import { commentLink } from './comment-links'
 
 const ignoredTags = new Set(['script', 'style', 'iframe', 'template', 'object', 'svg', 'math', 'noscript'])
@@ -29,6 +29,34 @@ export function plainText(value: string): string {
 
 function attribute(node: Tree.Element, name: string): string | undefined {
   return node.attrs.find(attr => attr.name === name)?.value
+}
+
+// A API JSON não contém o ícone. Só aceitar o cabeçalho nativo associado
+// ao checkbox daquele post, nunca imagens do comentário ou da lista de anexos.
+export function parsePostFlags(html: string): PostFlags {
+  const flags: PostFlags = {}
+  if (!html.includes('/static/bolas/')) return flags
+  const has = (element: Tree.Element, name: string) => attribute(element, 'class')?.split(/\s+/).includes(name)
+  for (const node of walk(parse(html))) {
+    if (!('tagName' in node) || node.tagName !== 'p' || !has(node, 'intro')) continue
+    for (const label of node.childNodes) {
+      if (!('tagName' in label) || label.tagName !== 'label') continue
+      const id = Number(/^delete_(\d+)$/.exec(attribute(label, 'for') ?? '')?.[1])
+      if (!Number.isSafeInteger(id) || id < 1) continue
+      for (const img of label.childNodes) {
+        if (!('tagName' in img) || img.tagName !== 'img' || !has(img, 'flag')) continue
+        const path = attribute(img, 'src') ?? ''
+        if (!estadobolaPath.test(path)) continue
+        const size = (key: string) => {
+          const value = Number(attribute(img, key))
+          return Number.isInteger(value) && value > 0 && value <= 128 ? value : undefined
+        }
+        flags[id] = { url: 'chan-media://1500chan' + path, alt: (attribute(img, 'alt') ?? '').slice(0, 128),
+          title: attribute(img, 'title')?.slice(0, 128), width: size('width'), height: size('height') }
+      }
+    }
+  }
+  return flags
 }
 
 export function navigationBoards(html: string, base: string): Board[] {

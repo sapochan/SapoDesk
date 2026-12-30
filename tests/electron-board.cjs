@@ -5,6 +5,8 @@ const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
 const { setTimeout: wait } = require('node:timers/promises')
 const assert = require('node:assert/strict')
+const flags = process.argv.includes('flags')
+const icon = {url:'chan-media://1500chan/static/bolas/9.PNG',alt:'Goiás',title:'Goiás'}
 const spacing = process.argv.includes('espaco')
 const review = spacing || process.argv.includes('leitura')
 const previous = review && !spacing && process.env.SAPO_D3
@@ -62,6 +64,7 @@ respond('archive-list',()=>ok({entries:[],bytes:0}))
 respond('archive-covers',()=>ok())
 respond('catalog',()=>ok([...rows].map(([id,posts])=>({id,board,op:parseThread({posts:[{...posts[0],replies:0}]},board,id).op,
   replies:posts.length-1,attachmentCount:0,activity:20000-id}))))
+respond('board-flags',()=>ok(flags ? {6994:icon,7467:icon} : {}))
 respond('board-page',(code,page)=>{
   assert.equal(code,board)
   pages++
@@ -79,10 +82,12 @@ respond('thread',async (code,id)=>{
   if(code==='pc' && id===900) return ok(parseThread({posts:[{no:900},{no:901,resto:900,com:'Na outra board.'}]},code,id))
   assert.equal(code,board)
   await wait(55)
-  return ok(parseThread({posts:rows.get(id)},code,id))
+  const thread = parseThread({posts:rows.get(id)},code,id)
+  if (flags && id===6994) thread.replies.find(post=>post.id===7467).estadobola=icon
+  return ok(thread)
 })
 respond('form-options',target=>target.threadId===15000 && deny ? error('Publicação não permitida.') :
-  ok({subject:target.threadId!==6994,email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
+  ok({noCountry:flags ? {checked:!!target.threadId} : undefined,subject:target.threadId!==6994,email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
 respond('choose-attachments',()=>ok([{id:String(++file),original:'imagem-'+file+'.png',size:2048,mime:'image/png'}]))
 respond('publish',(target,draft)=>{ sends.push({target,draft});return ok() })
 
@@ -147,7 +152,7 @@ app.whenReady().then(async()=>{
   const portrait = spacing && landscape.crop({x:190,y:0,width:90,height:180}).resize({width:180,height:360}).toPNG()
   const cover = spacing && nativeImage.createFromBitmap(Buffer.alloc(360*180*4,Buffer.from([66,54,48,255])),{width:360,height:180}).toPNG()
   for (const scheme of ['chan-file','chan-media']) protocol.handle(scheme,({url})=>{
-    const image = url.includes('5191') ? small : portrait && url.includes('15001') ? portrait
+    const image = url.endsWith('/9.PNG') ? landscape.resize({width:17,height:18}).toPNG() : url.includes('5191') ? small : portrait && url.includes('15001') ? portrait
       : cover && url.endsWith('/spoiler.png') ? cover : png
     return new Response(image,{headers:{'Content-Type':'image/png'}})
   })
@@ -220,6 +225,10 @@ app.whenReady().then(async()=>{
     console.log('Fechamento normal após',elapsed,'ms desde o primeiro texto')
     win.close()
     return
+  }
+  if (flags) {
+    await reset(1250,800)
+    return require('./estadobolas.cjs')({js,wc,click,type,act,until,sends,board})
   }
   if (spacing) return require('./board-spacing.cjs')({js,click,key,align,reset,shot,act,until,before,out,rows,respond,ok})
   if (review) return require('./board-review.cjs')({js,wc,click,key,type,align,reset,shot,act,thread,count,until,minimize,previous,out})

@@ -48,7 +48,7 @@ export function mixedBoardPage(items: ThreadSummary[], page: number, hasNext: bo
     let preview = previews.get(item)
     if (!preview) {
       const { board, id, op, locked, recentReplies = [] } = item
-      preview = { thread: { board, id, op, locked, replies: recentReplies }, totalReplies: item.replies }
+      preview = { boardPage: item.boardPage, thread: { board, id, op, locked, replies: recentReplies }, totalReplies: item.replies }
       previews.set(item, preview)
     }
     return preview

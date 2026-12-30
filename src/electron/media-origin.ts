@@ -1,6 +1,6 @@
 import { siteGet, retryAfter, type Fetch } from './adapter'
 import { compatibleMediaType, imageTypes, videoTypes } from './vichan'
-import { boardPath, ROOT, siteUrl } from '../shared/site'
+import { boardPath, estadobolaPath, ROOT, siteUrl } from '../shared/site'
 import { extension, mimeByExtension } from '../shared/composer'
 
 export type MediaFailure = 'verification' | 'missing' | 'temporary' | 'unsupported'
@@ -29,7 +29,7 @@ export function mediaUrl(value: unknown): URL {
     return mediaUrl('https://1500chan.org' + url.pathname + search + url.hash)
   }
   const official = siteUrl(value)
-  if (official.pathname === '/static/spoiler.png' && !official.search && !official.hash) return official
+  if ((official.pathname === '/static/spoiler.png' || estadobolaPath.test(official.pathname)) && !official.search && !official.hash) return official
   const match = /^\/([^/]+)\/(src|thumb)\/([a-z\d_-]{1,100})\.([a-z\d]{1,12})$/i.exec(official.pathname)
   if (!match || official.search || official.hash || !Object.hasOwn(mimeByExtension, match[4].toLowerCase())) {
     throw new Error('Este endereço não aponta para um arquivo de mídia do 1500chan.')

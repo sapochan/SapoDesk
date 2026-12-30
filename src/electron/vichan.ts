@@ -108,7 +108,7 @@ function parsePost(raw: Record<string, unknown>, board: string, threadId: number
 
 export function parseCatalog(input: unknown, board: string): ThreadSummary[] {
   const threads = new Map<number, ThreadSummary>()
-  for (const page of list(input)) {
+  for (const [boardPage, page] of list(input).entries()) {
     for (const entry of list(record(page).threads)) {
       const op = record(entry)
       const id = postNumber(op.no)
@@ -127,6 +127,7 @@ export function parseCatalog(input: unknown, board: string): ThreadSummary[] {
         }
       }
       threads.set(id, {
+        boardPage,
         ...(recent.size ? { recentReplies: [...recent.values()].sort((a, b) => a.id - b.id) } : {}),
         board, id, op: post,
         activity: lastModified && lastModified <= 8.64e12 ? lastModified * 1000 : null,

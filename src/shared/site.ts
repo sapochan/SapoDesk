@@ -25,6 +25,9 @@ export function siteUrl(value: string, base = ROOT): URL {
   return url
 }
 
+// O site usa nomes numéricos e diferencia a extensão .PNG de .png.
+export const estadobolaPath = /^\/static\/bolas\/[0-9]{1,4}\.png$/i
+
 export function boardPath(board: string): string {
   return '/' + encodeURIComponent(boardCode(board))
 }

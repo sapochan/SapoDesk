@@ -81,7 +81,7 @@ export interface LocalEntry {
 export interface LocalListing { root: string; rootId: string; entries: LocalEntry[]; more: boolean }
 
 export const emptyDraft: Draft = {
-  body: '', subject: '', email: '', flag: '', embed: '', spoiler: false, files: [],
+  body: '', subject: '', email: '', flag: '', embed: '', spoiler: false, files: [], noCountry: true,
 }
 
 export function draftMediaMode(draft: Draft): 'file' | 'embed' {
@@ -97,13 +97,13 @@ export function submissionMedia(draft: Draft): Pick<Draft, 'embed' | 'files' | '
 }
 
 export function draftWithFormOptions(draft: Draft, options?: FormOptions): Draft {
-  if (!options) return draft
+  if (!options) return { ...draft, flag: '', noCountry: undefined }
   return {
     ...draft,
     subject: options.subject === false ? '' : draft.subject,
     email: options.email.includes(draft.email) ? draft.email : '',
     flag: options.flags.some(flag => flag.value === draft.flag) ? draft.flag : '',
-    noCountry: options.noCountry ? draft.noCountry : undefined,
+    noCountry: options.noCountry ? draft.noCountry !== false : undefined,
     spoiler: options.spoiler && draft.spoiler,
   }
 }

@@ -612,6 +612,7 @@ textarea { min-height: 60px; }
 .post:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; color: var(--secondary); font-size: 12px; }
 .post-author { color: var(--author); font-size: 14px; font-weight: bold; overflow-wrap: anywhere; }
+.post-author .estadobola { vertical-align: top; margin-inline-start: .25em; }
 .post-author.named { color: #9cc9ff; }
 .tripcode { color: #c9b5ed; font-size: 13px; font-weight: 400; }
 .author-id {

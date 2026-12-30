@@ -672,8 +672,12 @@ export function Comment({ post, actions, ancestry = [] }: {
 
 function Author({ post }: { post: Post }) {
   const named = post.author && post.author !== 'Anônimo'
+  const icon = post.estadobola
   return <strong className={named ? 'post-author named' : 'post-author'}>
-    {post.author || 'Anônimo'}{post.tripcode && <span className="tripcode"> {post.tripcode}</span>}
+    {post.author || 'Anônimo'}{icon && <img className="estadobola" key={icon.url} src={icon.url}
+      width={icon.width} height={icon.height} alt={icon.alt} title={icon.title}
+      onError={event => { event.currentTarget.hidden = true }} />}
+    {post.tripcode && <span className="tripcode"> {post.tripcode}</span>}
   </strong>
 }
 

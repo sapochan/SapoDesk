@@ -95,6 +95,22 @@ export function confirmation(target: PostingTarget, data: unknown, excerpt: stri
   return { board: target.board, threadId, postId: id, created: target.threadId === undefined, date: Date.now(), excerpt }
 }
 
+// Executada na janela do formulário oficial. O vanilla usa new FormData(form):
+// no_country marcado envia o valor nativo (normalmente "on") e suprime a bandeira.
+export function preparePostFlags(form: HTMLFormElement, draft: Pick<Draft, 'flag' | 'noCountry'>) {
+  const country = form.elements.namedItem('no_country')
+  if (country) {
+    if (!(country instanceof HTMLInputElement) || country.type !== 'checkbox' || country.matches(':disabled')) return false
+    country.checked = draft.noCountry !== false
+  } else if (draft.noCountry !== undefined) return false
+  const flag = [...form.querySelectorAll('select')].find(control => /flag|estadobola/i.test(control.name))
+  if (flag && !flag.matches(':disabled')) {
+    flag.value = draft.flag
+    if (flag.value !== draft.flag) return false
+  } else if (draft.flag) return false
+  return true
+}
+
 interface Review {
   window: BrowserWindow
   target: PostingTarget
@@ -282,7 +298,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
               }
               return true
             }
-            const flag = [...form.querySelectorAll('select')].find(control => /flag|estadobola/i.test(control.name))
+            const prepareFlags = ${preparePostFlags.toString()}
             const modeControl = ['sage', 'nonoko', 'noko'].includes(p.draft.email) ? form.elements.namedItem(p.draft.email) : null
             const modes = ['sage', 'nonoko', 'noko']
             for (const mode of modes) {
@@ -292,9 +308,8 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
             const modeApplied = modeControl?.type === 'checkbox'
               ? set('email', '') && set(p.draft.email, true) : set('email', p.draft.email)
             if (!set('body', p.draft.body) || !set('subject', p.draft.subject) || !modeApplied
-                || (p.draft.noCountry !== undefined && !set('no_country', p.draft.noCountry))
-                || !set('spoiler', p.draft.spoiler) || !set('embed', p.draft.embed) || !set('password', p.draft.password)
-                || (p.draft.flag && (!flag || !set(flag.name, p.draft.flag)))) return 'campos'
+                || !prepareFlags(form, p.draft)
+                || !set('spoiler', p.draft.spoiler) || !set('embed', p.draft.embed) || !set('password', p.draft.password)) return 'campos'
             if (p.files.length) {
               const transfers = p.files.map(file => new File([Uint8Array.from(atob(file.data), ch => ch.charCodeAt(0))], file.name, { type: file.mime }))
               const dropzone = form.querySelector('.dropzone')

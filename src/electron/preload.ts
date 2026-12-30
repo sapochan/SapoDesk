@@ -166,6 +166,7 @@ const api: ChanClient = {
   discover: () => ipcRenderer.invoke('chan:discover'),
   catalog: board => ipcRenderer.invoke('chan:catalog', board),
   thread: (board, id) => ipcRenderer.invoke('chan:thread', board, id),
+  boardFlags: (board, page) => ipcRenderer.invoke('chan:board-flags', board, page),
   boardPage: (board, page) => ipcRenderer.invoke('chan:board-page', board, page),
   openSite: (board, threadId, view) => ipcRenderer.invoke('chan:open-site', board, threadId, view),
   verification: () => ipcRenderer.invoke('chan:verify'),

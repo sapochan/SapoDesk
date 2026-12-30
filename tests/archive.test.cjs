@@ -287,3 +287,25 @@ test('leituras integrais reconhecem a ausência de um post avulso sem assinar ou
   await store.observe('pc', 100, [100, 102])
   assert.equal((await store.read(key)).op.removedAt, undefined)
 })
+
+test('estadobola é compartilhado por fio e post avulso offline, sem virar anexo ou capa', async t => {
+  const {store,profile,requests} = await setup(t,async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'image/png'}}))
+  const thread = build({no:101,resto:100})
+  const icon = {url:'chan-media://1500chan/static/bolas/9.PNG',title:'Goiás',alt:'GO'}
+  thread.replies[0].estadobola = icon
+  const entry = await store.save(save(thread,{originals:false}))
+  await finish(store)
+  const standalone = await store.save(save(thread,{postId:101,originals:false}))
+  await finish(store)
+  assert.deepEqual(requests,[icon.url])
+  const offline = createArchive(profile,()=>assert.fail('rede'),()=>{})
+  await offline.list()
+  const local = (await offline.read(entry.key)).replies[0]
+  assert.equal(local.estadobola.title,icon.title)
+  assert.match(local.estadobola.url,/^chan-file:\/\/archive\/.+\.png$/)
+  assert.equal(local.attachments.length,0)
+  assert.equal(standalone.thumbnail,undefined)
+  assert.deepEqual((await offline.read(standalone.key)).op.estadobola,local.estadobola)
+  icon.url='https://example.org/static/bolas/9.PNG'
+  await assert.rejects(store.save(save(thread)))
+})
