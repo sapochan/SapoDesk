@@ -5,6 +5,7 @@ import type { Destination } from './internet'
 export type MediaFormat = 'png' | 'jpg' | 'webp' | 'mp4' | 'webm' | 'gif'
 export type MediaInfo = {
   width:number; height:number; duration:number; fps:number; audio:boolean
+  videoBitRate?:number; audioBitRate?:number
   format:MediaFormat; frames?:number[] // GIF/WebP frame start times in seconds
   loop?:number // 0 forever, -1 once
 }

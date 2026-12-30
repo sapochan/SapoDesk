@@ -45,3 +45,24 @@ test('perfis de exportação distinguem o teto solicitado dos limites conhecidos
   assert.equal(reduction(400,100),'-75%')
   assert.equal(reduction(400,500),'+25%')
 })
+
+test('trecho de 131 s usa o orçamento do FFmpeg e distingue corte direto da recodificação',()=>{
+  const {movieRates, approximateSize} = require('../dist-electron/shared/editor-output')
+  const MiB = 1024**2
+  const source = {format:'mp4',width:1920,height:1080,fps:60,size:20.09*MiB,duration:158,audio:true}
+  const limit = Math.round(38.61*MiB)
+  const prefs = {format:'mp4',quality:90}
+  const estimate = (patch={},copy=false)=>estimateSize(1920,1080,131,60,true,{...prefs,...patch},source,copy)
+  const rates = movieRates(131,true,limit)
+  assert.equal(rates.audioRate,128000)
+  assert.equal(estimate({limit}), (rates.bitRate+rates.audioRate)*131/8)
+  assert.equal(approximateSize(estimate({limit})), '≈ 36 MiB')
+  assert(estimate({limit:10*MiB})<10*MiB)
+  assert(Math.abs(estimate({},true)/MiB-16.66)<.01)
+  assert(estimate({format:'webm'})<estimate())
+  assert(estimate({maxWidth:960})<estimate())
+  assert(estimate({quality:60})<estimate())
+  assert(estimateSize(1920,1080,131,30,true,prefs,source)<estimate())
+  assert(estimateSize(1920,1080,131,60,false,prefs,source)<estimate())
+  assert(estimateSize(1920,1080,131,60,true,prefs,{...source,videoBitRate:2_000_000})>estimate())
+})

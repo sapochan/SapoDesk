@@ -55,7 +55,7 @@ export function run(tool: 'ffmpeg' | 'ffprobe', args: string[], signal: AbortSig
 }
 
 export async function probe(path: string, signal: AbortSignal): Promise<MediaInfo> {
-  const fields = 'stream=codec_name,codec_type,width,height,avg_frame_rate,r_frame_rate,duration:stream_side_data=rotation:format=duration,format_name'
+  const fields = 'stream=codec_name,codec_type,bit_rate,width,height,avg_frame_rate,r_frame_rate,duration:stream_side_data=rotation:format=duration,format_name'
   const data = JSON.parse((await run('ffprobe', [...inputs, '-show_entries', fields, '-of', 'json', path], signal)).toString())
   const stream = data.streams?.find((s: {codec_type:string}) => s.codec_type === 'video')
   if (!stream) throw Error('Não encontrei vídeo ou animação neste arquivo.')
@@ -70,6 +70,9 @@ export async function probe(path: string, signal: AbortSignal): Promise<MediaInf
   const info: MediaInfo = { format, width, height, duration: Number(stream.duration || data.format.duration),
     fps: rate(stream.avg_frame_rate) || rate(stream.r_frame_rate) || 30,
     audio: data.streams.some((s: {codec_type:string}) => s.codec_type === 'audio') }
+  const audio = data.streams.find((s: {codec_type:string}) => s.codec_type === 'audio')
+  if (Number(stream.bit_rate) > 0) info.videoBitRate = Number(stream.bit_rate)
+  if (Number(audio?.bit_rate) > 0) info.audioBitRate = Number(audio.bit_rate)
   // A single selected frame is encoded as a still WebP.
   if (stream.codec_name === 'webp') return { ...info, duration:0, fps:0 }
   if (format === 'gif' || format === 'webp') {

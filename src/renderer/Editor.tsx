@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EditorInput, StillInput, EditorSource, ExportPrefs, MediaFormat, OutputInfo, PublishTo } from '../shared/editor'
-import { boardIssue, estimateSize, fitDimensions, outputIssue, reduction, requestedLimit, sizeLabel, type ExportProfile } from '../shared/editor-output'
+import { approximateSize, boardIssue, estimateSize, fitDimensions, outputIssue, reduction, requestedLimit, sizeLabel, type ExportProfile } from '../shared/editor-output'
 import type { Result } from '../shared/domain'
 import { formatBytes } from '../shared/files'
 import type { EditorHandle, EditorState } from './editor-types'
@@ -307,7 +307,7 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
     }
   },[id])
   const Editor = movie?MovieEditor:ImageEditor
-  const estimate = state.estimate ?? estimateSize(state.width,state.height,state.duration,state.fps,!!source?.audio&&!state.muted,prefs)
+  const estimate = state.estimate ?? estimateSize(state.width,state.height,state.duration,state.fps,!!source?.audio&&!state.muted,prefs,source,state.copy)
   const issue = output && boardIssue(output,board)
   const apply = !!entry.replace && target && entry.target && tabKey(entry.target)===tabKey(target)
   const ready = !!state.width && !job
@@ -383,7 +383,9 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
           <span>Original <b title={formatName(source.format)+' · '+specs(source)}>{formatBytes(source.size)}</b></span>
           <span>{target?'/'+target.board+'/':'Board'} <b title={board?.formats.join(', ')}>{formatBytes(board?.maxBytes)||'limite desconhecido'}</b></span>
           {limit && profile!=='board' && <span>Teto <b>{formatBytes(limit)}</b></span>}
-          <span>Estimado <b>{estimate?formatBytes(Math.round(estimate)):'—'}</b></span>
+          <span>Estimado <b title={movie ? 'Aproximação para o trecho selecionado. O tamanho real depende da codificação.' : undefined}>
+            {!estimate ? '—' : movie ? approximateSize(estimate) : formatBytes(Math.round(estimate))}
+          </b></span>
           <span>Exportado <b title={output?output.size+' bytes':''}>{output?
             sizeLabel(output,issue?undefined:limit,board?.maxBytes)+' ('+reduction(source.size,output.size)+')':'—'}</b></span>
           <span>{output?formatName(output.format)+' · '+specs(output):state.width?formatName(format)+' · '+specs(state):''}</span>

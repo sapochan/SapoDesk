@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { MediaInfo, Movie, MovieRequest, OutputInfo, Progress } from '../shared/editor'
+import { movieRates, usesTargetRate } from '../shared/editor-output'
 import { overlayFilters, palette, range, timeline, validate } from './movie-filters'
 import { inputs, probe, run } from './movie-process'
 import { framePlan, prepareSequence, probeStill } from './movie-sequence'
@@ -167,7 +168,7 @@ function codec(req: MovieRequest, bitRate: number, audioRate: number, quality: n
   const q = Math.round(mp4 ? 42 - quality * .29 : 59 - quality * .42)
   // A very generous board budget should not force constant bitrate
   // encoding above the content's quality-based rate.
-  const rate = limit && bitRate < req.movie.width * req.movie.height * 30 ? ['-b:v', String(bitRate), '-maxrate', String(bitRate), '-bufsize', String(bitRate * 2)]
+  const rate = usesTargetRate(m.width, m.height, bitRate, limit) ? ['-b:v', String(bitRate), '-maxrate', String(bitRate), '-bufsize', String(bitRate * 2)]
     : hw ? ['-qp', String(q)] : [...(mp4 ? [] : ['-b:v', '0']), '-crf', String(q)]
   return [...vfr, ...args, ...rate, '-threads', '4', ...(audioRate
     ? ['-c:a', mp4 ? 'aac' : 'libopus', '-b:a', String(audioRate), '-ac', '2'] : ['-an'])]
@@ -203,9 +204,9 @@ export async function renderMovie(path: string, output: string, source: MediaInf
   const metadata = [...(strip ? ['-map_metadata','-1','-map_metadata:s','-1'] : ['-map_metadata','0']), '-map_chapters','-1']
   const plan = timeline(info,m)
   const { duration } = plan
-  const totalRate = limit ? Math.min(200_000_000, Math.floor(limit * 8 * .93 / duration)) : 0
-  const audioRate = info.audio && m.volume && video ? limit ? Math.max(24000, Math.min(128000, Math.floor(totalRate * .16))) : 128000 : 0
-  let bitRate = Math.max(8000, totalRate - audioRate)
+  const rates = movieRates(duration, info.audio && !!m.volume && video, limit)
+  const { audioRate } = rates
+  let bitRate = rates.bitRate
   let quality = req.quality, colors = m.colors, scale = 1, fps = m.fps
   if (!fps && !info.frames && m.speed !== 1) fps = Math.min(120, info.fps * m.speed)
   // Chromium stretches GIF delays below 2 cs to 100 ms. Resample only

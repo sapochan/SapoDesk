@@ -150,8 +150,8 @@ export const MovieEditor = memo(function MovieEditor({ref, source:input, prefs, 
   }))
   const notify = useEffectEvent(onChange)
   useEffect(() => {
-    notify({width,height,duration,fps:rate,undo:!!past.length,redo:!!future.length,dirty:movie!==original,muted})
-  },[movie,muted,rate])
+    notify({width,height,duration,fps:rate,undo:!!past.length,redo:!!future.length,dirty:movie!==original,muted,copy:movie.copy && compatible})
+  },[movie,muted,rate,compatible])
 
   function remove(a:number,b:number,reset:boolean) {
     const remove = joinCuts([...movie.remove,{start:a,end:b}])
