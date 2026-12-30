@@ -35,7 +35,7 @@ export type StillInput = { kind:'library'; path:string; token:string; version:st
   | { kind:'drop'; name:string; bytes:ArrayBuffer }
 export type EditorInput = StillInput | { kind:'makeGif'; inputs?:StillInput[]; fps:number } | { kind:'pick' } | { kind:'sequence'; fps:number }
   | { kind:'draft'; id:string } | { kind:'post'; url:string }
-export type EditorEntry = Destination & { gif?:boolean; input?:EditorInput; replace?:string }
+export type EditorEntry = Destination & { adjustment?: 'board' | 'convert'; gif?:boolean; input?:EditorInput; replace?:string }
 export type EditorOutput = { image:ArrayBuffer; width:number; height:number } | MovieRequest
 export type PublishTo = 'draft' | 'disk' | 'clipboard' | { folder:string; token?:string }
 export interface EditorClient {

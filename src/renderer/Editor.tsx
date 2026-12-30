@@ -110,7 +110,7 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
     busy.current?.abort()
     void window.chan.editorCancel(id)
   }
-  function load(input:EditorInput | File[],gif=series) {
+  function load(input:EditorInput | File[],gif=series,adjustment?:typeof entry.adjustment) {
     if (dirty && !window.confirm('Descartar as alterações para abrir outro arquivo?')) return
     void execute('Abrindo mídia…',async signal=>{
       let next:EditorSource | undefined
@@ -144,6 +144,12 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
       signal.throwIfAborted()
       setSource(next)
       defaults(gif && next.duration ? 'gif' : next.format)
+      if (adjustment && board) {
+        if (adjustment === 'board') chooseProfile('board')
+        const formats: MediaFormat[] = next.frames ? ['gif','webp','webm','mp4'] : next.duration ? movies : pictures
+        const compatible = formats.filter(f => board.formats.includes(f))
+        if (compatible.length && !compatible.includes(next.format)) setFormat(compatible[0])
+      }
       setSaved(false)
     })
   }
@@ -189,7 +195,7 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
     let rejectedDraft:string | undefined
     void execute('Preparando exportação…',async signal=>{
       if (frame===undefined && action!=='clipboard') {
-        if (profile==='board' && !board?.maxBytes)
+        if (profile==='board' && !board?.maxBytes && !board?.maxWidth && !board?.maxHeight)
           throw Error('Limite desconhecido. Escolha uma board com limite informado ou use Tamanho personalizado.')
         if ((profile==='custom' || manual && profile==='advanced') && !limit)
           throw Error('Informe um tamanho máximo válido em '+unit+'.')
@@ -296,7 +302,7 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
   useEffect(()=>{
     const stop = window.chan.editorProgress(id,progress)
     if (entry.input) {
-      load(entry.input,!!entry.gif)
+      load(entry.input,!!entry.gif,entry.adjustment)
       // Após enviar ao processo principal não reter bytes de uma imagem importada.
       entry.input = undefined
     }

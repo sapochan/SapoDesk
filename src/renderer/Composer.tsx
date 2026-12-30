@@ -562,7 +562,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   async function internet(sources?: Source[] | 'clipboard') {
     setNotice('')
     reject(undefined)
-    const result = await request(() => sources ? window.chan.importImages({ target }, sources) : window.chan.searchImages({ target }))
+    const result = await request<unknown>(() => sources ? window.chan.importImages({ target }, sources) : window.chan.searchImages({ target }))
     if (!result.ok) setNotice(result.error)
   }
   function transfer(data: DataTransfer, drop: boolean) {

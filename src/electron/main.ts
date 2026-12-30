@@ -275,6 +275,8 @@ void app.whenReady().then(() => {
   register('chan:editor-release', editor.release)
   const images = imageImports(rendererUrl, () => mainWindow, library, downloads)
   register('chan:image-search', images.search)
+  register('chan:image-panel', images.panel)
+  register('chan:image-copy', images.copy)
   register('chan:image-import', images.start)
   register('chan:image-confirm', images.confirm)
   register('chan:image-cancel', images.cancel)

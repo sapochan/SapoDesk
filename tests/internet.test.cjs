@@ -111,3 +111,40 @@ test('a página File do Wikimedia é origem e a imagem integral está no proxy d
   assert.deepEqual(transferredLinks('<img src="' + source + '">', 'https://bing.com/images/search?mediaurl=' + encodeURIComponent(url), true), [url])
   assert.deepEqual(transferredLinks('', origin, false), [])
 })
+
+const {bingResult,bingThumb,BingThumbnails} = require('../dist-electron/electron/bing-results')
+const link = {href:'https://www.bing.com/images/search?view=detail&expw=420&exph=310',
+  thumb:'https://th.bing.com/th/id/amostra',text:'GIF · 248 KiB',title:'Amostra'}
+test('grade usa somente links públicos, identifica GIF, tamanho e resolução disponíveis', () => {
+  const hit = bingResult({...link,href:link.href+'&mediaurl='+encodeURIComponent(url)+'&rurl=https%3A%2F%2Fsite.example.org%2F'})
+  assert.deepEqual([hit.original,hit.origin,hit.format,hit.animated,hit.size,hit.width,hit.height],
+    [url,'https://site.example.org/','gif',true,'248 KiB',420,310])
+  assert.equal(bingResult({...link,href:link.href.replace('bing.com','bing.com.exemplo.org')}),undefined)
+  assert.equal(bingResult({...link,href:'http://www.bing.com/images/search?view=detail'}),undefined)
+})
+test('miniatura sem original, link de CDN e URL bloqueada não são promovidos a original', () => {
+  for (const value of ['',link.thumb,'https://1500chan.org/post.php','file:///tmp/foto.jpg','https://localhost.net@host.com/']) {
+    const hit = bingResult({...link,href:link.href+'&mediaurl='+encodeURIComponent(value)})
+    assert.equal(hit.original,undefined)
+  }
+  const proxied = 'https://th.bing.com/th/id/abc?riu='+encodeURIComponent(url)
+  assert.equal(bingResult({...link,href:link.href+'&mediaurl='+encodeURIComponent(proxied)}).original,url)
+  for (const thumb of ['https://imagens.example/arquivo.png','data:image/svg+xml;base64,QQ==',
+    'data:image/png;base64,'+'A'.repeat(256*1024),'https://th.bing.com/th/?pid=ImgRaw']) {
+    assert.equal(bingResult({...link,thumb}).thumb,'')
+  }
+})
+test('miniaturas restringem também redirecionamentos, bytes e validade do identificador local', async () => {
+  let calls = 0
+  await assert.rejects(fetchImage(link.thumb,signal,()=>{},async()=>{
+    calls++
+    return response(302,{location:url})
+  },bingThumb))
+  assert.equal(calls,1)
+  await assert.rejects(fetchImage(link.thumb,signal,()=>{},async()=>response(200,{},Buffer.alloc(384*1024+1)),bingThumb))
+  const cache = new BingThumbnails('sessao')
+  const key = cache.add(link.thumb)
+  assert(!key.includes('bing.com'))
+  cache.close()
+  assert.equal((await cache.get(key)).status,404)
+})

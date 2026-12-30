@@ -23,7 +23,7 @@ export function InternetImports() {
   useEffect(() => window.chan.imageProgress?.(set), [])
   useEffect(() => window.chan.imageLibrary?.(configured), [configured])
   useEffect(() => window.chan.imageAttachment?.(receive), [receive])
-  if (!progress) return null
+  if (!progress?.message) return null
   const { active, message, error, received, total } = progress
   return <Toast key={active ? 'active' : message} transient={!active && !error} label="Importação de imagens"
     dismiss={active ? undefined : () => set(undefined)}

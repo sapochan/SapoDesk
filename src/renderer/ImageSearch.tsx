@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react'
 import type { Engine, SearchBar, SearchState } from '../shared/internet'
 import { formatBytes } from '../shared/files'
-import { useLocal } from './state'
+import { useImageEngine } from './image-engine'
 import { Icon } from './ui'
 import './image-search.css'
 
 declare global { interface Window { searchBar?: SearchBar } }
 
 export function ImageSearch({ bar }: { bar: SearchBar }) {
-  const [engine, setEngine] = useLocal<Engine>('image-engine', 'google')
+  const [engine, setEngine] = useImageEngine()
   const [query, setQuery] = useState('')
   const [gif, setGif] = useState(false)
   const [state, set] = useState<SearchState>()
   useEffect(() => {
-    document.title = 'Buscar na internet · SapoDesk'
-    const off = bar.listen(set)
+    document.title = 'Pesquisa avançada · SapoDesk'
+    const off = bar.listen(value => {
+      if (value.initial) {
+        setQuery(value.initial.query)
+        setGif(value.initial.gif)
+        setEngine(value.initial.engine)
+      }
+      set(value)
+    })
     bar.send('ready')
     return off
   }, [bar])

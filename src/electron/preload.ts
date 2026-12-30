@@ -37,14 +37,15 @@ ipcRenderer.on('chan:editor-progress', (_event, tab: string, fraction: number, m
 // O PNG é obtido no Chromium isolado. A página não ganha acesso aos bytes
 // do download nem a uma operação genérica de escrita na área de transferência.
 let copying = false
-async function copyImage(url: string): Promise<Result<void>> {
+async function copyImage(url: string, internet = false): Promise<Result<void>> {
   if (copying) return { ok:false, error:'Aguarde a cópia atual.' }
   copying = true
   let bitmap: ImageBitmap | undefined
   let canvas: OffscreenCanvas | undefined
   try {
-    const original: Result<{bytes:Uint8Array<ArrayBuffer>; mime:string}> = await ipcRenderer.invoke('chan:editor-copy-image', url)
+    const original: Result<{bytes:Uint8Array<ArrayBuffer>; mime:string} | undefined> = await ipcRenderer.invoke(internet ? 'chan:image-copy' : 'chan:editor-copy-image', url)
     if (!original.ok) return original
+    if (!original.value) return {ok:true, value:undefined} // GIF ou WebP copiado com os bytes originais.
     bitmap = await createImageBitmap(new Blob([original.value.bytes], {type:original.value.mime}))
     if (bitmap.width * bitmap.height > 32_000_000 || Math.max(bitmap.width, bitmap.height) > 8192) {
       return { ok:false, error:'Copie uma imagem de até 32 MP e 8192 px por lado.' }
@@ -64,7 +65,7 @@ async function copyImage(url: string): Promise<Result<void>> {
 }
 
 const api: ChanClient = {
-  editorCopyImage: copyImage,
+  editorCopyImage: url => copyImage(url),
   hasEditorDrop: () => editorDrop.length>0,
   editorOpenDrop: (tab,gif) => {
     const paths = editorDrop
@@ -92,8 +93,15 @@ const api: ChanClient = {
     return () => { ipcRenderer.removeListener('chan:editor-request', listener) }
   },
   hasLocalDrop: () => drop.length > 0,
-  searchImages: input => ipcRenderer.invoke('chan:image-search', input),
-  importImages: (input, sources) => ipcRenderer.invoke('chan:image-import', input, sources),
+  searchImages: (input, initial) => ipcRenderer.invoke('chan:image-search', input, initial),
+  imagePanel: (id, command) => ipcRenderer.invoke('chan:image-panel', id, command),
+  browserStatus: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof handler>[0]) => handler(value)
+    ipcRenderer.on('chan:browser-status', listener)
+    return () => { ipcRenderer.removeListener('chan:browser-status', listener) }
+  },
+  copyResult: (url, address) => address ? ipcRenderer.invoke('chan:image-copy', url, true) : copyImage(url, true),
+  importImages: (input, sources, action) => ipcRenderer.invoke('chan:image-import', input, sources, action),
   cancelImages: () => ipcRenderer.invoke('chan:image-cancel'),
   saveDraftImage: id => ipcRenderer.invoke('chan:image-save', id),
   imageProgress: handler => {

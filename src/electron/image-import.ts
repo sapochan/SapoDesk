@@ -1,20 +1,32 @@
-import { clipboard, dialog, type BrowserWindow } from 'electron'
+import { clipboard, ClipboardItem, dialog, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { boardCode, postNumber } from '../shared/site'
 import { mimeByExtension, extension, type DraftFile, type PostingTarget } from '../shared/composer'
 import { formatBytes } from '../shared/files'
-import { transferredLinks, type Destination, type Source, type Transfer } from '../shared/internet'
+import { transferredLinks, type AdvancedSearch, type Destination, type ImageAction, type PanelCommand, type Source, type Transfer } from '../shared/internet'
 import type { createLocalMedia } from './library'
 import type { createDownloads } from './downloads'
 import { noFollow } from './file-tree'
-import { createImageSearch, type ImageAction } from './image-search'
-import { fetchImage, imageName, imageSource, maxImage } from './image-source'
+import { createImageSearch } from './image-search'
+import { fetchImage, imageName, imageSource, maxImage, webUrl } from './image-source'
+
+// O bitmap do sistema tem só um quadro. O Electron expõe o MIME nativo
+// do Linux por este identificador, inclusive para colar de volta o arquivo.
+const clipboardFormat = (mime: string) => 'electron application/osclipboard;format="' + mime + '"'
+const animationTypes = ['image/gif', 'image/webp']
+async function copyOriginal(bytes: Buffer, mime: string) {
+  if (!animationTypes.includes(mime)) throw Error('Formato recebido diferente do anunciado. Salve o arquivo para conferir.')
+  const type = clipboardFormat(mime)
+  await clipboard.write([new ClipboardItem({[type]: new Blob([Uint8Array.from(bytes)], {type:mime})})])
+  if (!await clipboard.has(type)) throw Error('O sistema não aceitou este formato. Use Salvar como ou copie o endereço.')
+}
 
 async function clipboardImage(): Promise<Source[]> {
   for (const item of await clipboard.read()) {
-    const type = item.types.includes('image/gif') ? 'image/gif' : item.types.find(value => /^image\/(gif|jpeg|webp|avif|png|bmp)$/.test(value))
-    if (type !== 'image/gif') {
+    const animated = animationTypes.flatMap(mime=>[mime,clipboardFormat(mime)]).find(t=>item.types.includes(t))
+    const type = animated ?? item.types.find(value => /^image\/(jpeg|avif|png|bmp)$/.test(value))
+    if (!animated) {
       const html = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : ''
       const links = transferredLinks(html, await clipboard.readText(), true)
       if (links.length) return links
@@ -42,9 +54,12 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
   let pending: { id: string; finish: (reason?: string) => void } | undefined
   let preview: { url: string; bytes: Buffer; mime: string } | undefined
   const cancel = () => active?.abort()
-  const search = createImageSearch(renderer, (dest, sources, action) => {
-    void run(dest, sources, action, search.window())
-  }, cancel)
+  const search = createImageSearch(renderer, (dest, sources, action, win) => {
+    return run(dest, sources, action, win).catch(err => {
+      report({message: err.message, error:true}, win)
+      return false
+    })
+  }, cancel, parent)
   function report(value: Transfer, win?: BrowserWindow) {
     parent()?.webContents.send('chan:image-progress', value)
     if (win && win === search.window()) search.status(value)
@@ -99,18 +114,18 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
     if (typeof source === 'string') {
       const candidate = imageSource(source)
       if (!candidate.url) throw Error('Informe uma URL pública de imagem.')
-      if (candidate.url.startsWith('data:')) return { name: 'miniatura-' + Date.now(), bytes: Buffer.from(candidate.url.split(',')[1], 'base64') }
+      if (candidate.url.startsWith('data:')) return { name: 'miniatura-' + Date.now(), thumbnail: true, bytes: Buffer.from(candidate.url.split(',')[1], 'base64') }
       const result = await fetchImage(candidate.url, signal, progress)
-      if (candidate.thumbnail || result.thumbnail) result.name = 'miniatura-' + Date.now()
+      if (candidate.thumbnail || result.thumbnail) { result.name = 'miniatura-' + Date.now(); result.thumbnail = true }
       return result
     }
     if (!(source?.bytes instanceof ArrayBuffer) || typeof source.name !== 'string' || source.bytes.byteLength > maxImage) {
       throw Error('Imagem inválida ou maior que 64 MiB.')
     }
-    return { name: source.name, bytes: Buffer.from(source.bytes) }
+    return { name: source.name, thumbnail: false, bytes: Buffer.from(source.bytes) }
   }
 
-  async function run(dest: Destination, sources: Source[], action: ImageAction, win?: BrowserWindow) {
+  async function run(dest: Destination, sources: Source[], action: ImageAction | 'copy', win?: BrowserWindow) {
     if (active) {
       if (win) search.status({ message: 'Aguarde o download atual.' })
       else throw Error('Aguarde o download atual.')
@@ -128,15 +143,29 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
         progress(0)
         const signal = AbortSignal.any([job.signal, AbortSignal.timeout(60000)])
         try {
-          const { bytes, name } = await receive(source, signal, progress)
+          const { bytes, name, thumbnail } = await receive(source, signal, progress)
           signal.throwIfAborted()
           const filename = imageName(name, bytes)
           const size = await dimensions(bytes, filename)
           signal.throwIfAborted()
           const details = filename + ' · ' + size.width + '×' + size.height + ' · ' + formatBytes(bytes.length)
+          const owner = win && !win.isDestroyed() ? win : parent()
+          if (action === 'copy') {
+            await copyOriginal(bytes, mimeByExtension[extension(filename)])
+            summary = 'Imagem copiada · ' + details
+            count++
+            continue
+          }
+          if (thumbnail && (action === 'attach' || action === 'continue')) {
+            if (!owner || (await dialog.showMessageBox(owner, {type:'question', message:'Só há uma miniatura. Anexá-la mesmo assim?',
+              detail:details, buttons:['Anexar miniatura','Cancelar'], defaultId:1, cancelId:1})).response !== 0) continue
+          }
+          function edit(adjustment?: 'board' | 'convert') {
+            parent()?.webContents.send('chan:editor-request', { ...dest, adjustment,
+              input: {kind:'drop', name:filename, bytes:Uint8Array.from(bytes).buffer} })
+          }
           if (action === 'edit') {
-            parent()?.webContents.send('chan:editor-request', { ...dest,
-              input: { kind: 'drop', name: filename, bytes: Uint8Array.from(bytes).buffer } })
+            edit()
             summary = 'Abrindo no editor · ' + details
             count++
             continue
@@ -155,10 +184,21 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
             const reason = await attach(dest.target, file)
             if (reason) {
               if (job.signal.aborted) break
-              const owner = win && !win.isDestroyed() ? win : parent()
-              if (!owner || (await dialog.showMessageBox(owner, { type: 'warning', message: reason, detail: details,
-                buttons: ['Salvar na /b/ folder', 'Cancelar'], cancelId: 1, defaultId: 1 })).response !== 0) throw Error(reason)
-              if (!await save(dest, filename, bytes)) throw Error(reason)
+              if (!owner) break
+              const full = reason.startsWith('Limite de anexos')
+              const buttons = ['Salvar na /b/ folder', 'Abrir no editor']
+              if (!full) buttons.push('Ajustar ao limite da board', 'Converter para formato compatível')
+              buttons.push('Cancelar')
+              const {response} = await dialog.showMessageBox(owner, { type: 'warning', message: reason, detail: details,
+                buttons, cancelId: buttons.length - 1, defaultId: buttons.length - 1 })
+              if (response === buttons.length - 1 || job.signal.aborted) break
+              if (response !== 0) {
+                edit(response === 2 ? 'board' : response === 3 ? 'convert' : undefined)
+                summary = 'Abrindo no editor · ' + details
+                if (win && !win.isDestroyed()) win.close()
+                break
+              }
+              if (!await save(dest, filename, bytes)) break
               summary = 'Salvo na /b/ folder · ' + details
               count++
               continue
@@ -179,23 +219,56 @@ export function imageImports(renderer: string, parent: () => BrowserWindow | nul
         win.close()
         parent()?.focus()
       }
+      return attached === sources.length
     } finally { active = undefined }
   }
 
   return {
     preview(url: string) {
+      if (url.startsWith('chan-file://import/thumb/')) return search.preview(url)
       if (preview?.url === url) return new Response(new Uint8Array(preview.bytes), {
         headers: { 'Content-Type': preview.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
       })
     },
     close() { cancel(); pending?.finish('Janela fechada.'); search.close() },
-    async search(input: unknown) {
-      if (active && search.window()) return search.window()?.focus()
-      search.open(destination(input, library.manager.current()))
+    async panel(id: unknown, input: unknown) {
+      const command = input as PanelCommand
+      return search.command(id as string, command, command.action === 'search'
+        ? destination(command.destination, library.manager.current()) : undefined)
     },
-    async start(input: unknown, sources: unknown) {
+    async copy(url: unknown, address: unknown) {
+      if (typeof url !== 'string') throw Error('Imagem inválida.')
+      if (address) {
+        const direct = webUrl(url)
+        if (!direct) throw Error('Endereço indisponível.')
+        await clipboard.writeText(direct.href)
+        return
+      }
+      if (active) throw Error('Aguarde o download atual.')
+      const job = active = new AbortController()
+      try {
+        const {bytes, name} = await receive(url, AbortSignal.any([job.signal, AbortSignal.timeout(60000)]),
+          (received,total) => report({message:'Copiando imagem…',active:true,received,total}))
+        const filename = imageName(name,bytes)
+        const mime = mimeByExtension[extension(filename)]
+        if (animationTypes.includes(mime)) {
+          await dimensions(bytes, filename)
+          job.signal.throwIfAborted()
+          await copyOriginal(bytes, mime)
+          return
+        }
+        return {bytes, mime}
+      } finally { active = undefined; report({message:''}) }
+    },
+    async search(input: unknown, initial: unknown) {
+      if (active && search.window()) return search.window()?.focus()
+      search.open(destination(input, library.manager.current()), initial as AdvancedSearch | undefined)
+    },
+    async start(input: unknown, sources: unknown, action: unknown) {
       const dest = destination(input, library.manager.current())
-      return run(dest, sources === 'clipboard' ? await clipboardImage() : sources as Source[], dest.target ? 'continue' : 'save')
+      if (action !== undefined && (typeof action !== 'string' || !['attach','continue','save','saveAs','edit'].includes(action))) throw Error('Ação inválida.')
+      return run(dest, sources === 'clipboard' ? await clipboardImage() : sources as Source[],
+        action as ImageAction | undefined ?? (dest.target ? 'continue' : 'save'))
     },
     async cancel() { cancel() },
     async confirm(id: unknown, reason: unknown) {

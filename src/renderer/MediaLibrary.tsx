@@ -454,7 +454,7 @@ export function MediaLibrary({ searchTarget, close, add, folder, setFolder, dest
       else notify(result.error)
     } catch { notify('Não foi possível salvar o original.') }
   }
-  const handle = async (operation: () => Promise<import('../shared/domain').Result<void>>) => {
+  const handle = async (operation: () => Promise<import('../shared/domain').Result<unknown>>) => {
     const result = await request(operation)
     if (!result.ok) notify(result.error)
   }

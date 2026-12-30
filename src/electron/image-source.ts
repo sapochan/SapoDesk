@@ -46,17 +46,18 @@ export async function publicHost(hostname: string) {
   return records.find(row => row.family === 4) ?? records[0]
 }
 
-const preview = (url: URL) => /(^|\.)(gstatic\.com|mm\.bing\.net|duckduckgo\.com)$/.test(url.hostname)
+const preview = (url: URL) => url.hostname === 'th.bing.com' || /(^|\.)(gstatic\.com|mm\.bing\.net|duckduckgo\.com)$/.test(url.hostname)
   || /(?:^|[./_-])(?:thumb(?:nail)?s?|preview|small)(?:[./_-]|$)/i.test(url.pathname)
 const embedded = (url: URL | undefined, key: string) => webUrl(url?.searchParams.get(key))
 
-// Somente os endereços entregues pelo menu nativo ou pelo gesto de soltar.
+// Endereços de links públicos, menu nativo e arraste.
 export function imageSource(src: string, link = '', page = '') {
   const image = webUrl(src), anchor = webUrl(link), current = webUrl(page)
   const provider = anchor && searchHost(anchor.hostname)
-  const full = (provider && (embedded(anchor, 'imgurl') ?? embedded(anchor, 'mediaurl') ?? embedded(anchor, 'murl')))
+  const linked = (provider && (embedded(anchor, 'imgurl') ?? embedded(anchor, 'mediaurl') ?? embedded(anchor, 'murl')))
     || (anchor && imageLink(anchor.href) && !preview(anchor) && anchor)
     || (image?.hostname === 'external-content.duckduckgo.com' && embedded(image, 'u')) || undefined
+  const full = linked?.hostname === 'th.bing.com' ? embedded(linked, 'riu') ?? linked : linked
   const origin = (provider && (embedded(anchor, 'imgrefurl') ?? embedded(anchor, 'rurl')))
     || (anchor && !provider && !imageLink(anchor.href) && anchor)
     || (current && !searchHost(current.hostname) && current.href !== image?.href ? current : undefined)
@@ -90,11 +91,13 @@ function request(url: URL, signal: AbortSignal) {
 }
 
 export async function fetchImage(input: string, signal: AbortSignal, progress: (size: number, total?: number) => void,
-  connect = request) {
+  connect = request, thumbnailHost?: (url: URL) => boolean) {
+  const maximum = thumbnailHost ? 384 * 1024 : maxImage
+  const tooLarge = thumbnailHost ? 'A miniatura excede 384 KiB.' : 'O arquivo excede 64 MiB.'
   let url = webUrl(input)
   for (let n = 0; n <= 5; n++) {
     signal.throwIfAborted()
-    if (!url) throw Error('Informe uma URL pública HTTP ou HTTPS de imagem.')
+    if (!url || thumbnailHost && !thumbnailHost(url)) throw Error('Informe uma URL pública HTTP ou HTTPS de imagem.')
     const response = await connect(url, signal).catch(() => { throw Error('Não foi possível conectar ao servidor da imagem.') })
     const status = response.statusCode
     try {
@@ -107,11 +110,11 @@ export async function fetchImage(input: string, signal: AbortSignal, progress: (
       const total = Number(response.headers['content-length']) || undefined
       const chunks: Buffer[] = []
       let size = 0, last = 0
-      if (total && total > maxImage) throw Error('O arquivo excede 64 MiB.')
+      if (total && total > maximum) throw Error(tooLarge)
       for await (const chunk of response) {
         signal.throwIfAborted()
         size += chunk.length
-        if (size > maxImage) throw Error('O arquivo excede 64 MiB.')
+        if (size > maximum) throw Error(tooLarge)
         chunks.push(chunk)
         if (Date.now() - last >= 100) { progress(size, total); last = Date.now() }
       }

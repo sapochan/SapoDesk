@@ -4,10 +4,24 @@ import type { Result } from './domain'
 import { formatBytes } from './files'
 
 export type Engine = 'google' | 'bing' | 'duckduckgo'
+export type SearchQuery = { engine: Engine; query: string; gif: boolean }
+export type AdvancedSearch = SearchQuery & { animate?: boolean; url?: string; panel?: string }
+export type ImageAction = 'attach' | 'continue' | 'save' | 'saveAs' | 'edit'
+export type ImageResult = {
+  thumb: string; preview?: string; original?: string; origin?: string; page: string
+  title: string; width?: number; height?: number; format?: string; size?: string; animated: boolean
+}
+export type PageResults = { items: ImageResult[]; message?: string }
+export type PanelCommand =
+  | { action: 'search'; search: SearchQuery; animate: boolean; destination: Destination }
+  | { action: 'bounds'; rect?: { x: number; y: number; width: number; height: number } }
+  | { action: 'read' | 'more' | 'close' | 'back' }
+export type BrowserStatus = { id: string; host: string; error?: string; back: boolean; attached?: boolean }
 export type Destination = { target?: PostingTarget; folder?: string; token?: string; version?: string }
 export type Source = string | { bytes: ArrayBuffer; name: string }
 export type Transfer = { message: string; active?: boolean; received?: number; total?: number; error?: boolean }
 export type SearchState = {
+  initial?: SearchQuery
   host: string; loading: boolean; back: boolean; forward: boolean; destination: string
   selected: number; attach: boolean; transfer?: Transfer; error?: string
 }
@@ -19,8 +33,11 @@ export interface SearchBar {
 }
 export interface InternetClient {
   hasLocalDrop(): boolean
-  searchImages(destination: Destination): Promise<Result<void>>
-  importImages(destination: Destination, sources: Source[] | 'clipboard'): Promise<Result<void>>
+  searchImages(destination: Destination, initial?: AdvancedSearch): Promise<Result<void>>
+  imagePanel(id: string, command: PanelCommand): Promise<Result<PageResults | undefined>>
+  browserStatus(handler: (value: BrowserStatus) => void): () => void
+  copyResult(url: string, address: boolean): Promise<Result<void>>
+  importImages(destination: Destination, sources: Source[] | 'clipboard', action?: ImageAction): Promise<Result<boolean>>
   cancelImages(): Promise<Result<void>>
   imageLibrary(handler: (name: string) => void): () => void
   imageProgress(handler: (value: Transfer) => void): () => void
