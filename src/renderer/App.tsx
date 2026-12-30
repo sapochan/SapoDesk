@@ -214,9 +214,33 @@ export function App() {
   const shownActive = tabs.some(tab => tabKey(tab) === active) ? active : ordered[0] ? tabKey(ordered[0]) : ''
   const activeTab = ordered.find(tab => tabKey(tab) === shownActive)
   const tabStrip = useRef<HTMLDivElement>(null)
+  const [tabOverflow, setTabOverflow] = useState(false)
+  const [tabEdges, setTabEdges] = useState({ left: false, right: false })
+  function syncTabEdges(strip: HTMLDivElement) {
+    const left = strip.scrollLeft > 1
+    const right = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1
+    setTabEdges(previous => previous.left === left && previous.right === right ? previous : { left, right })
+  }
   useLayoutEffect(() => {
-    tabStrip.current?.querySelector('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [shownActive, manager])
+    const strip = tabStrip.current
+    const group = strip?.parentElement
+    if (!strip || !group) return
+    function measure() {
+      if (!strip || !group) return
+      setTabOverflow(strip.scrollWidth > group.clientWidth)
+      strip.querySelector('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      syncTabEdges(strip)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(group)
+    for (const tab of strip.children) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [shownActive, manager, ordered, tabOverflow])
+  function scrollTabs(direction: number) {
+    const strip = tabStrip.current
+    if (strip) strip.scrollBy({ left: direction * strip.clientWidth * .75 })
+  }
   useEffect(() => {
     if (activeTab && !activeTab.board.startsWith('@') && activeTab.threadId === undefined) {
       setBoardModes(previous => previous[activeTab.board] ? previous : { ...previous, [activeTab.board]: preferredBoardMode })
@@ -964,57 +988,59 @@ export function App() {
               onClick={() => setCatalogCollapsed(value => !value)}><Icon name="sidebar" /></button>
           </div>
 
-          <div className="tabs" ref={tabStrip} aria-label="Abas abertas" onWheel={event => {
-            if (!event.deltaX && !event.shiftKey && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
-          }}>
-            {ordered.map((tab, index) => {
-              const key = tabKey(tab)
-              const count = postCounts[key]
-              const selected = !manager && key === shownActive
-              return <div className={'tab' + (selected ? ' selected' : '') + (tab.editor ? ' editor-tab' : '')} key={key} draggable
-                onContextMenu={event => {
-                  event.preventDefault()
-                  setTabMenu({ tab, key, x: event.clientX, y: event.clientY })
-                }}
-                onDragStart={event => {
-                  draggingTab.current = key
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', key)
-                }}
-                onDragEnd={() => { draggingTab.current = undefined }}
-                onDragOver={event => { if (draggingTab.current) event.preventDefault() }}
-                onDrop={event => {
-                  event.preventDefault()
-                  if (draggingTab.current) reorder(draggingTab.current, key)
-                  draggingTab.current = undefined
-                }}>
-                <button className="tab-label" title={tab.editor ? undefined : labelFor(tab) + ' · ' + display(tabTitle(tab))} aria-current={selected ? 'page' : undefined}
-                  onClick={() => open(tab)}
-                  onKeyDown={event => {
-                    if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+          <div className="tab-navigation">
+            {tabOverflow && <button type="button" className="icon-button" aria-label="Rolar abas para a esquerda"
+              title="Rolar abas para a esquerda" disabled={!tabEdges.left} onClick={() => scrollTabs(-1)}><Icon name="tab-left" /></button>}
+            <div className="tabs" ref={tabStrip} onScroll={event => syncTabEdges(event.currentTarget)} aria-label="Abas abertas" onWheel={event => {
+              if (!event.deltaX && !event.shiftKey && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
+            }}>
+              {ordered.map((tab, index) => {
+                const key = tabKey(tab)
+                const count = postCounts[key]
+                const selected = !manager && key === shownActive
+                return <div className={'tab' + (selected ? ' selected' : '') + (tab.editor ? ' editor-tab' : '')} key={key} draggable
+                  onContextMenu={event => {
                     event.preventDefault()
-                    const neighbor = ordered[index + (event.key === 'ArrowLeft' ? -1 : 1)]
-                    if (neighbor) reorder(key, tabKey(neighbor))
+                    setTabMenu({ tab, key, x: event.clientX, y: event.clientY })
                   }}
-                  onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
-                  onAuxClick={event => { if (event.button === 1) close(tab) }}>
-                  {tab.pinned && <Icon name="pin" />}
-                  {tab.editor ? <EditorTabLabel session={tab.editor} /> : <span>{display(tabTitle(tab))}</span>}
-                  {isCatalogTab(tab) ? <NewThreadCount tracker={tracker} board={tab.board} overboards={overboards} />
-                    : !!count && <span className="unread-count">{count}</span>}
-                </button>
-                <button className="icon-button tab-close" aria-label={'Fechar aba ' + labelFor(tab)} title="Fechar aba"
-                  onClick={() => close(tab)}><Icon name="close" /></button>
-              </div>
-            })}
-            {overActive ? !!overboards.length && <OverboardCreate compact codes={overboards} create={startNewThread} />
-              : effectiveCatalogBoard && <button type="button" className="icon-button new-thread-tab"
-              title={`Novo fio em /${effectiveCatalogBoard}/`} aria-label={`Novo fio em /${effectiveCatalogBoard}/`}
-              onClick={() => startNewThread(effectiveCatalogBoard)}><Icon name="plus" /></button>}
+                  onDragStart={event => {
+                    draggingTab.current = key
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', key)
+                  }}
+                  onDragEnd={() => { draggingTab.current = undefined }}
+                  onDragOver={event => { if (draggingTab.current) event.preventDefault() }}
+                  onDrop={event => {
+                    event.preventDefault()
+                    if (draggingTab.current) reorder(draggingTab.current, key)
+                    draggingTab.current = undefined
+                  }}>
+                  <button className="tab-label" title={tab.editor ? undefined : labelFor(tab) + ' · ' + display(tabTitle(tab))} aria-current={selected ? 'page' : undefined}
+                    onClick={() => open(tab)}
+                    onKeyDown={event => {
+                      if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+                      event.preventDefault()
+                      const neighbor = ordered[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                      if (neighbor) reorder(key, tabKey(neighbor))
+                    }}
+                    onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
+                    onAuxClick={event => { if (event.button === 1) close(tab) }}>
+                    {tab.pinned && <Icon name="pin" />}
+                    {tab.editor ? <EditorTabLabel session={tab.editor} /> : <span>{display(tabTitle(tab))}</span>}
+                    {isCatalogTab(tab) ? <NewThreadCount tracker={tracker} board={tab.board} overboards={overboards} />
+                      : !!count && <span className="unread-count">{count}</span>}
+                  </button>
+                  <button className="icon-button tab-close" aria-label={'Fechar aba ' + labelFor(tab)} title="Fechar aba"
+                    onClick={() => close(tab)}><Icon name="close" /></button>
+                </div>
+              })}
+            </div>
+            {tabOverflow && <button type="button" className="icon-button" aria-label="Rolar abas para a direita"
+              title="Rolar abas para a direita" disabled={!tabEdges.right} onClick={() => scrollTabs(1)}><Icon name="tab-right" /></button>}
           </div>
 
           <button className="icon-button reopen-tab" disabled={!closed.length} title="Reabrir a última aba fechada"
-            aria-label="Reabrir aba" onClick={() => { if (closed[0]) open(closed[0]) }}><Icon name="history" /></button>
+            aria-label="Reabrir aba" onClick={() => { if (closed[0]) open(closed[0]) }}><Icon name="reopen" /></button>
 
           <NotificationBell inbox={inbox} setInbox={setInbox} visible={canPreview} follow={follow}
             watch={bellTarget ? { ...bell(bellTarget), target: bellTarget } : undefined}

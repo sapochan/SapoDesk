@@ -2,6 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { createPortal } from 'react-dom'
 
 const railPaths: Record<string, string> = {
+  'tab-left': 'm15 5-7 7 7 7',
+  'tab-right': 'm9 5 7 7-7 7',
+  reopen: 'M3 5v6h6M3 11l4-4a8 8 0 1 1 1 12',
+  panel: 'M3 4h18v16H3zM8 4v16',
+  sidebar: 'M3 4h18v16H3zM11 4v16',
+  search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 6 6',
+  refresh: 'M20 9a8 8 0 0 0-14-3L3 9m0-6v6h6m-5 6a8 8 0 0 0 14 3l3-3m0 6v-6h-6',
+  filter: 'M3 5h18l-7 8v5l-4 2v-7z',
   link: 'm9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2',
   clip: 'm19 11-8 8a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 1 1-3-3l8-8',
   cut: 'M8 8 21 21M8 16 21 3M9 6a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM9 18a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
@@ -30,9 +38,9 @@ export function Icon({ name }: { name: string }) {
   </svg>
   const glyphs: Record<string, string> = {
     bookmark: '☆', media: '▧', history: '◷', hidden: '⊘', settings: '⚙︎', external: '↗',
-    panel: '◫', sidebar: '◧', search: '⌕', refresh: '↻', close: '×', pin: '◆', 'pin-outline': '◇', more: '⋯',
+    close: '×', pin: '◆', 'pin-outline': '◇', more: '⋯',
     back: '‹', next: '›', down: '↓', plus: '+', grid: '▦', list: '≡', attach: '⌑',
-    edit: '✎', folder: '▱', minimize: '−', filter: '☷', text: '¶', arrow: '↑', chevron: '⌄',
+    edit: '✎', folder: '▱', minimize: '−', text: '¶', arrow: '↑', chevron: '⌄',
   }
   return <span className={'glyph glyph-' + name} aria-hidden="true">{glyphs[name] ?? '·'}</span>
 }

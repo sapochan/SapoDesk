@@ -42,7 +42,7 @@ export function useToolAppearance() {
 
 export function useAppearance() {
   const [id, setId] = useLocal('theme', themes[0].id)
-  const [stored, setSize] = useLocal('reading-size', 14)
+  const [stored, setSize] = useLocal('reading-size', 16, 14)
   const [compact, setCompact] = useLocal('compact', false)
   const [entire, setEntire] = useLocal('theme-entire', false)
   const theme = themes.find(item => item.id === id) ?? themes[0]

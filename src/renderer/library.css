@@ -4,7 +4,7 @@
 }
 .library :focus-visible { outline-offset: -2px; }
 .fm-bar {
-  display: flex; align-items: center; gap: 4px; padding: 4px 9px;
+  display: flex; align-items: center; gap: 5px; padding: 4px 9px; font-size: 12.8px;
   background: var(--nav); border-bottom: 1px solid var(--line); flex: none;
 }
 .library header.fm-bar { padding-block: 6px; gap: 10px; flex-wrap: wrap; }
@@ -19,13 +19,13 @@
 .library .breadcrumbs button { white-space: nowrap; color: var(--secondary); }
 .library .breadcrumbs button:last-child { color: var(--accent); }
 .fm-address input { width: 100%; }
-.fm-bar select { font-size: 11px; padding-block: 4px; }
+.fm-bar select { font-size: 11.8px; padding-block: 4px; }
 .fm-options { padding-block: 3px; }
 .fm-spacer { flex: 1; }
 .fm-filters { flex-wrap: wrap; }
 .fm-filters input { width: 94px; }
 .fm-filters input:first-child { flex: 1 1 154px; }
-.fm-options .fm-sort-button { font-size: 11px; padding: 4px 8px; }
+.fm-options .fm-sort-button { font-size: 11.8px; padding: 4px 8px; }
 .fm-sort-menu hr { margin: 3px 4px; border: 0; border-top: 1px solid var(--line); }
 .fm-sort-menu .menu-action { padding-block: 4px; }
 .fm-sort-menu .menu-action::before { content: ''; width: 13px; color: var(--accent); }
@@ -60,7 +60,7 @@
 .fm-columns button { text-align: left; font-size: 11px; color: var(--secondary); }
 .fm-columns button[aria-pressed=true] { color: var(--accent); }
 .fm-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px; scrollbar-gutter: stable; overflow-anchor: none; }
-.fm-scroll:focus-visible { outline: 1px solid #e9bc7770; }
+.fm-scroll:focus-visible { outline: 2px solid var(--secondary); }
 .fm-line { display: grid; position: absolute; width: 100%; }
 .fm-line h2 { color: var(--accent); align-self: end; padding: 5px; border-bottom: 1px solid var(--line); }
 .fm-note { padding: 10px; }
@@ -72,7 +72,7 @@
 .library-file.fm-cut { opacity: .52; }
 .library-file.fm-tile { display: flex; flex-direction: column; padding: 4px; margin: 3px; background: var(--card); }
 .library-file.fm-tile:hover { background: var(--hover); }
-.library .library-file[aria-selected=true] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.library .library-file[aria-selected=true] { background: var(--selected); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--secondary) 45%, transparent); color: var(--text); }
 .library .fm-panel:not(.active) .library-file[aria-selected=true] {
   color: var(--secondary); background: var(--hover); box-shadow: none;
   outline: 1px dashed var(--muted); outline-offset: -1px;

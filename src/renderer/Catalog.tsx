@@ -179,7 +179,7 @@ export function Catalog({ mediaHidden, data, mixed = false, controlsOnly = false
         <option value="grid">Grade</option>
       </select>
     </label>}
-    {!controlsOnly && !showSize && <label>Tamanho dos cartões {size}</label>}
+    {!sidebar && !controlsOnly && !showSize && <label>Tamanho dos cartões {size}</label>}
     <label><input type="checkbox" checked={!!preferences.hideLocked}
       onChange={event => setPreferences({ ...preferences, hideLocked: event.target.checked })} /> Ocultar fios trancados</label>
   </div>}</Menu>
@@ -200,7 +200,7 @@ export function Catalog({ mediaHidden, data, mixed = false, controlsOnly = false
           <button className="icon-button" title="Lista" aria-label="Lista" aria-pressed={preferences.layout === 'list'}
             onClick={() => setPreferences({ ...preferences, layout: 'list' })}><Icon name="list" /></button>
         </div>}
-        {!controlsOnly && showSize && size}
+        {!sidebar && !controlsOnly && showSize && size}
         {!sidebar && options}
         {onRefresh && <span className="refresh-pair">{automatic}
           <button type="button" className="icon-button" title="Atualizar catálogo" aria-label="Atualizar catálogo"
@@ -209,7 +209,7 @@ export function Catalog({ mediaHidden, data, mixed = false, controlsOnly = false
     </div>
     {!controlsOnly && !shown.length && <p className="muted catalog-empty">{data.length || (mixed && !!query) ? 'Nenhum fio corresponde à visualização.' : busy ? 'Carregando catálogo…' : 'Catálogo vazio.'}</p>}
     {!controlsOnly && <section ref={catalogue} className={'catalog ' + layout + (sidebar ? ' sidebar-cards' : '')}
-      style={{ '--card-size': preferences.size + 'px', gridTemplateColumns: layout === 'grid' ? `repeat(auto-fill, minmax(min(100%, ${preferences.size}px), 1fr))` : undefined } as CSSProperties}>
+      style={{ '--card-size': preferences.size + 'px', gridTemplateColumns: layout === 'grid' ? `repeat(auto-fill, minmax(min(100%, ${sidebar ? 160 : preferences.size}px), 1fr))` : undefined } as CSSProperties}>
       {cards}
     </section>}
   </>
