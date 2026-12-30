@@ -48,7 +48,7 @@ respond('session-state',()=>({state:'ok',revision:0}))
 respond('password-available',()=>false)
 respond('library-status',()=>({configured:false}))
 ipcMain.handle('chan:form-options',()=>({ok:false,error:'Offline'}))
-respond('thread',()=>{calls++; return {board,id,op,replies}})
+respond('thread',()=>{calls++; return {board,id,op,replies,countConfirmed:true}})
 respond('catalog',b=>{
   if(b===board) catalogs++
   return Array.from({length:48},(_,i)=>{
@@ -92,7 +92,10 @@ app.whenReady().then(async()=>{
     return Buffer.from(src,'base64')
   }
   const thumb=await landscape(230,255), original=await landscape(959,1064)
-  protocol.handle('chan-media',req=>new Response(req.url.includes('/src/')?original:thumb,{headers:{'Content-Type':'image/jpeg','Access-Control-Allow-Origin':'*'}}))
+  const shapes = [[480,100],[100,480],[240,240]]
+  const samples = new Map()
+  for (const [w,h] of shapes) samples.set(`/${board}/thumb/${w}x${h}.jpg`, await landscape(w,h))
+  protocol.handle('chan-media',req=>new Response(samples.get(new URL(req.url).pathname) ?? (req.url.includes('/src/')?original:thumb),{headers:{'Content-Type':'image/jpeg','Access-Control-Allow-Origin':'*'}}))
   const downloadDir=join(profile,'downloads')
   let downloads=0,dialogs=0,choices=0
   if(!before){
@@ -230,8 +233,12 @@ app.whenReady().then(async()=>{
     assert.deepEqual(await geometry(),beforeMark)
     assert.equal(await scroll(),beforeScroll)
     await markRead()
-    assert.deepEqual(await geometry(),beforeMark)
-    assert.equal(await scroll(),beforeScroll)
+    for (const [i,[top,height]] of (await geometry()).entries()) {
+      assert.ok(Math.abs(top-beforeMark[i][0])<1)
+      assert.equal(height,beforeMark[i][1])
+    }
+    // A retirada do botão de não lidos pode mudar a altura da barra estreita.
+    // A geometria dos posts confirma que a leitura ficou ancorada.
     assert.equal((await storage('positions'))['pc:'+id].seen.includes(id+47),true)
     await shot('690-em-dia')
     await click(tab)
@@ -274,10 +281,13 @@ app.whenReady().then(async()=>{
     assert.equal(await js("document.activeElement.innerText"),'Não lidas')
     await key('Space')
     assert.equal(await js("document.querySelectorAll('.recent-event').length"),2)
-    assert.equal(await js("$('.notification-popover label').innerText.trim()"),'Avisar sobre novos fios em /pc/')
-    await click('.notification-popover input')
+    assert.equal(await js("$('.notification-popover input')"),null)
     await key('Escape')
     assert.equal(await js("document.activeElement === $('.notification-bell')"),true)
+    const watch=main+'.contextual-bell'
+    assert.equal(await js(`$('${watch}').ariaLabel`),'Acompanhar novos fios na board')
+    await click(watch)
+    assert.equal(await js(`$('${watch}').ariaPressed`),'true')
     assert.deepEqual((await storage('inbox')).bells.map(b=>b.target),[{board}])
     await click(bell)
     await js("$('.catalog-pane').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
@@ -287,10 +297,11 @@ app.whenReady().then(async()=>{
     await until("document.activeElement.id === 'post-"+(id+4)+"'")
     assert.equal(await js("$('.bell-count').innerText"),'1')
     assert.equal(await js(marker),undefined,'primeira visita sem histórico')
+    assert.equal(await js(`$('${watch}').ariaPressed`),'false')
+    assert.equal(await js(`$('${watch}').ariaLabel`),'Acompanhar novas respostas no fio')
+    await click(watch)
+    assert.equal(await js(`$('${watch}').ariaPressed`),'true')
     await click(bell)
-    assert.equal(await js("$('.notification-popover input').checked"),false)
-    assert.equal(await js("$('.notification-popover label').innerText.trim()"),'Avisar sobre respostas no fio #'+id)
-    await click('.notification-popover input')
     await shot('1250-sino-fio')
     await click('.notification-popover header .text-link')
     assert.equal(await js("$('.bell-count')"),null)
@@ -390,7 +401,15 @@ app.whenReady().then(async()=>{
     await menuAction('Ocultar post')
     assert.equal(await js(marker),undefined)
     assert.equal(await js(`$('${photo} .attachment')`),null)
-    await click(photo+' .post-actions .text-link')
+    await click('[aria-label="Ocultos"]')
+    await until("$('.hidden-item-details')")
+    const hiddenText=await js("$('.hidden-item-details').innerText")
+    assert.ok(hiddenText.includes('/pc/ · Resposta #'+(id+3)))
+    assert.ok(hiddenText.includes(title))
+    assert.ok(hiddenText.includes('Aqui vai um exemplo'))
+    await until("$('.saved-item > img')?.naturalWidth")
+    await click('.saved-item .secondary')
+    await click(thread)
     assert.equal(await js(marker),photo.slice(1))
     const seen=(await storage('positions'))['pc:'+id].seen
     const first=replies.find(r=>!seen.includes(r.id))
@@ -400,8 +419,8 @@ app.whenReady().then(async()=>{
     assert.equal(await js(marker),'post-'+first.id)
     replies.splice(replies.indexOf(first),1)
     await click(main+'[aria-label="Atualizar"]')
-    await until("!$('#post-"+first.id+"')")
-    assert.equal(await js(marker),undefined)
+    await until("$('#post-"+first.id+"').classList.contains('removed-post')")
+    assert.equal(await js("$('#post-"+first.id+" .removed-label').textContent"),'Apagado')
     // Trocar/fechar antes dos 200 ms de repouso, sem depender de um timer.
     const move = async top => {
       await js(`(async()=>{panel.scrollTop=${top}; await new Promise(requestAnimationFrame)})()`)
@@ -413,10 +432,23 @@ app.whenReady().then(async()=>{
     await click(thread)
     assert.equal(await scroll(),660)
     await move(980)
+    const savedAnchor=await js(`(()=>{
+      const edge=panel.querySelector('.toolbar').getBoundingClientRect().bottom
+      const post=[...panel.querySelectorAll('.post')].find(node=>node.getBoundingClientRect().bottom>edge)
+      return {id:post.id,offset:post.getBoundingClientRect().top-panel.getBoundingClientRect().top}
+    })()`)
+    wc.reload()
+    // A cópia da resposta apagada só permanece enquanto o fio está aberto.
+    await until(`panel?.scrollTop>0 && Math.abs($('#${savedAnchor.id}')?.getBoundingClientRect().top -
+      panel.getBoundingClientRect().top - (${savedAnchor.offset}))<1`)
     await click('.tab.selected .tab-close')
-    assert.equal((await storage('positions'))['pc:'+id].top,980)
+    const closedPosition=(await storage('positions'))['pc:'+id]
+    assert.equal(closedPosition.top,0)
+    assert.equal(closedPosition.anchor,undefined)
+    assert.ok(closedPosition.seen.includes(id+1))
     await click('.reopen-tab')
-    await until("panel?.scrollTop===980")
+    await until(`panel?.querySelector('${sel(2)}')`)
+    assert.equal(await scroll(),0)
     await click(tab)
     await click(main+'[aria-label="Grade"]')
     await move(520)
@@ -426,7 +458,41 @@ app.whenReady().then(async()=>{
     await until("panel.scrollTop===520 && $('.catalog-pane-scroll').scrollTop===380")
     assert.equal((await storage('positions'))['pc:'].top,520)
     assert.equal((await storage('catalog-scrolls')).b,380)
-    console.log('Posições preservadas na troca, fechamento e recarga imediata OK')
+    console.log('Posições preservadas na troca e recarga, descartadas ao fechar')
+
+    replies[1].attachments=shapes.map(([w,h])=>({...file,url:file.url+'?shape='+w,thumbnail:
+      `chan-media://1500chan/${board}/thumb/${w}x${h}.jpg`, width:w,height:h,thumbnailWidth:w,thumbnailHeight:h}))
+    replies[0].comment=[{text:'>>'+(id+2),quote:{board,threadId:id,postId:id+2}}]
+    await click(thread)
+    await click(main+'[aria-label="Atualizar"]')
+    const quote=sel(1)+' .comment .quote'
+    await until(`$('${quote}')`)
+    for(const [w,h] of [sizes[1],sizes[2]]){
+      win.setContentSize(w,h)
+      await js(`(()=>{const q=$('${quote}'); q.scrollIntoView({block:'center'}); q.focus({preventScroll:true})})()`)
+      await until("[...document.querySelectorAll('.quote-preview .media-button img')].filter(img=>img.naturalWidth).length===3")
+      const layout=await js(`(()=>{
+        const popup=$('.quote-preview'), bounds=popup.getBoundingClientRect()
+        const rect=el=>{const {x,y,width,height}=el.getBoundingClientRect();return {x,y,width,height}}
+        return {bounds:rect(popup),viewport:[innerWidth,innerHeight],overflow:popup.scrollWidth-popup.clientWidth,
+          media:[...popup.querySelectorAll('.media-button img')].map(img=>({image:rect(img),button:rect(img.parentElement),
+            frame:rect(img.closest('.media-frame')),ratio:img.naturalWidth/img.naturalHeight}))}
+      })()`)
+      assert.equal(layout.overflow,0)
+      assert.ok(layout.bounds.x>=0 && layout.bounds.y>=0)
+      assert.ok(layout.bounds.x+layout.bounds.width<=layout.viewport[0] && layout.bounds.y+layout.bounds.height<=layout.viewport[1])
+      layout.media.forEach(({image,button,frame,ratio},i)=>{
+        assert.ok(Math.abs(image.width-image.height*ratio)<0.2,JSON.stringify(layout))
+        assert.deepEqual(button,image)
+        assert.deepEqual(frame,image)
+        for (const {image:other} of layout.media.slice(0,i)){
+          assert.ok(image.x>=other.x+other.width || image.y>=other.y+other.height)
+        }
+      })
+      await key('Escape')
+      await js(`$('${quote}').blur()`)
+    }
+    console.log('Prévias panorâmica, vertical e quadrada em duas larguras OK')
     console.log('Retomada, árvore, atualizações, busca, reinício, teclado e notificações OK')
   }
   console.log('Electron mesa OK',output)

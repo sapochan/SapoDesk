@@ -4,7 +4,7 @@ import { stableMediaKey, present, type Context, type Inbox, type Notification } 
 import type { Quote } from '../shared/domain'
 import { StaticGif } from './reading'
 import { YoutubeCover } from './YoutubeCover'
-import { MediaRecoveryContext, ReadingText, type Target } from './state'
+import { MediaRecoveryContext, ReadingText } from './state'
 import { Menu, MenuAction, ScrollButtons } from './ui'
 
 type Events = {
@@ -12,7 +12,6 @@ type Events = {
   visible: (quote: Quote) => boolean
 }
 type BellProps = Events & {
-  watch?: { target: Target; enabled: boolean; toggle: () => void }
   viewAll: () => void
 }
 
@@ -33,7 +32,7 @@ export function NotificationBell(props: BellProps) {
   </Menu>
 }
 
-function Recent({ inbox, setInbox, follow, visible, watch, viewAll, close }: BellProps & { close: () => void }) {
+function Recent({ inbox, setInbox, follow, visible, viewAll, close }: BellProps & { close: () => void }) {
   const [onlyUnread, setOnlyUnread] = useState(false)
   const display = useContext(ReadingText)
   const shown = inbox.items.filter(item => !onlyUnread || !item.read).slice(0, 8)
@@ -58,9 +57,6 @@ function Recent({ inbox, setInbox, follow, visible, watch, viewAll, close }: Bel
       })}
     </div>
     <footer>
-      {watch && <label><input type="checkbox" checked={watch.enabled} onChange={watch.toggle} />
-        {watch.target.threadId === undefined ? 'Avisar sobre novos fios em /' + watch.target.board + '/'
-          : 'Avisar sobre respostas no fio #' + watch.target.threadId}</label>}
       <button className="text-link notification-all" onClick={() => { close(); viewAll() }}>Ver todas</button>
     </footer>
   </>
@@ -69,7 +65,7 @@ function Recent({ inbox, setInbox, follow, visible, watch, viewAll, close }: Bel
 const filters = ['Todas', 'Quotes', 'Acompanhados']
 const date = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-function EventThumb({ url, animate }: { url: string; animate: boolean }) {
+export function EventThumb({ url, animate }: { url: string; animate: boolean }) {
   const revision = useContext(MediaRecoveryContext)
   const [failedAt, setFailedAt] = useState<number>()
   if (failedAt === revision) return null

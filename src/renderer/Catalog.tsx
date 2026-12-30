@@ -10,7 +10,7 @@ import type { Attachment, ThreadSummary } from '../shared/domain'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { Comment, StaticGif } from './reading'
-import { useEventCallback, ReadingText, MediaRecoveryContext, savedKey, tabKey, type Saved, type Target } from './state'
+import { useEventCallback, ReadingText, MediaRecoveryContext, savedKey, withHiddenDetails, tabKey, type Saved, type Target } from './state'
 
 export type CatalogPreferences = { sort: Sort; layout: 'grid' | 'list'; size: number; hideLocked?: boolean }
 const sorts: [Sort, string][] = [
@@ -243,7 +243,7 @@ const CatalogCard = memo(function CatalogCard({ item, mixed, visited, hiddenFile
     className={'card' + (isActive ? ' active-card' : '') + (isNew ? ' new-card' : '')}
     data-board={item.board} data-thread={item.id} data-thread-key={id}
     tabIndex={0} aria-label={'Abrir ' + (mixed ? '/' + item.board + '/ · ' : '') + display(label)} aria-current={isActive ? 'true' : undefined} onKeyDown={launch}
-    onClick={event => event.shiftKey ? hide(entry) : open(target, event.ctrlKey || event.metaKey)}
+    onClick={event => event.shiftKey ? hide(withHiddenDetails(entry, item.op)) : open(target, event.ctrlKey || event.metaKey)}
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); open(target, true) } }}>
     {cover && <Thumbnail key={cover.thumbnail} spoiler={cover.spoiler}>
@@ -281,7 +281,7 @@ const CatalogCard = memo(function CatalogCard({ item, mixed, visited, hiddenFile
         close()
         archive.saveThread(target, { board: item.board, id: item.id, op: item.op, locked: item.locked, replies: item.recentReplies ?? [] })
       }}>Salvar fio</MenuAction>}
-      <MenuAction icon="hidden" onClick={() => { close(); hide(entry) }}>Ocultar fio</MenuAction>
+      <MenuAction icon="hidden" onClick={() => { close(); hide(withHiddenDetails(entry, item.op)) }}>Ocultar fio</MenuAction>
       <MenuAction icon="plus" onClick={() => { close(); open(target, true) }}>Abrir em segundo plano</MenuAction>
     </>}</Menu></div>
   </article></div>

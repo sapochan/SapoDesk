@@ -1,4 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Post } from '../shared/domain'
+import { attachmentKey } from '../shared/notifications'
 import { tabKey, type Target } from '../shared/updates'
 export { tabKey, type Target }
 
@@ -6,7 +8,20 @@ export const MediaRecoveryContext = createContext(0)
 
 export type Tab = Target & { pinned?: boolean; editor?: import('./EditorHost').EditorSession }
 export type Position = { top: number; anchor?: number; offset?: number; read?: number; seen?: number[] }
-export type Saved = { target: Target; post?: number; label: string }
+export type Saved = { target: Target; post?: number; label: string; details?: {
+  title: string; excerpt: string
+  thumbnails: { url: string; key: string; spoiler?: boolean }[]
+} }
+
+export function withHiddenDetails(item: Saved, post: Post, title = post.subject): Saved {
+  return { ...item, details: {
+    title,
+    excerpt: post.comment.map(part => part.styles?.includes('spoiler') ? '[spoiler]' : part.text).join('').trim().slice(0, 180),
+    thumbnails: post.attachments.flatMap((file, index) => file.thumbnail
+      ? [{ url: file.thumbnail, key: attachmentKey(item.target, post.id, index, file), spoiler: file.spoiler }]
+      : []),
+  } }
+}
 
 export const savedKey = ({ target, post }: Saved) => tabKey(target) + ':' + (post ?? '')
 export const postElementId = (id: number) => 'post-' + id

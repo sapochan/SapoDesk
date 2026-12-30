@@ -1,3 +1,4 @@
+import { Thumbnail } from './Thumbnail'
 import mascot from './assets/pepe.jpeg'
 import { editMedia } from './open-editor'
 import { confirmCloseEditors, EditorHost, editorPrefix, EditorSession, EditorTabLabel, useEditorRequests } from './EditorHost'
@@ -10,7 +11,7 @@ import { stableMediaKey } from '../shared/notifications'
 import { christmas } from '../shared/christmas'
 import { AutoUpdate, IntervalSetting, useUpdates } from './Updates'
 import { NewThreadCount, useNewThreads } from './NewThreads'
-import { NotificationBell, Notifications } from './Notifications'
+import { EventThumb, NotificationBell, Notifications } from './Notifications'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DeleteDialog } from './DeleteDialog'
@@ -300,7 +301,6 @@ export function App() {
     setOverSelection(codes)
     over.resetPages()
   }
-  const bellTarget = !manager && activeTab && !activeTab.board.startsWith('@') && !hiddenBoards.some(item => item.code === activeTab.board) ? activeTab : undefined
   const sideKey = tabKey({ board: effectiveCatalogBoard })
   const currentBoardHasCards = Boolean(effectiveCatalogBoard && catalog(effectiveCatalogBoard)?.length)
   const catalogRecovery = useRef(0)
@@ -449,6 +449,15 @@ export function App() {
     else composer.activate(target)
   }
 
+  function discardScroll(keys: Set<string>) {
+    for (const [key, position] of Object.entries(positions.values)) {
+      // As páginas da Board e da Overboard têm posição própria dentro da aba.
+      if (!keys.has(key) && !keys.has(key.split(':', 2).join(':'))) continue
+      positions.save(key, { top: 0, seen: position.seen, read: position.read })
+    }
+    positions.flush()
+  }
+
   function close(tab: Tab) {
     if (!confirmCloseEditors([tab])) return
     const key = tabKey(tab)
@@ -465,7 +474,9 @@ export function App() {
     setPreload(items => items.filter(item => item !== key))
     setClosed(items => [tab, ...items.filter(item => tabKey(item) !== key)].slice(0, 12))
     consumeJump(key)
-    forget(new Set([key]))
+    const keys = new Set([key])
+    discardScroll(keys)
+    forget(keys)
   }
 
   function batchCloseTabs(referenceKey: string, mode: BatchTabCloseMode) {
@@ -487,6 +498,7 @@ export function App() {
     setPreload(items => items.filter(key => !removedKeys.has(key)))
     setClosed(items => [...readingTabs(removed).reverse(), ...items.filter(item => !removedKeys.has(tabKey(item)))].slice(0, 12))
     removedKeys.forEach(consumeJump)
+    discardScroll(removedKeys)
     forget(removedKeys)
   }
 
@@ -1043,7 +1055,6 @@ export function App() {
             aria-label="Reabrir aba" onClick={() => { if (closed[0]) open(closed[0]) }}><Icon name="reopen" /></button>
 
           <NotificationBell inbox={inbox} setInbox={setInbox} visible={canPreview} follow={follow}
-            watch={bellTarget ? { ...bell(bellTarget), target: bellTarget } : undefined}
             viewAll={() => setManager('notifications')} />
           <QuickSettings appearance={appearance} media={mediaOptions} threadAuto={threadAuto} catalogAuto={catalogAuto}
             settings={() => setManager('settings')} />
@@ -1320,15 +1331,30 @@ export function App() {
                   <h2>Fios e posts ocultos</h2>
                 </section>}
                 {!(manager === 'favorites' ? nonBoardFavorites : hidden).length && <p className="muted">Nenhum item salvo.</p>}
-                {(manager === 'favorites' ? nonBoardFavorites : hidden).map(item => <article key={savedKey(item)} className="saved-item">
-                  <button className="text-link" onClick={() => open(item.target, false, item.post)}>
-                    {labelFor(item.target)}{item.post !== undefined && ' · Post #' + item.post}
-                  </button>
-                  <span>{item.label}</span>
-                  <button className="secondary" onClick={() => manager === 'favorites' ? favorite(item) : restore(item)}>
-                    {manager === 'favorites' ? 'Remover favorito' : 'Restaurar'}
-                  </button>
-                </article>)}
+                {(manager === 'favorites' ? nonBoardFavorites : hidden).map(item => {
+                  const thumbnail = item.details?.thumbnails.find(file => !mediaHidden.includes(file.key) &&
+                    (!hideSpoilers || !file.spoiler))
+                  return <article key={savedKey(item)} className="saved-item">
+                    {manager === 'hidden' ? <>
+                      {thumbnail && <Thumbnail spoiler={thumbnail.spoiler}>
+                        <EventThumb url={thumbnail.url} animate={animateGif} />
+                      </Thumbnail>}
+                      <div className="hidden-item-details">
+                        <strong>/{item.target.board}/ · {item.post === undefined || item.post === item.target.threadId ? 'Fio' : 'Resposta'} #{item.post ?? item.target.threadId}</strong>
+                        <span>{display(item.details ? item.details.title || 'Sem título' : item.label)}</span>
+                        {item.details?.excerpt && <span className="muted">{display(item.details.excerpt)}</span>}
+                      </div>
+                    </> : <>
+                      <button className="text-link" onClick={() => open(item.target, false, item.post)}>
+                        {labelFor(item.target)}{item.post !== undefined && ' · Post #' + item.post}
+                      </button>
+                      <span>{item.label}</span>
+                    </>}
+                    <button className="secondary" onClick={() => manager === 'favorites' ? favorite(item) : restore(item)}>
+                      {manager === 'favorites' ? 'Remover favorito' : 'Restaurar'}
+                    </button>
+                  </article>
+                })}
               </div>
               <ScrollButtons viewport={managerViewportRef} active={manager === 'favorites' || manager === 'hidden'} />
             </section>}
@@ -1410,6 +1436,9 @@ export function App() {
                 ? nonBoardFavorites.some(item => savedKey(item) === savedKey(entry))
                 : resolvedBoards.pinnedSet.has(tab.board)
               const threadData = !Array.isArray(snapshots[key]) ? snapshots[key] : undefined
+              const watch = mixed || hiddenBoards.some(board => board.code === tab.board) ? undefined : bell(tab)
+              const watchLabel = (watch?.enabled ? 'Parar de acompanhar ' : 'Acompanhar ') +
+                (isThread ? 'novas respostas no fio' : 'novos fios na board')
               const pagination = mixed && !isTraditional && <OverboardPages {...over} />
               return <Panel key={mixed ? key + boardMode : positionKey} className={mixed ? 'overboard' : undefined} target={tab} active={isTabActive} loadInBackground={preload.includes(key)}
                 markRead={markRead[key]} position={positions.values[positionKey]} positionKey={positionKey} boardPageNumber={pageNumber}
@@ -1467,6 +1496,8 @@ export function App() {
                         aria-label={isFavorite ? 'Remover favorito' : (isThread ? 'Favoritar fio' : 'Fixar board')}
                         title={isFavorite ? 'Remover favorito' : (isThread ? 'Favoritar fio' : 'Fixar board')}
                         onClick={() => favorite(entry)}><Icon name="bookmark" /></button>}
+                      {watch && <button className="icon-button contextual-bell" aria-pressed={watch.enabled}
+                        aria-label={watchLabel} title={watchLabel} onClick={watch.toggle}><Icon name="bell" /></button>}
                       <span className="refresh-pair">
                         {(!isTraditional || mixed) && isTabActive && <AutoUpdate target={tab} boards={mixed ? overboards : undefined} preference={isThread ? threadAuto : catalogAuto} updates={updates} />}
                         <button className="icon-button" title="Atualizar" aria-label="Atualizar" disabled={busy} onClick={refresh}><Icon name="refresh" /></button>

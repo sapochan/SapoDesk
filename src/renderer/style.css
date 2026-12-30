@@ -984,6 +984,8 @@ details summary { cursor: pointer; color: var(--accent); }
 .setting-row { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-height: 29px; color: var(--secondary); }
 .setting-note { margin: 2px 0 6px; font-size: 11px; }
 .saved-item { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.hidden-item-details { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.saved-item > img { max-width: 56px; max-height: 56px; object-fit: contain; }
 .saved-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hidden-board-list { margin-bottom: 14px; }
 .hidden-board-list h2 { margin: 8px 0 4px; }
@@ -1064,8 +1066,16 @@ details summary { cursor: pointer; color: var(--accent); }
 .board-picker-row [aria-pressed="true"], .board-picker-add { color: var(--accent); }
 .board-picker-add { padding: 8px; background: var(--selected); text-align: left; }
 
-.quote-preview .media-button { max-width: 100%; }
-.quote-preview .attachments { margin-top: 7px; }
+.quote-preview .attachment,
+.quote-preview .media-frame { display: flex; flex-direction: column; align-items: flex-start; }
+.quote-preview .media-frame { width: fit-content; }
+.quote-preview .media-caption { width: min(100%, var(--thumb-width)); overflow-wrap: anywhere; }
+.quote-preview .media-button:has(> img) { background: transparent; }
+/* Usar a largura da prévia no cálculo intrínseco da mídia e da sua moldura. */
+.quote-preview .attachments { margin-top: 7px; container-type: inline-size; }
+.quote-preview .attachment img { max-width: min(165px, 100cqi); }
+.quote-preview .attachment.expanded .original-image,
+.quote-preview .attachment video { max-width: 100cqi; max-height: min(78vh, 360px); }
 .quote-preview .preview-subject { margin-top: 6px; }
 .post.author-highlight { outline: 1px solid var(--accent); background: var(--selected); }
 button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
@@ -1149,7 +1159,6 @@ button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
 .notification-popover .notification-tools, .notification-popover footer {
   padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
-.notification-popover footer label { display: flex; align-items: center; gap: 5px; }
 .notification-all { margin-left: auto; white-space: nowrap; }
 .recent-events { max-height: min(52vh, 420px); overflow-y: auto; border-block: 1px solid var(--line); background: var(--content); }
 .recent-events p { padding: 15px 10px; }

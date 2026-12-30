@@ -16,7 +16,7 @@ import { repeatedNumber, replyBacklinks, visibleReplies } from '../shared/thread
 import { durationLabel, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
-import { DownloadFeedbackContext, ReadingText, HideSpoilersContext, MediaRecoveryContext, postElementId, savedKey, tabKey, type Saved, type Target } from './state'
+import { DownloadFeedbackContext, ReadingText, HideSpoilersContext, MediaRecoveryContext, postElementId, savedKey, withHiddenDetails, tabKey, type Saved, type Target } from './state'
 
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
 const relative = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
@@ -527,18 +527,20 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance, unavail
     if (!anchor?.getClientRects().length) { setPosition(undefined); return }
     const rect = anchor.getBoundingClientRect()
     const clip = anchor.closest('.quote-preview, .panel')?.getBoundingClientRect()
-    if (rect.bottom < (clip?.top ?? 0) || rect.top > (clip?.bottom ?? window.innerHeight)) {
+    if (rect.bottom < Math.max(0, clip?.top ?? 0) || rect.top > Math.min(window.innerHeight, clip?.bottom ?? window.innerHeight)) {
       setPosition(undefined)
       return
     }
     const width = Math.min(330, window.innerWidth - 16)
-    const below = window.innerHeight - rect.bottom - 8
-    const above = rect.top - 8
+    const top = Math.max(8, rect.bottom)
+    const bottom = Math.max(8, window.innerHeight - rect.top)
+    const below = window.innerHeight - top - 8
+    const above = window.innerHeight - bottom - 8
     const flip = below < 220 && above > below
     setPosition({
       width, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
       maxHeight: Math.min(400, flip ? above : below),
-      ...(flip ? { bottom: window.innerHeight - rect.top } : { top: rect.bottom }),
+      ...(flip ? { bottom } : { top }),
     })
   }
 
@@ -927,7 +929,7 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
             {archive && !archive.offline && isOp && <MenuAction icon="archive"
               onClick={() => { close(); archive.saveThread(target, events.source()) }}>Salvar fio</MenuAction>}
             <MenuAction icon="bookmark" onClick={() => { close(); favorite(item) }}>{isFavorite ? 'Remover favorito' : 'Favoritar post'}</MenuAction>
-            <MenuAction icon="hidden" onClick={() => { close(); hide(item) }}>Ocultar post</MenuAction>
+            <MenuAction icon="hidden" onClick={() => { close(); hide(withHiddenDetails(item, post, post.subject || events.source().op.subject)) }}>Ocultar post</MenuAction>
             {threaded && !isOp && <MenuAction icon="list" onClick={() => { close(); setCollapsed(new Set()); setIsolated(post.id) }}>Isolar cadeia</MenuAction>}
             {!archive?.offline && ownership && (!isOp || ownership.created) && <MenuAction icon="close" danger onClick={() => {
               close(); onDelete({ board: target.board, threadId: target.threadId, postId: post.id, kind: isOp ? 'thread' : 'post' })
