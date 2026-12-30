@@ -10,6 +10,7 @@ import type { Result } from '../shared/domain'
 import { boardCode, officialPage, PARTITION, postNumber, siteUrl } from '../shared/site'
 import { MissingDocument, createAdapter, createSiteFetch, evaluateSiteRequest, SiteError } from './adapter'
 import { createManualSessionFetch, isolatedCoverFetch, mediaHandler, youtubeCoverHandler } from './media-transport'
+import { installTextMenu } from './text-menu'
 import { createDownloads } from './downloads'
 import { createArchive, registerArchive } from './archive'
 import { openCommentLink } from './comment-links'
@@ -104,6 +105,7 @@ function createWindow(onClose: () => void) {
     webPreferences: { ...isolated, preload: join(__dirname, 'preload.js') },
   })
   mainWindow = window
+  installTextMenu(window)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.webContents.on('will-redirect', event => event.preventDefault())

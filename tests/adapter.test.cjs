@@ -674,14 +674,13 @@ test('R-042B: calcula estatísticas neutras do fio, fechamento em lote de abas, 
   assert.deepEqual(officialTargetForView(undefined, { board: 'pc', threadId: 10 }, 'b'), { board: 'pc', threadId: 10 })
   assert.deepEqual(officialTargetForView(undefined, undefined, 'b'), { board: 'b' })
 
-  // 4. Compositor flutuante: nunca abre vazio ao rolar, esconde ao esvaziar e respeita fechamento manual
+  // O conteúdo do rascunho e a autorização de abrir são independentes.
   assert.equal(hasDraftContent(emptyDraft), false)
   assert.equal(hasDraftContent({ ...emptyDraft, body: 'texto' }), true)
-  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: false, dismissed: false, explicitEmpty: false }), false)
-  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: false, dismissed: false, explicitEmpty: true }), true)
-  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: true, dismissed: false, explicitEmpty: false }), true)
-  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: true, hasContent: true, dismissed: false, explicitEmpty: false }), false)
-  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, hasContent: true, dismissed: true, explicitEmpty: false }), false)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, requested: false }), false)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: false, requested: true }), true)
+  assert.equal(shouldShowFloatingComposer({ active: true, embeddedVisible: true, requested: true }), false)
+  assert.equal(shouldShowFloatingComposer({ active: false, embeddedVisible: false, requested: true }), false)
 })
 
 const pageJson = {
@@ -841,8 +840,13 @@ test('formulário distingue no_country, escolha de bandeira, nonoko e controles 
 })
 
 test('formatação do compositor e citações multilinha seguem os delimitadores nativos', () => {
-  const { defaultRules, insertText, previewPieces, quoteText } = require('../src/renderer/composer-tools.ts')
-  assert.equal(defaultRules.length, 7)
+  const { defaultRules, insertText, previewPieces, quoteText, wrapText } = require('../src/renderer/composer-tools.ts')
+  assert.deepEqual(defaultRules.filter(rule => rule.toolbar === false).map(rule => rule.label), ['Greentext', 'Redtext'])
+  for (const [label, kind] of [['Greentext', 'greentext'], ['Redtext', 'redtext']]) {
+    const rule = defaultRules.find(item => item.label === label)
+    const { body } = wrapText('primeira\nsegunda', 0, 16, rule)
+    assert.deepEqual(previewPieces(body).filter(part => part.kind).map(part => part.kind), [kind, kind])
+  }
   assert.equal(defaultRules.some(rule => rule.key === 'g'), false)
   const selection = 'uma linha\r\noutra\n\nfim'
   const quote = quoteText(122, selection)

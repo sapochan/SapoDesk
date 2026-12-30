@@ -3,7 +3,7 @@ import { Still } from './LibraryPane'
 import './picker.css'
 import { editMedia, editable } from './open-editor'
 import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
-import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
@@ -19,7 +19,11 @@ const FolderPicker = lazy(()=>import('./FolderPicker.js').then(m=>({default:m.Fo
 type TextEntry = { id: string; title: string; text: string; abbreviation?: string }
 type Cursor = { start: number; end: number }
 type Layout = { x: number; y: number; width: number; height: number; manualHeight?: boolean }
-const defaultHeight = 325
+const defaultWidth = 680
+const defaultHeight = 440
+const previousDefaultRules = JSON.stringify(defaultRules.filter(rule => rule.suffix))
+const currentRules = (rules: FormattingRule[]) => JSON.stringify(rules) === previousDefaultRules ? defaultRules : rules
+const textEditingKeys = new Set(['a', 'c', 'v', 'x', 'y', 'z'])
 export type AttachSource = 'native' | 'library'
 type Settings = {
   spell: boolean
@@ -83,11 +87,9 @@ export function useComposer(animateGif=true) {
 
   const drafts = useDraftStore()
   const [storedRules, storeRules] = useLocal('formatting', defaultRules)
-  const withoutDefaultGreentext = (items: FormattingRule[]) => items.filter(rule =>
-    !(rule.label === 'Greentext' && rule.prefix === '>' && !rule.suffix && rule.key === 'g'))
-  const rules = withoutDefaultGreentext(storedRules)
+  const rules = useMemo(() => currentRules(storedRules), [storedRules])
   function setRules(change: FormattingRule[] | ((items: FormattingRule[]) => FormattingRule[])) {
-    storeRules(items => typeof change === 'function' ? change(withoutDefaultGreentext(items)) : change)
+    storeRules(items => typeof change === 'function' ? change(currentRules(items)) : change)
   }
   const [settings, setSettings] = useLocal('composer-settings', defaults)
   const [attachSource, setAttachSource] = useLocal<AttachSource>('attach-source', 'native')
@@ -95,11 +97,13 @@ export function useComposer(animateGif=true) {
   const [libraryName, setLibraryName] = useState('')
   const [texts, setTexts] = useLocal<TextEntry[]>('saved-text', [])
   const [textHistory, setTextHistory] = useLocal<string[]>('text-history', [])
-  const [layout, setLayout] = useLocal<Layout>('composer-layout', {
-    x: Math.max(72, window.innerWidth - 385), y: 68, width: 355, height: defaultHeight,
+  const [storedLayout, setLayout] = useLocal<Layout>('composer-layout', {
+    x: Math.max(8, window.innerWidth - defaultWidth - 24), y: 68, width: defaultWidth, height: defaultHeight,
   })
-  const [dismissedFloating, setDismissedFloating] = useState<Record<string, boolean>>({})
-  const [explicitEmpty, setExplicitEmpty] = useState<Record<string, boolean>>({})
+  const layout = storedLayout.width === 355 && storedLayout.height === 325 && !storedLayout.manualHeight
+    ? { ...storedLayout, width: defaultWidth, height: defaultHeight } : storedLayout
+  const [inlineVisibility, setInlineVisibility] = useLocal<Record<string, boolean>>('composer-inline-visibility', {})
+  const [floatingRequests, setFloatingRequests] = useState<Record<string, boolean>>({})
   const [openRequests, setOpenRequests] = useState<Record<string, number>>({})
   const [auxFloatingTarget, setAuxFloatingTarget] = useState<Target>()
   const [posts, setPosts] = useState<Record<string, PostingEvent>>({})
@@ -129,41 +133,34 @@ export function useComposer(animateGif=true) {
     const previous = drafts.get(key)
     const next = change(previous)
     drafts.save(key, next)
-    if (explicitEmpty[key] && !hasDraftContent(next) && hasDraftContent(previous)) consumeInlineOpen(key)
+    if (floatingRequests[key] && !hasDraftContent(next) && hasDraftContent(previous)) dismissFloating(key)
   }
 
   function append(target: Target, files: DraftFile[]) {
     const key = tabKey(target)
-    setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
     update(key, draft => ({ ...draft, mediaMode: 'file', files: [...draft.files, ...files.map((file, index) => {
       if (!settings.auto || settings.rename.mode === 'manual') return file
       try { return renameFile(file, settings.rename, draft.files.length + index) } catch { return file }
     })].slice(0, 24) }))
   }
 
+  function dismissFloating(key: string) {
+    setFloatingRequests(previous => previous[key] ? { ...previous, [key]: false } : previous)
+    setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
+  }
+
   function activate(target: Target, open = true, floatingOnly = false) {
     const key = tabKey(target)
     if (!open) {
-      setPicker(current=>current?.key===key ? undefined : current)
-      setDismissedFloating(previous => ({ ...previous, [key]: true }))
-      setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
-      setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
+      setPicker(current => current?.key === key ? undefined : current)
+      dismissFloating(key)
       return
     }
-    setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
-    setExplicitEmpty(previous => ({ ...previous, [key]: true }))
-    setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
+    setFloatingRequests(previous => ({ ...previous, [key]: true }))
+    if (!floatingOnly) setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
     setAuxFloatingTarget(floatingOnly ? target : undefined)
-    if (floatingOnly && target.threadId !== undefined) {
-      // Ao fechar a resposta, não substituí-la pelo rascunho de criação.
-      const createKey = tabKey({ board: target.board })
-      setDismissedFloating(previous => previous[createKey] ? previous : { ...previous, [createKey]: true })
-    }
+    if (floatingOnly && target.threadId !== undefined) dismissFloating(tabKey({ board: target.board }))
     focus.current[key] = true
-  }
-
-  function consumeInlineOpen(key: string) {
-    setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
   }
 
   function quote(target: Target, id: number, selection?: string, floatingOnly = false) {
@@ -228,9 +225,7 @@ export function useComposer(animateGif=true) {
       }
       clearSubmitted()
       setPasswords(value => ({ ...value, [key]: '' }))
-      setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
-      setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
-      setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
+      dismissFloating(key)
     }
     return fromBoard
   }
@@ -249,7 +244,7 @@ export function useComposer(animateGif=true) {
     picker, setPicker, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
-    dismissedFloating, explicitEmpty, openRequests, consumeInlineOpen, auxFloatingTarget, setAuxFloatingTarget,
+    floatingRequests, openRequests, dismissFloating, auxFloatingTarget, setAuxFloatingTarget, inlineVisibility, setInlineVisibility,
     activate, quote, layout, setLayout, options, optionErrors, loadOptions, resetUnloadedOptions, posts, postingEvent, boardSubmissions,
     passwords, setPasswords, secure, cursor, focus,
   }
@@ -624,7 +619,9 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
     if (selection && !selection.isCollapsed && selection.anchorNode?.parentElement?.closest('.post')) return
     state.cursor.current[key] = { start: input.selectionStart, end: input.selectionEnd }
   }
-  const position = () => state.cursor.current[key] ?? { start: draft.body.length, end: draft.body.length }
+  const position = () => area.current && area.current === document.activeElement
+    ? { start: area.current.selectionStart, end: area.current.selectionEnd }
+    : state.cursor.current[key] ?? { start: draft.body.length, end: draft.body.length }
   function apply(result: { body: string; start: number; end: number }) {
     state.cursor.current[key] = { start: result.start, end: result.end }
     state.focus.current[key] = true
@@ -645,7 +642,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
     }
     if (accepted.length) state.append(target, accepted)
   }
-  async function internet(sources: Source[] | 'clipboard') {
+  async function internet(sources: Source[]) {
     setNotice('')
     reject(undefined)
     const result = await request(() => window.chan.importImages({ target }, sources))
@@ -735,7 +732,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       <div className="editor">
         <div className="editor-toolbar">
           <div className="format-buttons">{state.rules.filter(onToolbar).map((rule, index) => <button key={index} className="icon-button format-mark"
-            aria-label={rule.label} title={rule.label + (rule.key ? ' · Ctrl ou Cmd + ' + rule.key.toUpperCase() : '')}
+            aria-label={rule.label} title={rule.label + (rule.key && !textEditingKeys.has(rule.key.toLowerCase()) ? ' · Ctrl ou Cmd + ' + rule.key.toUpperCase() : '')}
             onMouseDown={event => event.preventDefault()} onClick={() => format(rule)}>{marks[rule.label] ?? (rule.label || '?').slice(0, 2)}</button>)}
             {otherFormats.length > 0 && <Menu label="Outros formatos">{close => otherFormats.map((rule, index) =>
               <MenuAction key={index} onClick={() => { close(); format(rule) }}>{rule.label}</MenuAction>)}</Menu>}
@@ -759,8 +756,9 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
           onPaste={event => {
             if (fileMode && transfer(event.clipboardData, false)) event.preventDefault() }}
           onKeyDown={event => {
-            if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-              const rule = state.rules.find(value => value.key && value.key.toLowerCase() === event.key.toLowerCase())
+            const shortcut = event.key.toLowerCase()
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && !textEditingKeys.has(shortcut)) {
+              const rule = state.rules.find(value => value.key && value.key.toLowerCase() === shortcut)
               if (rule) { event.preventDefault(); format(rule) }
             }
             if (event.key === 'Tab' && !event.shiftKey) {
@@ -811,7 +809,6 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
             editMedia(file && editable(file.mime) ? {target, input: {kind:'draft', id:file.id}, replace:file.id} : {target})
           }}><Icon name="cut" /></button>)}
         <Menu label="Opções do compositor" icon="rail-settings">{close => <>
-          {fileMode && <MenuAction icon="attach" onClick={() => { close(); void internet('clipboard') }}>Importar da área de transferência</MenuAction>}
           <MenuAction icon="text" onClick={() => { close(); closePicker(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
           <MenuAction icon="settings" onClick={() => { close(); closePicker(); setExtra('options') }}>Opções do post</MenuAction>
           <MenuAction icon="external" onClick={() => { close(); void review(false) }}>Revisar no site oficial</MenuAction>
@@ -927,8 +924,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
 export function AuxiliaryComposer(props: EditorProps) {
   const state = useDrafts()
   const key = tabKey(props.target)
-  const draft = useDraft(state.drafts, key)
-  if (state.dismissedFloating[key] || (!state.explicitEmpty[key] && !hasDraftContent(draft))) return null
+  if (!state.floatingRequests[key]) return null
   return <FloatingComposer {...props} />
 }
 
@@ -1008,7 +1004,8 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   const isReply = target.threadId !== undefined
   const draft = useDraft(state.drafts, key)
   const hasContent = hasDraftContent(draft)
-  const [embedded, setEmbedded] = useState(defaultOpen ?? isReply)
+  const embedded = state.inlineVisibility[key] ?? defaultOpen ?? isReply
+  const setEmbedded = (visible: boolean) => state.setInlineVisibility(previous => ({ ...previous, [key]: visible }))
   const [inView, setInView] = useState(true)
   const sentinel = useRef<HTMLDivElement>(null)
   const openCount = state.openRequests[key] ?? 0
@@ -1021,9 +1018,7 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   const showFloating = shouldShowFloatingComposer({
     active: active && !otherFloating,
     embeddedVisible: embedded && inView,
-    hasContent,
-    dismissed: !!state.dismissedFloating[key],
-    explicitEmpty: !!state.explicitEmpty[key],
+    requested: !!state.floatingRequests[key],
   })
 
   useEffect(() => {
@@ -1032,7 +1027,7 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
     if (!active) return
     if (inView) {
       setEmbedded(true)
-      state.consumeInlineOpen(key)
+      state.dismissFloating(key)
     }
   }, [active, inView, key, openCount])
 
@@ -1055,7 +1050,8 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
         {hasContent && !embedded && <small className="draft-indicator">Rascunho</small>}
         <button className="ghost action" aria-expanded={embedded} onClick={() => {
           if (!embedded) state.setAuxFloatingTarget(undefined)
-          setEmbedded(value => !value)
+          state.dismissFloating(key)
+          setEmbedded(!embedded)
         }}>
           <Icon name={embedded ? 'minimize' : 'plus'} />{embedded ? 'Recolher' : 'Abrir formulário'}
         </button>

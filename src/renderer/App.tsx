@@ -1403,8 +1403,7 @@ export function App() {
                   } else open(target)
                   const sameForm = tab.editor?.via === 'composer' && tab.editor.owner === owner && owner === tabKey(target)
                   // O formulário do próprio fio já tem a posição, a seleção e a visualização escolhidas.
-                  if (sameForm && !composer.dismissedFloating[owner]) composer.setAuxFloatingTarget(undefined)
-                  else composer.activate(target, true, !!owner && owner !== tabKey(target))
+                  if (!sameForm) composer.activate(target, true, !!owner && owner !== tabKey(target))
                 }} />
               if (tab.board === SAVED) return <ArchiveCenter key={key} archive={archive} active={isTabActive}
                 online={online} hidden={hidden} mediaHidden={mediaHidden} animateGif={animateGif} removed={ids => {

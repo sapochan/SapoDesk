@@ -1,6 +1,6 @@
 // npm run build && electron --headless --ozone-platform=headless tests/electron-desk.cjs
 // SAPO_SHOTS escolhe o destino. "antes" captura a compilação de referência sem as asserções novas.
-const { app, BrowserWindow, ipcMain, protocol, session } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, protocol, session } = require('electron')
 const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -493,6 +493,95 @@ app.whenReady().then(async()=>{
       await js(`$('${quote}').blur()`)
     }
     console.log('Prévias panorâmica, vertical e quadrada em duas larguras OK')
+
+    // A sessão pode conter rascunhos para o fio e para o catálogo.
+    const draft = body => ({body,subject:'',email:'',flag:'',embed:'',files:[],spoiler:false,noCountry:true})
+    await set('drafts',{['pc:'+id]:draft('Rascunho do fio'),'pc:':draft('Rascunho da board')})
+    wc.reload()
+    await until("panel?.querySelector('.composer-heading')")
+    assert.equal(await js("$('.composer-float')"),null)
+    const heading=main+'.composer-heading button'
+    if(await js(`$('${heading}').ariaExpanded==='false'`)) await click(heading)
+    await until("panel?.querySelector('.compose-text')?.value==='Rascunho do fio'")
+    await click(heading)
+    await move(980)
+    await click(tab)
+    assert.equal(await js("$('.composer-float')"),null)
+    await click(thread)
+    assert.equal(await js("$('.composer-float')"),null)
+    replies.push(post(51,'Atualização com rascunho guardado.'))
+    await auto()
+    await until(`$('${sel(51)}')`)
+    assert.equal(await js("$('.composer-float')"),null)
+    await stop()
+
+    win.setContentSize(1250,800)
+    await click(main+'.reader-header .primary')
+    await until("$('.quick-reply .compose-text')?.value==='Rascunho do fio'")
+    assert.deepEqual(await js("[$('.quick-reply').offsetWidth,$('.quick-reply').offsetHeight]"),[680,440])
+    const quick='.quick-reply '
+    await click(quick+'[aria-label="Outros formatos"]')
+    assert.deepEqual(await js("[...$('.action-menu').querySelectorAll('button')].map(el=>el.textContent.trim())"),
+      ['Código','Greentext','Redtext','Título'])
+    await menuAction('Redtext')
+    await until("$('.quick-reply .compose-text').value==='<Rascunho do fio'")
+    await click(quick+'[aria-label="Opções do compositor"]')
+    assert.ok(await js("!$('.action-menu').textContent.includes('Importar da área de transferência')"))
+    await key('Escape')
+
+    let menu
+    const popup=Menu.prototype.popup
+    Menu.prototype.popup=function(){menu=this}
+    try {
+      require('../dist-electron/electron/text-menu.js').installTextMenu(win)
+      for(const field of ['.subject-field input','.compose-text']){
+        const [x,y]=await js(`(()=>{const r=$('${quick+field}').getBoundingClientRect();return [Math.round(r.x+10),Math.round(r.y+8)]})()`)
+        menu=undefined
+        wc.sendInputEvent({type:'mouseDown',button:'right',x,y,clickCount:1})
+        wc.sendInputEvent({type:'mouseUp',button:'right',x,y,clickCount:1})
+        for(let i=0;!menu&&i<30;i++) await wait(40)
+        assert.deepEqual(menu?.items.filter(item=>item.type!=='separator').map(item=>item.label),
+          ['Desfazer','Refazer','Recortar','Copiar','Colar','Selecionar tudo'])
+      }
+      await js("(()=>{const el=$('.quick-reply .compose-text');el.focus();el.setSelectionRange(el.value.length,el.value.length)})()")
+      await wc.insertText('!')
+      await until("$('.quick-reply .compose-text').value.endsWith('!')")
+      const shortcut=async keyCode=>{
+        wc.sendInputEvent({type:'keyDown',keyCode,modifiers:['control']})
+        wc.sendInputEvent({type:'keyUp',keyCode,modifiers:['control']})
+        await wait(80)
+      }
+      await shortcut('Z')
+      assert.equal(await js("$('.quick-reply .compose-text').value"),'<Rascunho do fio')
+      await shortcut('Y')
+      assert.equal(await js("$('.quick-reply .compose-text').value"),'<Rascunho do fio!')
+      await shortcut('A')
+      assert.equal(await js("$('.quick-reply .compose-text').selectionEnd"),'<Rascunho do fio!'.length)
+    } finally { Menu.prototype.popup=popup }
+
+    let pasted=false
+    respond('image-import',(_,sources)=>{
+      pasted=sources[0].name==='imagem.png' && sources[0].bytes.byteLength===3
+    })
+    await js(`(()=>{
+      const data=new DataTransfer()
+      data.items.add(new File(['PNG'],'imagem.png',{type:'image/png'}))
+      $('.quick-reply .compose-text').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    })()`)
+    for(let i=0;!pasted&&i<30;i++) await wait(40)
+    assert.ok(pasted)
+    assert.equal(await js("$('.quick-reply .compose-text').value"),'<Rascunho do fio!')
+
+    await click(quick+'[aria-label="Minimizar rascunho"]')
+    await click(tab)
+    await click(thread)
+    assert.equal(await js("$('.composer-float')"),null)
+    wc.reload()
+    await until("panel?.querySelector('.composer-heading')")
+    assert.equal(await js("$('.composer-float')"),null)
+    assert.equal(await js("panel.querySelector('.composer-heading button').ariaExpanded"),'false')
+    assert.equal((await storage('drafts'))['pc:'+id].body,'<Rascunho do fio!')
+    console.log('Menu nativo, atalhos, colagem de mídia e visibilidade do formulário OK')
     console.log('Retomada, árvore, atualizações, busca, reinício, teclado e notificações OK')
   }
   console.log('Electron mesa OK',output)

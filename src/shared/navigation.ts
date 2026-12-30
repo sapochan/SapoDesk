@@ -139,11 +139,7 @@ export function officialTargetForView(
 export function shouldShowFloatingComposer(options: {
   active: boolean
   embeddedVisible: boolean
-  hasContent: boolean
-  dismissed: boolean
-  explicitEmpty: boolean
+  requested: boolean
 }): boolean {
-  if (!options.active || options.embeddedVisible) return false
-  if (options.hasContent) return !options.dismissed
-  return options.explicitEmpty && !options.dismissed
+  return options.active && !options.embeddedVisible && options.requested
 }

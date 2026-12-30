@@ -15,6 +15,8 @@ export const defaultRules: FormattingRule[] = [
   { label: 'Riscado', prefix: '~~', suffix: '~~', key: 'd', multiline: false, line: false },
   { label: 'Spoiler', prefix: '**', suffix: '**', key: 's', multiline: false, line: false },
   { label: 'Código', prefix: '[code]', suffix: '[/code]', key: 'f', multiline: true, line: false },
+  { label: 'Greentext', prefix: '>', suffix: '', key: '', multiline: false, line: true, toolbar: false },
+  { label: 'Redtext', prefix: '<', suffix: '', key: '', multiline: false, line: true, toolbar: false },
   { label: 'Título', prefix: '==', suffix: '==', key: 'r', multiline: false, line: true },
 ]
 

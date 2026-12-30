@@ -868,7 +868,7 @@ details summary { cursor: pointer; color: var(--accent); }
 .composer-float .compose-text, .composer-float .compose-preview { flex: 1; resize: none; }
 .composer-float .editor-toolbar, .composer-float .composer-tools, .composer-float .draft-file { flex: none; }
 .composer-float .composer-footer { flex: none; background: var(--nav); padding: 5px 12px 6px 8px; border-top: 1px solid var(--line); }
-.quick-reply:has(.draft-file ~ .draft-file) { --reply-height: 460px; }
+.quick-reply:has(.draft-file ~ .draft-file) { --reply-height: 500px; }
 
 .draft-file { margin: 4px 0; padding: 4px 0; border-top: 1px solid var(--line); }
 .draft-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
@@ -885,6 +885,7 @@ details summary { cursor: pointer; color: var(--accent); }
     --dock-height: min(50vh, 325px);
     margin-bottom: calc(var(--dock-height) + 42px);
   }
+  .panel:has(.quick-reply .draft-file ~ .draft-file) { --dock-height: min(60vh, 390px); }
   .panel .quick-reply {
     left: auto !important; right: 6px; top: auto !important; bottom: 36px;
     width: calc(100cqw - 12px) !important; min-width: 0;
@@ -1129,7 +1130,7 @@ button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
 }
 .youtube-cover .cover:not([src]) { visibility: hidden; }
 .panel[hidden] .youtube-cover .cover,
-.youtube-cover .cover:not([src]) ~ :is(.cover-play, .cover-open),
+.youtube-cover .cover:not([src]) ~ .cover-play,
 .youtube-cover .cover[src] ~ .muted { display: none; }
 .cover-open, button.cover-open:hover:not(:disabled) { background: transparent; border: 0; }
 .youtube-post { width: 165px; max-width: 100%; aspect-ratio: 4 / 3; }
@@ -1146,7 +1147,7 @@ button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
   font-size: 9px; line-height: 14px; width: 16px; left: 2px; bottom: 2px;
 }
 .youtube-post:hover .cover-play { background: #080a0f; color: var(--accent); }
-.cover-request { font: inherit; padding: 2px; overflow-wrap: anywhere; }
+.cover-request { position: relative; font: inherit; padding: 2px; overflow-wrap: anywhere; }
 .sidebar-cards.list .youtube-cover { font-size: 9px; line-height: 11px; }
 .cover-request:hover { color: var(--accent); }
 

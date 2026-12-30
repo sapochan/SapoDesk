@@ -355,7 +355,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       {placeholder ?? (!file.url && (!thumbUrl || thumbError) ? null
         : file.kind === 'document' ? <small>Documento · {file.name}</small> : file.kind === 'image' || !showOriginal || !ready ?
         <button className="media-button" type="button" aria-expanded={expanded} onClick={toggle} disabled={!file.url}
-          title={expanded ? 'Recolher' : file.url ? 'Abrir ' + file.name : 'Somente a miniatura está disponível'}
+          title={expanded ? undefined : file.url ? 'Abrir ' + file.name : 'Somente a miniatura está disponível'}
           aria-label={expanded ? 'Recolher ' + file.name : (file.url ? 'Abrir ' : 'Miniatura de ') + file.name}>
           {showThumbnail && !animateGif && /\.gif$/i.test(file.thumbnail)
             ? <StaticGif limit={limit} key={thumbUrl} url={thumbUrl} name={file.name} onError={failThumb} />
@@ -431,14 +431,13 @@ function EmbeddedPlayer({ embed, localCover }: { embed: MediaEmbed; localCover?:
     <button className="text-link" onClick={open}>Abrir no {embed.provider === 'youtube' ? 'YouTube' : 'Vocaroo'} <Icon name="external" /></button>
   </div>
   return <div className="post-embed">
-    {!expanded && embed.provider === 'youtube' &&
-      <YoutubeCover surface="post" id={embed.id} play={() => setExpanded(true)} />}
-    <button className="text-link" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-      {expanded ? 'Recolher mídia' : 'Mostrar mídia incorporada'}
-    </button>
+    {!expanded && (embed.provider === 'youtube'
+      ? <YoutubeCover surface="post" id={embed.id} play={() => setExpanded(true)} />
+      : <button className="text-link" onClick={() => setExpanded(true)}>▶ Reproduzir áudio</button>)}
     {expanded && <>
       <iframe className={embed.provider} src={embedPlayer(embed)} title={embed.provider === 'youtube' ? 'YouTube' : 'Vocaroo'}
         sandbox="allow-scripts allow-same-origin" allow="autoplay 'none'; fullscreen" allowFullScreen />
+      <button className="text-link" onClick={() => setExpanded(false)}>Recolher mídia</button>
       <button className="text-link" onClick={open}>Abrir no provedor <Icon name="external" /></button>
     </>}
   </div>

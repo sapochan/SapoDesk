@@ -149,11 +149,10 @@ function Preview({ id, surface, play, automatic }: Props & { automatic: boolean 
   const message = error === 'decode' ? 'Capa inválida' : error ? 'Capa indisponível' : 'Carregar capa'
   return <div className={'youtube-cover ' + (surface === 'catalog' ? 'catalog-media' : 'youtube-' + surface)}
     data-cover={error || (enabled ? 'enabled' : 'off')}>
-    {enabled && <>
-      <img ref={image} className="cover" alt="Vídeo do YouTube" />
+    {enabled && <img ref={image} className="cover" alt="Vídeo do YouTube" />}
+    {play ? <button className="cover-open" aria-label="Reproduzir vídeo" onClick={play}>
       <span className="cover-play" aria-hidden="true">▶</span>
-      {play && <button className="cover-open" aria-label="Mostrar mídia incorporada" onClick={play} />}
-    </>}
+    </button> : enabled && <span className="cover-play" aria-hidden="true">▶</span>}
     {!enabled || error ? <button className="cover-request"
       title={message + (error ? ' · Tentar novamente' : ' do YouTube')}
       onClick={event => {
