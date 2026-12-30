@@ -1,6 +1,7 @@
-import { safeStorage, type BrowserWindow, type Session } from 'electron'
-import { readFile, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import type { BrowserWindow } from 'electron'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { deletionPasswords } from './deletion-passwords'
 import { extension, submissionMedia, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
 import { retryAfter } from './adapter'
@@ -68,19 +69,19 @@ interface Review {
   uncertain: boolean
   checking?: boolean
   token: string
+  reuse: boolean
+  origin?: string
   timer?: ReturnType<typeof setInterval>
 }
 
-export function createPosting(dataPath: string, session: Session,
+export function createPosting(dataPath: string,
   options: (target: PostingTarget, force: boolean) => Promise<FormOptions>,
   open: (url: string, hidden: boolean) => { window: BrowserWindow; loaded: Promise<void> },
   cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void) {
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
-  const secrets = join(dataPath, 'senha-exclusao.bin')
-  const encryption = () => safeStorage.isEncryptionAvailable()
-    && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+  const passwords = deletionPasswords(dataPath)
 
   function allowPostRequest(webContentsId: number): boolean {
     const review = reviews.get(webContentsId)
@@ -113,15 +114,15 @@ export function createPosting(dataPath: string, session: Session,
       const result = await window.webContents.executeJavaScript(`(() => {
         const root = document.documentElement
         const explicitError = location.pathname === '/post.php' && /^(erro|error)$/i.test(document.querySelector('h1')?.textContent.trim() ?? '')
-          ? document.querySelector('h2')?.textContent.trim() : ''
-        return [sessionStorage.getItem(${JSON.stringify(token)}) || root.getAttribute(${JSON.stringify('data-' + token)}), root.getAttribute(${JSON.stringify('data-progress-' + token)}), explicitError]
+          ? true : false
+        return [root.getAttribute(${JSON.stringify('data-' + token)}), root.getAttribute(${JSON.stringify('data-progress-' + token)}), explicitError]
       })()`)
       if (result?.[1] !== null && /^\d{1,3}$/.test(result?.[1] ?? '')) {
         notify({ target, state: 'progress', percent: Math.min(100, Number(result[1])) })
       }
       if (result?.[2] && !result?.[0]) {
         review.uncertain = true
-        emit(review, 'error', String(result[2]).slice(0, 600))
+        emit(review, 'error', 'O servidor recusou a publicação. Confira o formulário oficial.')
         return
       }
       if (result?.[0]) {
@@ -132,12 +133,6 @@ export function createPosting(dataPath: string, session: Session,
           emit(review, 'error', value.error.slice(0, 600))
           return
         }
-        const post = confirmation(target, value, typeof value.excerpt === 'string' ? value.excerpt.slice(0, 200) : review.draft.body.slice(0, 200))
-        clearInterval(review.timer)
-        reviews.delete(window.webContents.id)
-        notify({ target, state: 'confirmed', post, draft: review.draft })
-        window.close()
-        return
       }
     } catch { /* Uma navegação sem resposta observável não comprova o envio. */ }
     finally { review.checking = false }
@@ -150,13 +145,23 @@ export function createPosting(dataPath: string, session: Session,
 
   return {
     allowPostRequest,
-    encryption,
-    async storedPassword() {
-      if (!encryption()) return ''
-      try { return safeStorage.decryptString(await readFile(secrets)) } catch { return '' }
-    },
-    async forgetPassword() {
-      await unlink(secrets).catch(error => { if (error?.code !== 'ENOENT') throw error })
+    encryption: passwords.available,
+    storedPassword: passwords.passwordFor,
+    forgetPassword: passwords.forget,
+    confirm(webContentsId: number, origin: string, token: unknown, result: unknown, password: unknown) {
+      const review = reviews.get(webContentsId)
+      if (!review?.attempted || review.token !== token || review.origin !== origin) return
+      let post: PersonalPost
+      try {
+        const excerpt = (result as { excerpt?: unknown } | null)?.excerpt
+        post = confirmation(review.target, result, typeof excerpt === 'string' ? excerpt.slice(0, 200) : review.draft.body.slice(0, 200))
+      } catch { return }
+      post.scopedPassword = true
+      const passwordSaved = typeof password === 'string' && passwords.save(post, password, review.reuse)
+      clearInterval(review.timer)
+      reviews.delete(webContentsId)
+      notify({ target: review.target, state: 'confirmed', post, draft: review.draft, passwordSaved })
+      review.window.close()
     },
     async options(input: unknown, force: unknown = false) {
       return options(verifiedTarget(input), force === true)
@@ -175,12 +180,9 @@ export function createPosting(dataPath: string, session: Session,
       }
       opening.add(destination)
       try {
-        let password = typeof pass === 'string' ? pass.slice(0, 18) : ''
-        if (password && remember === true && encryption()) {
-          await writeFile(secrets, safeStorage.encryptString(password), { mode: 0o600 })
-        } else if (!password && remember === true && encryption()) {
-          try { password = safeStorage.decryptString(await readFile(secrets)) } catch { /* Sem senha guardada. */ }
-        }
+        const password = (typeof pass === 'string' ? pass.slice(0, 18) : '')
+          || (remember === true ? passwords.reusable() : '')
+        const generatedPassword = passwords.available() ? randomBytes(12).toString('base64url') : ''
         let total = 0
         const files = []
         for (const requested of media.files) {
@@ -194,7 +196,7 @@ export function createPosting(dataPath: string, session: Session,
         const { window, loaded } = open(destination, direct)
         const id = window.webContents.id
         const token = 'chan-' + crypto.randomUUID()
-        const review: Review = { window, target, draft, attempted: false, since: 0, staged: false, uncertain: false, token }
+        const review: Review = { window, target, draft, attempted: false, since: 0, staged: false, uncertain: false, token, reuse: remember === true }
         reviews.set(id, review)
         window.once('closed', () => {
           clearInterval(review.timer)
@@ -209,10 +211,11 @@ export function createPosting(dataPath: string, session: Session,
           window.show()
           throw new Error('O site abriu outra página. Conclua a verificação e feche a revisão antes de preparar novamente.')
         }
+        review.origin = current.origin
         const payload = { board: target.board, thread: String(target.threadId ?? ''), draft: {
           body: draft.body, subject: draft.subject, email: draft.email, flag: draft.flag,
           embed: media.embed, spoiler: media.spoiler, noCountry: draft.noCountry, password,
-        }, files, token, origin: current.origin }
+        }, files, token, generatedPassword, origin: current.origin }
         const status = await window.webContents.executeJavaScript(`
           ((p) => {
             if (location.origin !== p.origin) return 'origem'
@@ -261,19 +264,37 @@ export function createPosting(dataPath: string, session: Session,
                 }
               } else return 'anexos'
             }
-            let sentBody = p.draft.body
-            form.addEventListener('submit', () => { sentBody = form.elements.namedItem('body')?.value || '' }, true)
+            form.addEventListener('formdata', ({ formData }) => {
+              if (p.generatedPassword && formData.get('password') === '') {
+                formData.set('password', p.generatedPassword)
+              }
+            })
             if (window.jQuery) {
               const $ = window.jQuery
+              let submitted
+              const isPost = settings => String(settings.type).toUpperCase() === 'POST'
+                && new URL(settings.url, location.href).href === form.action
+              $(document).on('ajaxSend.' + p.token, (_event, xhr, settings) => {
+                if (!isPost(settings) || !(settings.data instanceof FormData)
+                    || settings.data.get('board') !== p.board
+                    || (settings.data.get('thread') || '') !== p.thread) return
+                submitted = {
+                  xhr, body: String(settings.data.get('body') ?? '').slice(0, 200),
+                  password: settings.data.get('password'),
+                }
+              })
               $(document).on('ajax_after_post.' + p.token, (_event, result) => {
-                if (result?.id && result?.redirect) sessionStorage.setItem(p.token, JSON.stringify({
-                  id: result.id, redirect: result.redirect, excerpt: sentBody.slice(0, 200)
-                }))
+                if (result?.id && result?.redirect) window.sapoPostingConfirmation(p.token, {
+                  id: result.id, redirect: result.redirect, excerpt: submitted?.body ?? p.draft.body.slice(0, 200),
+                }, submitted?.password)
               })
               $(document).on('ajaxComplete.' + p.token, (_event, xhr, settings) => {
-                if (String(settings.type).toUpperCase() !== 'POST' || new URL(settings.url, location.href).pathname !== '/post.php') return
-                if (typeof xhr.responseJSON?.error === 'string') document.documentElement.setAttribute('data-' + p.token,
-                  JSON.stringify({ error: xhr.responseJSON.error }))
+                if (!isPost(settings)) return
+                if (typeof xhr.responseJSON?.error === 'string') {
+                  const password = (submitted?.xhr === xhr && submitted.password) || p.draft.password
+                  const error = password ? xhr.responseJSON.error.split(password).join('•••') : xhr.responseJSON.error
+                  document.documentElement.setAttribute('data-' + p.token, JSON.stringify({ error }))
+                }
                 else if (xhr.status === 429) document.documentElement.setAttribute('data-' + p.token,
                   JSON.stringify({ status: 429, retryAfter: xhr.getResponseHeader('Retry-After'), error: 'O site limitou as requisições. Aguarde antes de tentar novamente.' }))
                 else if (xhr.status === 403 || xhr.status === 401) document.documentElement.setAttribute('data-' + p.token,

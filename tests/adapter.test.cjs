@@ -874,7 +874,7 @@ test('a consulta do formulário separa nova publicação, resposta e board mesmo
   const target = { board: 'teste', threadId: 5188 }
   const form = '<form name="post" action="/post.php"><input type=hidden name=board value=teste>' +
     '<input type=hidden name=thread value=5188><input type=checkbox name=sage></form>'
-  const posting = createPosting('', {}, createAdapter(async () => new Response(form)).formOptions, () => assert.fail('Janela inesperada'))
+  const posting = createPosting('', createAdapter(async () => new Response(form)).formOptions, () => assert.fail('Janela inesperada'))
   assert.deepEqual((await posting.options(target)).email, ['sage'])
   await assert.rejects(posting.options({ board: 'teste' }), /destino/)
   await assert.rejects(posting.options({ board: 'pc', threadId: 5188 }), /destino/)

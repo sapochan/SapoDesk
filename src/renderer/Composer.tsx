@@ -523,13 +523,13 @@ export function ComposerSettings() {
       <label className="setting-row">Correção ortográfica em português <input type="checkbox" checked={state.settings.spell}
         onChange={event => state.setSettings({ ...state.settings, spell: event.target.checked })} /></label>
       {state.secure && <>
-        <label className="setting-row">Lembrar senha de exclusão <input type="checkbox" checked={state.settings.remember}
+        <label className="setting-row">Reutilizar senha de exclusão em novas publicações <input type="checkbox" checked={state.settings.remember}
           onChange={event => state.setSettings({ ...state.settings, remember: event.target.checked })} /></label>
         <button className="secondary" onClick={async () => {
           const result = await request(() => window.chan.forgetPassword())
-          if (result.ok) { state.setPasswords({}); state.setSettings({ ...state.settings, remember: false }); setNotice('Senha guardada removida.') }
+          if (result.ok) { state.setPasswords({}); state.setSettings({ ...state.settings, remember: false }); setNotice('Senhas guardadas removidas.') }
           else setNotice(result.error)
-        }}>Esquecer senha guardada</button>
+        }}>Esquecer senhas guardadas</button>
       </>}
       {notice && <p role="status">{notice}</p>}
     </section>

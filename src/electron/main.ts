@@ -58,7 +58,8 @@ function createOfficialWindow(target: string, review = false, hidden = false, on
   }
   const window = new BrowserWindow({
     width: 1080, height: 800, show: !hidden, title: '1500chan · Site oficial',
-    webPreferences: { ...isolated, partition: PARTITION },
+    webPreferences: { ...isolated, partition: PARTITION,
+      preload: review ? join(__dirname, 'posting-preload.js') : undefined },
   })
   officialWindows.set(key, window)
   window.webContents.setWindowOpenHandler(({ url, postBody }) => {
@@ -311,13 +312,19 @@ void app.whenReady().then(() => {
   })
   register('chan:download-media', downloads.save)
   register('chan:download-folder', downloads.folder)
-  const posting = createPosting(app.getPath('userData'), siteSession, adapter.formOptions,
+  const posting = createPosting(app.getPath('userData'), adapter.formOptions,
     (url, hidden) => createOfficialWindow(url, true, hidden),
     library.cached, event => {
       if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
       mainWindow?.webContents.send('chan:posting-event', event)
     })
   allowReviewPost = posting.allowPostRequest
+  ipcMain.on('chan:official-post-confirmation', (event, token, result, password) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
+    let origin: string
+    try { origin = siteUrl(event.senderFrame.url).origin } catch { return }
+    posting.confirm(event.sender.id, origin, token, result, password)
+  })
   const removeOwn = createDeletion(fetch, async () => {
     const contents = mainWindow?.webContents
     if (!contents || contents.getURL() !== rendererUrl) return []
@@ -336,7 +343,7 @@ void app.whenReady().then(() => {
   register('chan:form-options', posting.options)
   register('chan:review', (target, draft, password, remember) => posting.review(target, draft, password, remember))
   register('chan:publish', (target, draft, password, remember) => posting.review(target, draft, password, remember, true))
-  register('chan:forget-password', posting.forgetPassword)
+  register('chan:forget-password', async () => posting.forgetPassword())
   register('chan:password-available', async () => posting.encryption())
   register('chan:choose-attachments', library.chooseAttachments)
   register('chan:add-attachment', library.addAttachment)

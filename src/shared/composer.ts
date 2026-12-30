@@ -55,6 +55,7 @@ export interface PersonalPost extends PostingTarget {
   threadId: number
   postId: number
   created: boolean
+  scopedPassword?: true
   deleted?: boolean
   attachmentsDeleted?: boolean
   date: number
@@ -67,7 +68,7 @@ export interface DeletionTarget { board: string; threadId: number; postId: numbe
 export type PostingEvent =
   | { target: PostingTarget; state: 'review' | 'closed' | 'uncertain' | 'error'; message: string }
   | { target: PostingTarget; state: 'progress'; percent: number }
-  | { target: PostingTarget; state: 'confirmed'; post: PersonalPost; draft: Draft }
+  | { target: PostingTarget; state: 'confirmed'; post: PersonalPost; draft: Draft; passwordSaved: boolean }
 
 export interface LocalEntry {
   name: string

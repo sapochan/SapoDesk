@@ -65,17 +65,19 @@ export function deletionEvidence(payload: unknown, target: DeletionTarget): bool
     file && typeof file === 'object' && active(file)))
 }
 
-export function createDeletion(fetch: Fetch, history: () => Promise<PersonalPost[]>, storedPassword: () => Promise<string>) {
+export function createDeletion(fetch: Fetch, history: () => Promise<PersonalPost[]>, storedPassword: (post: PersonalPost) => string | Promise<string>) {
   const pending = new Set<string>()
   let availableAt = 0
   return async (value: unknown, input: unknown) => {
-    const target = ownDeletion(value, await history())
+    const posts = await history()
+    const target = ownDeletion(value, posts)
     if (availableAt > Date.now()) throw new Error('Aguarde o intervalo solicitado pelo servidor antes de excluir.')
     const key = target.board + ':' + target.threadId
     if (pending.has(key)) throw new Error('Já há uma exclusão em andamento neste fio.')
     pending.add(key)
     try {
-      const password = typeof input === 'string' && input ? input : await storedPassword()
+      const password = typeof input === 'string' && input ? input : await storedPassword(posts.find(post => post.board === target.board && post.postId === target.postId
+        && post.threadId === target.threadId && !post.deleted)!)
       if (!password || password.length > 18) throw new Error('Informe a senha de exclusão usada nesta publicação.')
       const page = officialPage(target.board, target.threadId)
       const before = await siteGet(fetch, new URL(page), AbortSignal.timeout(15000))
@@ -110,7 +112,7 @@ export function createDeletion(fetch: Fetch, history: () => Promise<PersonalPost
       if (isVerificationHtml(reply)) throw new Error('A exclusão exige verificação no site oficial.')
       const failed = [...tags(parse(reply))].find(node => node.tagName === 'h2' || attr(node, 'class') === 'error')
       if (!response.ok && ![301, 302, 303].includes(response.status) || /<h1[^>]*>\s*(?:Error|Erro)\s*<\/h1>/i.test(reply)) {
-        throw new Error(failed ? text(failed).trim().slice(0, 300) : 'O servidor recusou a exclusão (' + response.status + ').')
+        throw new Error(failed ? text(failed).trim().split(password).join('•••').slice(0, 300) : 'O servidor recusou a exclusão (' + response.status + ').')
       }
       const check = await readStatus()
         .catch(() => { throw new Error('A exclusão não foi confirmada. Confira o fio antes de tentar novamente.') })
