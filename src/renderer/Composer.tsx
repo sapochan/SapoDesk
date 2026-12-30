@@ -3,7 +3,7 @@ import { Still } from './LibraryPane'
 import './picker.css'
 import { editMedia, editable } from './open-editor'
 import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
-import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
@@ -104,7 +104,7 @@ export function useComposer(animateGif=true) {
     ? { ...storedLayout, width: defaultWidth, height: defaultHeight } : storedLayout
   const [inlineVisibility, setInlineVisibility] = useLocal<Record<string, boolean>>('composer-inline-visibility', {})
   const [floatingRequests, setFloatingRequests] = useState<Record<string, boolean>>({})
-  const [openRequests, setOpenRequests] = useState<Record<string, number>>({})
+  const [openRequests, setOpenRequests] = useState<Record<string, boolean>>({})
   const [auxFloatingTarget, setAuxFloatingTarget] = useState<Target>()
   const [posts, setPosts] = useState<Record<string, PostingEvent>>({})
   const [options, setOptions] = useState<Record<string, FormOptions>>({})
@@ -130,10 +130,7 @@ export function useComposer(animateGif=true) {
   }, [])
 
   function update(key: string, change: (draft: Draft) => Draft) {
-    const previous = drafts.get(key)
-    const next = change(previous)
-    drafts.save(key, next)
-    if (floatingRequests[key] && !hasDraftContent(next) && hasDraftContent(previous)) dismissFloating(key)
+    drafts.save(key, change(drafts.get(key)))
   }
 
   function append(target: Target, files: DraftFile[]) {
@@ -145,19 +142,25 @@ export function useComposer(animateGif=true) {
   }
 
   function dismissFloating(key: string) {
+    setOpenRequests(previous => previous[key] ? { ...previous, [key]: false } : previous)
     setFloatingRequests(previous => previous[key] ? { ...previous, [key]: false } : previous)
     setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
+  }
+
+  function showFloating(key: string) {
+    setFloatingRequests(previous => ({ ...previous, [key]: true }))
   }
 
   function activate(target: Target, open = true, floatingOnly = false) {
     const key = tabKey(target)
     if (!open) {
+      delete focus.current[key]
       setPicker(current => current?.key === key ? undefined : current)
       dismissFloating(key)
       return
     }
-    setFloatingRequests(previous => ({ ...previous, [key]: true }))
-    if (!floatingOnly) setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
+    if (floatingOnly) showFloating(key)
+    else setOpenRequests(previous => ({ ...previous, [key]: true }))
     setAuxFloatingTarget(floatingOnly ? target : undefined)
     if (floatingOnly && target.threadId !== undefined) dismissFloating(tabKey({ board: target.board }))
     focus.current[key] = true
@@ -244,7 +247,7 @@ export function useComposer(animateGif=true) {
     picker, setPicker, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
-    floatingRequests, openRequests, dismissFloating, auxFloatingTarget, setAuxFloatingTarget, inlineVisibility, setInlineVisibility,
+    floatingRequests, openRequests, showFloating, dismissFloating, auxFloatingTarget, setAuxFloatingTarget, inlineVisibility, setInlineVisibility,
     activate, quote, layout, setLayout, options, optionErrors, loadOptions, resetUnloadedOptions, posts, postingEvent, boardSubmissions,
     passwords, setPasswords, secure, cursor, focus,
   }
@@ -1008,28 +1011,23 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   const setEmbedded = (visible: boolean) => state.setInlineVisibility(previous => ({ ...previous, [key]: visible }))
   const [inView, setInView] = useState(true)
   const sentinel = useRef<HTMLDivElement>(null)
-  const openCount = state.openRequests[key] ?? 0
-  const lastOpenCount = useRef(openCount)
+  const requested = !!state.openRequests[key]
   const { board, threadId } = target
 
   const auxiliary = state.auxFloatingTarget
   const otherFloating = auxiliary && (auxiliary.threadId === undefined
     ? tabKey(auxiliary) !== key : !isReply && auxiliary.board === board)
-  const showFloating = shouldShowFloatingComposer({
-    active: active && !otherFloating,
-    embeddedVisible: embedded && inView,
-    requested: !!state.floatingRequests[key],
-  })
+  const showFloating = active && !otherFloating && !!state.floatingRequests[key]
 
-  useEffect(() => {
-    if (openCount === lastOpenCount.current) return
-    lastOpenCount.current = openCount
-    if (!active) return
-    if (inView) {
-      setEmbedded(true)
-      state.dismissFloating(key)
-    }
-  }, [active, inView, key, openCount])
+  useLayoutEffect(() => {
+    if (!active || !requested) return
+    const panel = viewport.current?.getBoundingClientRect()
+    const form = sentinel.current?.getBoundingClientRect()
+    const visible = panel && form && form.top < panel.bottom && form.bottom > panel.top
+    state.dismissFloating(key)
+    if (shouldShowFloatingComposer({ active, requested, embeddedVisible: !!visible && !showFloating })) state.showFloating(key)
+    else setEmbedded(true)
+  }, [active, key, requested, showFloating, viewport])
 
   useEffect(() => {
     const root = viewport.current

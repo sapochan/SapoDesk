@@ -370,7 +370,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
             ? thumbFailure === 'verification' ? 'Miniatura exige verificação' : thumbFailure === 'missing' ? 'Miniatura ausente'
               : thumbFailure === 'decode' ? 'Erro ao decodificar miniatura' : thumbFailure === 'unsupported' ? 'Miniatura sem suporte' : 'Miniatura indisponível'
             : expanded && !originalError ? 'Carregando original…' : file.kind === 'video' ? 'Abrir vídeo' : file.kind === 'audio' ? 'Abrir áudio' : 'Abrir imagem'}</span>}
-          {showThumbnail && file.url && file.kind === 'video' && <span className="video-label">Vídeo</span>}
+          {showThumbnail && file.url && ['video', 'audio'].includes(file.kind) && <span className="video-label" aria-hidden="true">▶</span>}
         </button> : <button onClick={toggle}>Recolher {file.kind === 'audio' ? 'áudio' : 'vídeo'}</button>)}
       {showOriginal && ready && manualPlay && <small className="media-status" role="status">Use o botão de reprodução do vídeo.</small>}
       {showOriginal && !ready && showThumbnail && <small className="media-status" role="status">Carregando original…</small>}

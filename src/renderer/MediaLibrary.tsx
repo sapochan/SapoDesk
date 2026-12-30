@@ -506,7 +506,6 @@ export function MediaLibrary({ searchTarget, close, add, folder, setFolder, dest
       <Menu label="Ações da pasta">{dismiss => <>
         <MenuAction onClick={() => { dismiss(); show('mkdir') }} icon="plus">Criar subpasta</MenuAction>
         <MenuAction icon="search" onClick={() => { dismiss(); void handle(() => window.chan.searchImages({ folder: path, target: searchTarget, token })) }}>Buscar na internet</MenuAction>
-        <MenuAction onClick={() => { dismiss(); void importClipboard() }}>Importar da área de transferência</MenuAction>
         <MenuAction onClick={() => { dismiss(); void operate({ kind: 'import', destination: path, paths: [] }) }}>Importar arquivos…</MenuAction>
         <MenuAction onClick={() => { dismiss(); void operate({ kind: 'import', destination: path, paths: [], directories: true }) }}>Importar pastas…</MenuAction>
         <MenuAction onClick={() => { dismiss(); void chooseRoot() }}>Escolher pasta…</MenuAction>

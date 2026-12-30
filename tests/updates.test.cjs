@@ -418,7 +418,9 @@ test('cores na prévia preservam texto e citações, sem atalhos para marcadores
   const preview = previewPieces('<texto >>123\n>verde\n[code]<literal[/code]')
   assert.deepEqual(preview.filter(item => item.kind).map(item => item.kind), ['redtext','greentext','code'])
   assert.equal(preview[0].parts.at(-1).kind, 'reference')
-  assert.equal(defaultRules.some(rule => ['<','>'].includes(rule.prefix)), false)
+  assert.deepEqual(defaultRules.filter(rule => ['<','>'].includes(rule.prefix))
+    .map(({ prefix, key, line, toolbar }) => [prefix, key, line, toolbar]),
+  [['>', '', true, false], ['<', '', true, false]])
 })
 
 test('contexto natalino preserva rótulos de links e quotes no trecho e título persistidos', () => {

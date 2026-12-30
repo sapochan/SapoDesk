@@ -204,6 +204,7 @@ textarea { min-height: 60px; }
   gap: 2px;
   flex: none;
 }
+button, .glyph, .tab, .tab-navigation, .float-handle, .site-open-global { user-select: none; }
 .tab-navigation { display: flex; align-items: center; flex: 1 1 auto; gap: 3px; min-width: 0; }
 .tab-navigation > button { flex: none; }
 .tabs {

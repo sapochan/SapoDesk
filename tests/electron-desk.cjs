@@ -520,6 +520,10 @@ app.whenReady().then(async()=>{
     await until("$('.quick-reply .compose-text')?.value==='Rascunho do fio'")
     assert.deepEqual(await js("[$('.quick-reply').offsetWidth,$('.quick-reply').offsetHeight]"),[680,440])
     const quick='.quick-reply '
+    await js("(async()=>{panel.scrollTop=panel.scrollHeight; await new Promise(requestAnimationFrame)})()")
+    await wait(120)
+    assert.ok(await js("!!$('.quick-reply')"))
+    await move(980)
     await click(quick+'[aria-label="Outros formatos"]')
     assert.deepEqual(await js("[...$('.action-menu').querySelectorAll('button')].map(el=>el.textContent.trim())"),
       ['Código','Greentext','Redtext','Título'])
@@ -581,6 +585,26 @@ app.whenReady().then(async()=>{
     assert.equal(await js("$('.composer-float')"),null)
     assert.equal(await js("panel.querySelector('.composer-heading button').ariaExpanded"),'false')
     assert.equal((await storage('drafts'))['pc:'+id].body,'<Rascunho do fio!')
+    const left = '[aria-label="Rolar abas para a esquerda"]'
+    const right = '[aria-label="Rolar abas para a direita"]'
+    assert.equal(await js(`!!($('${left}') || $('${right}'))`),false)
+    await set('tabs', [{board}, {board,threadId:id}, ...Array.from({length:24},(_,i)=>({board,threadId:id+500*(i+1)}))])
+    wc.reload()
+    await until(`$('${left}')?.disabled && !$('${right}')?.disabled`)
+    const tabsLeft = () => js("$('.tabs').scrollLeft")
+    await js("$('.tabs').scrollLeft=0")
+    const thirdBoundary = await js("$('.tab:nth-child(4)').getBoundingClientRect().left - $('.tabs').getBoundingClientRect().left")
+    await click(right)
+    await until(`Math.abs($('.tabs').scrollLeft-${thirdBoundary})<=1`)
+    await js("$('.tabs').dispatchEvent(new WheelEvent('wheel',{deltaY:90,bubbles:true,cancelable:true}))")
+    assert.ok(await tabsLeft() > thirdBoundary)
+    await js("$('.tabs').scrollLeft=$('.tabs').scrollWidth")
+    await until(`$('${right}').disabled && !$('${left}').disabled`)
+    await click(thread)
+    await until("$('.tab.selected').getBoundingClientRect().left >= $('.tabs').getBoundingClientRect().left - 1")
+    assert.deepEqual(await js(`['.site-open-global .glyph','.tab-label','.comment'].map(sel=>getComputedStyle($(sel)).userSelect)`),
+      ['none','none','auto'])
+    console.log('Rolagem e seleção na barra de abas OK')
     console.log('Menu nativo, atalhos, colagem de mídia e visibilidade do formulário OK')
     console.log('Retomada, árvore, atualizações, busca, reinício, teclado e notificações OK')
   }

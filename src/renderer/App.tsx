@@ -226,21 +226,48 @@ export function App() {
     const strip = tabStrip.current
     const group = strip?.parentElement
     if (!strip || !group) return
-    function measure() {
-      if (!strip || !group) return
-      setTabOverflow(strip.scrollWidth > group.clientWidth)
-      strip.querySelector('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const measure = () => {
+      const first = strip.firstElementChild?.getBoundingClientRect()
+      const last = strip.lastElementChild?.getBoundingClientRect()
+      setTabOverflow(!!first && !!last && last.right - first.left > group.clientWidth + 0.5)
       syncTabEdges(strip)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(group)
+    observer.observe(strip)
     for (const tab of strip.children) observer.observe(tab)
-    return () => observer.disconnect()
-  }, [shownActive, manager, ordered, tabOverflow])
-  function scrollTabs(direction: number) {
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaX || event.shiftKey || event.ctrlKey || !event.deltaY) return
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1
+      const before = strip.scrollLeft
+      strip.scrollLeft += event.deltaY * unit
+      if (strip.scrollLeft !== before) event.preventDefault()
+    }
+    strip.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      observer.disconnect()
+      strip.removeEventListener('wheel', wheel)
+    }
+  }, [ordered])
+  function revealTab(strip = tabStrip.current) {
+    strip?.querySelector('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  useLayoutEffect(() => {
+    if (!manager) revealTab()
+  }, [shownActive, manager, tabOverflow])
+  function scrollTabs(direction: -1 | 1) {
     const strip = tabStrip.current
-    if (strip) strip.scrollBy({ left: direction * strip.clientWidth * .75 })
+    if (!strip) return
+    const start = strip.scrollLeft
+    const origin = strip.getBoundingClientRect().left - start
+    const boundaries = [...strip.children].map(tab => tab.getBoundingClientRect().left - origin)
+    if (direction < 0) boundaries.reverse()
+    const ahead = boundaries.filter(left => direction * (left - start) > 1)
+    strip.scrollTo({
+      left: ahead[2] ?? (direction < 0 ? 0 : strip.scrollWidth - strip.clientWidth),
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
   }
   useEffect(() => {
     if (activeTab && !activeTab.board.startsWith('@') && activeTab.threadId === undefined) {
@@ -470,6 +497,8 @@ export function App() {
     }
     setTabs(items => items.filter(item => tabKey(item) !== key))
     if (tab.editor) return
+    composer.dismissFloating(key)
+    if (key === shownActive && auxKey) composer.dismissFloating(auxKey)
     if (composer.picker?.key===key || key===shownActive && composer.picker?.key===auxKey) composer.setPicker(undefined)
     setPreload(items => items.filter(item => item !== key))
     setClosed(items => [tab, ...items.filter(item => tabKey(item) !== key)].slice(0, 12))
@@ -497,7 +526,11 @@ export function App() {
     setTabs(items => items.filter(item => !removedKeys.has(tabKey(item))))
     setPreload(items => items.filter(key => !removedKeys.has(key)))
     setClosed(items => [...readingTabs(removed).reverse(), ...items.filter(item => !removedKeys.has(tabKey(item)))].slice(0, 12))
-    removedKeys.forEach(consumeJump)
+    removedKeys.forEach(key => {
+      consumeJump(key)
+      composer.dismissFloating(key)
+    })
+    if (removedKeys.has(shownActive) && auxKey) composer.dismissFloating(auxKey)
     discardScroll(removedKeys)
     forget(removedKeys)
   }
@@ -719,13 +752,10 @@ export function App() {
     if (!hideItem) setUndoMedia(items => items.filter(key => !keys.includes(key)))
   }
 
-  async function reuse(target: Target, file: Attachment, floatingOnly = false) {
-    // A importação pode terminar depois que o usuário já escolheu outro OP.
-    if (floatingOnly) composer.activate(target, true, true)
+  async function reuse(target: Target, file: Attachment) {
     const result = await request(() => window.chan.importAttachment(file.url, file.name))
     if (result.ok) {
       composer.append(target, [result.value])
-      if (!floatingOnly) composer.activate(target)
       transientNotice('Anexo guardado no rascunho.')
     } else setNotice(result.error)
   }
@@ -855,7 +885,7 @@ export function App() {
     : ''
   const auxTarget = composer.auxFloatingTarget
   const auxKey = auxTarget ? tabKey(auxTarget) : ''
-  const showAuxFloating = !activeTab?.editor && auxTarget && auxTarget.threadId === undefined && auxKey !== activeReaderTargetKey
+  const showAuxFloating = !manager && !activeTab?.editor && auxTarget && auxTarget.threadId === undefined && auxKey !== activeReaderTargetKey
   const draftTargets = useMemo(() => {
     const targets = ordered.filter(tab => !tab.board.startsWith('@'))
     if (effectiveCatalogBoard && !targets.some(tab => tab.board === effectiveCatalogBoard && !tab.threadId)) {
@@ -1003,9 +1033,7 @@ export function App() {
           <div className="tab-navigation">
             {tabOverflow && <button type="button" className="icon-button" aria-label="Rolar abas para a esquerda"
               title="Rolar abas para a esquerda" disabled={!tabEdges.left} onClick={() => scrollTabs(-1)}><Icon name="tab-left" /></button>}
-            <div className="tabs" ref={tabStrip} onScroll={event => syncTabEdges(event.currentTarget)} aria-label="Abas abertas" onWheel={event => {
-              if (!event.deltaX && !event.shiftKey && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
-            }}>
+            <div className="tabs" ref={tabStrip} onScroll={event => syncTabEdges(event.currentTarget)} aria-label="Abas abertas">
               {ordered.map((tab, index) => {
                 const key = tabKey(tab)
                 const count = postCounts[key]
@@ -1028,7 +1056,7 @@ export function App() {
                     draggingTab.current = undefined
                   }}>
                   <button className="tab-label" title={tab.editor ? undefined : labelFor(tab) + ' · ' + display(tabTitle(tab))} aria-current={selected ? 'page' : undefined}
-                    onClick={() => open(tab)}
+                    onClick={() => { if (selected) revealTab(); open(tab) }}
                     onKeyDown={event => {
                       if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
                       event.preventDefault()
@@ -1212,7 +1240,6 @@ export function App() {
                 if (!currentDraft) return
                 composer.append(currentDraft, files)
                 if (libraryOwner) setActive(libraryOwner)
-                composer.activate(currentDraft, true, auxKey === tabKey(currentDraft) || libraryOwner !== tabKey(currentDraft))
               }}
             />}
 
@@ -1548,7 +1575,7 @@ export function App() {
                           viewport={viewport} quotePost={(post, selection) => composer.quote(target, post, selection, true)}
                           onDelete={setDeleting} rainbow={rainbow} threaded={false} reveal={0}
                           own={own} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
-                          reuse={file => { void reuse(target, file, true) }}
+                          reuse={file => { void reuse(target, file) }}
                           save={composer.libraryConfigured ? file => { void saveMedia(file) } : undefined} />
                       }} />}
                     {data && !Array.isArray(data) && <ThreadPosts thread={data} unread={firstUnread} resumeAt={resumeAt} hidden={hidden} favorites={nonBoardFavorites}
