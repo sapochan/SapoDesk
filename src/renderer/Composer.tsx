@@ -83,6 +83,7 @@ type Picker = { key:string; kind:'folder' | 'url' } | { key:string; kind:'intern
 
 export function useComposer(animateGif=true) {
   const [picker,setPicker] = useState<Picker>()
+  const [folderVisit,setFolderVisit] = useState({key:'',path:''})
   useEffect(()=>()=>{ if (picker?.kind==='internet') picker.session.close() },[picker])
 
   const drafts = useDraftStore()
@@ -244,7 +245,7 @@ export function useComposer(animateGif=true) {
   }
 
   return {
-    picker, setPicker, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
+    picker, setPicker, folderVisit, setFolderVisit, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
     floatingRequests, openRequests, showFloating, dismissFloating, auxFloatingTarget, setAuxFloatingTarget, inlineVisibility, setInlineVisibility,
@@ -588,6 +589,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       state.setLibraryConfigured(true)
       state.setLibraryName(result.value)
     }
+    if (kind==='folder') state.setFolderVisit(visit=>visit.key===key ? visit : {key,path:''})
     state.setPicker(kind==='internet' ? {key,kind,session:new ImageSession()} : {key,kind})
   }
 
@@ -853,7 +855,9 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       <Suspense fallback={<small role="status">Abrindo…</small>}>
         {fileMode && visible && picker?.kind==='internet' && <ImagePicker target={target} session={picker.session}
         animate={state.animateGif} close={closePicker}/>}
-        {fileMode && visible && picker?.kind==='folder' && <FolderPicker target={target} accept={accept}
+        {fileMode && visible && picker?.kind==='folder' && <FolderPicker key={key} target={target} accept={accept}
+        path={state.folderVisit.key===key ? state.folderVisit.path : ''}
+        navigate={path=>state.setFolderVisit({key,path})}
         available={Math.min(24,options?.files??24)-draft.files.length} manager={openLibrary} close={closePicker} animate={state.animateGif}/>}
       </Suspense>
       {fileMode && visible && picker?.kind==='url' && <form className="media-picker picker-bar" onSubmit={e=>{

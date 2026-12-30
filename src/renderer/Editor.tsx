@@ -354,7 +354,7 @@ export function Editor({session,active,tabs,targets,attached,close}:EditorContex
       <button className="me-close" title="Fechar editor · Esc" aria-label="Fechar editor" onClick={close} disabled={!!job}><Icon name="close"/></button>
     </header>
     {importing && active && <div className="me-empty">
-      {library ? <EditorLibrary gif={series} append={append} choose={importLibrary} cancel={()=>browse(false)}/> :
+      {library ? <EditorLibrary gif={series} append={append} animate={composer.animateGif} choose={importLibrary} cancel={()=>browse(false)}/> :
         <div className="me-drop">
           {series ? <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
             <rect x="2" y="4" width="28" height="24" rx="3"/>

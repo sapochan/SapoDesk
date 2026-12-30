@@ -49,7 +49,11 @@ respond('session-state',()=>({state:'ok',revision:0}))
 respond('password-available',()=>false)
 respond('library-status',()=>({configured:focusOnly}))
 if(focusOnly){
-  respond('scan',()=>({root:'Fixture',rootId:'focus',token:'focus',version:1,entries:[]}))
+  respond('scan',path=>({root:'Fixture',rootId:'focus',token:'focus',version:'fixture',more:false,entries:[
+    ...(!path ? [{ name:'Subpasta',relative:'Subpasta',directory:true,size:0,modified:0,version:'fixture' }] : []),
+    ...Array.from({length:55},(_,i)=>({name:'amostra'+i+'.txt',relative:(path ? path+'/' : '')+'amostra'+i+'.txt',
+      directory:false,size:12,modified:0,version:'fixture'})),
+  ]}))
   respond('cancel-scan',()=>{})
   respond('editor-close',()=>{})
   respond('recover-library',()=>({batches:[],notices:[]}))
@@ -144,7 +148,7 @@ app.whenReady().then(async()=>{
   const geometry=()=>js(`[3,4,5].map(n=>{const r=$('#post-'+(${id}+n)).getBoundingClientRect();return [r.top,r.height]})`)
   const set=(k,v)=>js(`localStorage.setItem("chan.v2.${k}",${JSON.stringify(JSON.stringify(v))})`)
   const seed=async()=>{
-    for(const [k,v] of Object.entries({tabs:[{board},{board,threadId:id}],active:'pc:',interval:0,'catalog-interval':0,
+    for(const [k,v] of Object.entries({tabs:[{board},{board,threadId:id},...(focusOnly ? [{board,threadId:id+500}] : [])],active:'pc:',interval:0,'catalog-interval':0,
       'catalog-board':'b',catalog:{sort:'activity',layout:'grid',size:210},'catalog-side-preferences':{sort:'activity',layout:'list',size:210},
       positions:{['pc:'+id]:{top:0,seen:[id,id+1,id+2]}},inbox:{items,seen:[],bells:[]}}))await set(k,v)
     wc.reload()
@@ -178,7 +182,25 @@ app.whenReady().then(async()=>{
       wc.sendInputEvent({type:'keyUp',keyCode})
       await wait(100)
     }
-    for(const theme of ['sapodesk','yotsuba']){
+    const themes = [...readFileSync(join(__dirname,'../src/renderer/themes.ts'),'utf8').matchAll(/^  theme\('([^']+)'/gm)]
+      .map(([,theme])=>theme)
+    const visualThemes = ['sapodesk','yotsuba']
+    const neutralFocus = () => js(`(()=>{
+      const s=getComputedStyle(document.activeElement)
+      return s.outlineStyle==='solid' && ['rgb(170, 170, 170)','rgb(98, 98, 98)'].includes(s.outlineColor)
+    })()`)
+    for(const theme of themes){
+      if(visualThemes.includes(theme)) continue
+      await set('theme',theme)
+      await set('theme-entire',true)
+      await seed()
+      assert.equal(await js("document.documentElement.dataset.theme"),theme)
+      await checkClick('.sidebar-catalog-controls select',true)
+      await key('Escape')
+      await key('Tab')
+      assert.ok(await neutralFocus(),theme)
+    }
+    for(const theme of visualThemes){
       await set('theme',theme)
       await set('theme-entire',true)
       await seed()
@@ -193,6 +215,15 @@ app.whenReady().then(async()=>{
       await checkClick(main+'.post .comment')
       assert.deepEqual(await frameStyle(main+'.post'),postFrame)
       await shot('foco-'+theme+'-post')
+      const author = main+'.post .author-id'
+      const originalBackground = await js("getComputedStyle(panel.querySelector('.post')).backgroundColor")
+      await checkClick(author)
+      assert.equal(await js("panel.querySelector('.post .author-id').ariaPressed"),'true')
+      assert.notEqual(await js("getComputedStyle(panel.querySelector('.post')).backgroundColor"),originalBackground)
+      assert.deepEqual(await frameStyle(main+'.post'),postFrame)
+      await shot('foco-'+theme+'-autor-destacado')
+      await checkClick(author)
+      assert.equal(await js("panel.querySelector('.post .author-id').ariaPressed"),'false')
       assert.notEqual(await js("getComputedStyle($('.tab.selected')).boxShadow"),'none')
       await js("panel.querySelector('.composer-heading').scrollIntoView({block:'center'})")
       if(await js("panel.querySelector('.composer-heading button').ariaExpanded==='false'"))
@@ -207,13 +238,43 @@ app.whenReady().then(async()=>{
       assert.equal(await outline(main+'.composer-inline .compose-text'),'none')
       await shot('foco-'+theme+'-clique')
       await key('Tab')
-      assert.ok(await js("(()=>{const s=getComputedStyle(document.activeElement);return document.activeElement.matches(':focus-visible') && s.outlineStyle==='solid' && ['rgb(162, 168, 177)','rgb(98, 104, 114)'].includes(s.outlineColor)})()"))
+      assert.ok(await neutralFocus(),theme)
       await shot('foco-'+theme+'-teclado')
       await pointer(main+'.composer-inline [aria-label="Outros formatos"]')
       await until("$('.action-menu button')")
       assert.equal(await outline('.action-menu button'),'none')
       await shot('foco-'+theme+'-menu')
     }
+    await key('Escape')
+    await pointer(main+'.composer-inline [aria-label="/b/ folder"]')
+    await until("$('.folder-picker .picker-tile')")
+    await pointer('.folder-picker [data-directory]')
+    const firstFile = '.folder-picker [data-path="Subpasta/amostra0.txt"]'
+    await until(`$('${firstFile}')`)
+    await checkClick(firstFile,true)
+    assert.equal(await js(`$('${firstFile}').ariaPressed`),'true')
+    assert.ok(await js(`(()=>{
+      const tiles=[...document.querySelectorAll('.folder-picker .picker-tile')].map(tile=>tile.getBoundingClientRect())
+      const nextRow=tiles.find(tile=>tile.top>tiles[0].top)
+      return nextRow?.top>=tiles[0].bottom
+    })()`))
+    await shot('foco-seletor-folder')
+    await key('Escape')
+    await click(main+'.composer-inline [aria-label="/b/ folder"]')
+    await until(`$('${firstFile}')`)
+    await pointer(firstFile)
+    await js(`(()=>{const el=$('.folder-picker input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'amostra');
+      el.dispatchEvent(new Event('input',{bubbles:true})); $('.folder-picker .picker-grid').scrollTop=500})()`)
+    assert.ok(await js("$('.folder-picker input').value && $('.folder-picker .picker-grid').scrollTop>0"))
+    await click('.tab:nth-child(3) .tab-label')
+    await until("panel.querySelector('.composer-heading button')")
+    if(await js("panel.querySelector('.composer-heading button').ariaExpanded==='false'"))
+      await click(main+'.composer-heading button')
+    await click(main+'.composer-inline [aria-label="/b/ folder"]')
+    await until("$('.folder-picker [data-directory]')")
+    assert.deepEqual(await js(`[$('.folder-picker [aria-current=location]').textContent,$('.folder-picker input').value,
+      $('.folder-picker .picker-grid').scrollTop,!!$('.folder-picker .picker-tile[aria-pressed=true]')]`),['/b/ folder','',0,false])
+    await click('.folder-picker [aria-label="Voltar aos anexos"]')
     await pointer('[aria-label="Editor de mídia"].rail-tool')
     await until("$('.media-editor:not([hidden]) .me-drop .secondary:last-child')")
     await pointer('.media-editor:not([hidden]) .me-drop .secondary:last-child')
@@ -622,6 +683,19 @@ app.whenReady().then(async()=>{
     Menu.prototype.popup=function(){menu=this}
     try {
       require('../dist-electron/electron/text-menu.js').installTextMenu(win)
+      const [x,y]=await js(`(()=>{
+        const comment=panel.querySelector('.original-post .comment')
+        comment.scrollIntoView({block:'center'})
+        const selection=window.getSelection()
+        selection.selectAllChildren(comment)
+        const r=selection.getRangeAt(0).getBoundingClientRect()
+        return [Math.round(r.x+6),Math.round(r.y+r.height/2)]
+      })()`)
+      wc.sendInputEvent({type:'mouseDown',button:'right',x,y,clickCount:1})
+      wc.sendInputEvent({type:'mouseUp',button:'right',x,y,clickCount:1})
+      for(let i=0;!menu&&i<30;i++) await wait(40)
+      assert.deepEqual(menu?.items.map(item=>[item.label,item.enabled]),[['Copiar',true]])
+      await js("window.getSelection().removeAllRanges()")
       for(const field of ['.subject-field input','.compose-text']){
         const [x,y]=await js(`(()=>{const r=$('${quick+field}').getBoundingClientRect();return [Math.round(r.x+10),Math.round(r.y+8)]})()`)
         menu=undefined

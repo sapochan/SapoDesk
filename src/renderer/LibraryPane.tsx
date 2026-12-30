@@ -104,42 +104,93 @@ function pump() {
   }
 }
 
-export function Still({ src, failure, lazy }: { src: string; failure: () => void; lazy?: boolean }) {
+// Quadros reduzidos e indexados pela URL versionada da biblioteca.
+const videoFrames = new Map<string, HTMLCanvasElement>()
+
+export function Still({ src, failure, lazy, video }: { src: string; failure: () => void; lazy?: boolean; video?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const node = canvas.current!
-    const img = new Image()
-    let started = false
+    let release: (() => void) | undefined
     function finish() {
-      if (!started) return
-      img.onload = img.onerror = null
-      img.removeAttribute('src')
-      started = false
+      if (!release) return
+      release()
+      release = undefined
       decoding--
       pump()
     }
-    function decode() {
-      started = true
-      img.onload = () => {
+    function draw(source: CanvasImageSource, width: number, height: number) {
+      const ratio = Math.min(1, 280 / Math.max(width, height))
+      node.width = Math.max(1, Math.round(width * ratio))
+      node.height = Math.max(1, Math.round(height * ratio))
+      node.getContext('2d')!.drawImage(source, 0, 0, node.width, node.height)
+    }
+    function decodeVideo() {
+      const clip = document.createElement('video')
+      const fail = () => { failure(); finish() }
+      const timer = window.setTimeout(fail, 6000)
+      release = () => {
+        clearTimeout(timer)
+        clip.onloadeddata = clip.onseeked = clip.onerror = null
+        clip.removeAttribute('src')
+        clip.load()
+      }
+      clip.preload = 'auto'
+      clip.muted = true
+      clip.onerror = fail
+      function capture() {
         try {
-          const ratio = Math.min(1, 280 / Math.max(img.naturalWidth, img.naturalHeight))
-          node.width = Math.max(1, Math.round(img.naturalWidth * ratio))
-          node.height = Math.max(1, Math.round(img.naturalHeight * ratio))
-          node.getContext('2d')!.drawImage(img, 0, 0, node.width, node.height)
+          draw(clip, clip.videoWidth, clip.videoHeight)
+          const frame = document.createElement('canvas')
+          frame.width = node.width
+          frame.height = node.height
+          frame.getContext('2d')!.drawImage(node, 0, 0)
+          if (videoFrames.size >= 96) videoFrames.delete(videoFrames.keys().next().value!)
+          videoFrames.set(src, frame)
         } catch { failure() }
+        finally { finish() }
+      }
+      clip.onseeked = capture
+      clip.onloadeddata = () => {
+        clip.onloadeddata = null
+        if (clip.duration > 0) clip.currentTime = Math.min(.2, clip.duration / 4)
+        else capture()
+      }
+      clip.src = src
+    }
+    function decode() {
+      if (video) return decodeVideo()
+      const img = new Image()
+      release = () => {
+        img.onload = img.onerror = null
+        img.removeAttribute('src')
+      }
+      img.onload = () => {
+        try { draw(img, img.naturalWidth, img.naturalHeight) }
+        catch { failure() }
         finally { finish() }
       }
       img.onerror = () => { failure(); finish() }
       img.src = src
     }
-    const queue = () => { waiting.add(decode); pump() }
+    const queue = () => {
+      const frame = video && videoFrames.get(src)
+      if (frame) {
+        videoFrames.delete(src)
+        videoFrames.set(src, frame)
+        draw(frame, frame.width, frame.height)
+      } else {
+        waiting.add(decode)
+        pump()
+      }
+    }
     const observer = lazy && new IntersectionObserver(([entry])=>{
       if (entry.isIntersecting) { observer && observer.disconnect(); queue() }
     }, {root: node.closest('.picker-grid'), rootMargin:'120px'})
     if (observer) observer.observe(node)
     else queue()
     return () => { if (observer) observer.disconnect(); waiting.delete(decode); finish() }
-  }, [src,lazy])
+  }, [src,lazy,video])
   return <canvas aria-label={lazy ? 'Miniatura' : 'GIF pausado'} ref={canvas} />
 }
 

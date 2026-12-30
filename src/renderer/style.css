@@ -16,6 +16,7 @@
   --muted: #8d95a2;
   --accent: #e9bc77;
   --accent-text: #271f14;
+  --focus-ring: light-dark(#626262, #aaa);
   --green: #9bb980;
   --danger: #f0a79a;
   background: var(--content);
@@ -35,8 +36,9 @@ button { border: 0; border-radius: 5px; background: transparent; cursor: pointer
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .42; cursor: default; }
 :focus { outline: none; }
-:where(:root:not([data-pointer-focus])) :focus-visible {
-  outline: 2px solid light-dark(#626872, #a2a8b1);
+/* A cor do foco acompanha o esquema claro/escuro, independentemente do tema. */
+:root[data-keyboard-focus] :focus {
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 input:not([type=checkbox], [type=range]), select, textarea {
@@ -412,7 +414,7 @@ button, .glyph, .tab, .tab-navigation, .float-handle, .site-open-global { user-s
   background: var(--card);
   cursor: pointer;
 }
-.card:hover, .card:focus-within { background: var(--ui-hover, #2c313b); }
+.card:hover, :where([data-keyboard-focus]) .card:focus-within { background: var(--ui-hover, #2c313b); }
 .card.active-card {
   background: var(--selected);
   box-shadow: inset 3px 0 0 var(--accent);
@@ -628,7 +630,7 @@ button, .glyph, .tab, .tab-navigation, .float-handle, .site-open-global { user-s
 .author-id-label .author-id:hover { background: transparent; }
 .author-id-label { max-width: 100%; }
 .author-id-count { display: none; }
-.author-id:is(:hover, :focus-visible) + .author-id-count { display: inline; }
+.author-id:hover + .author-id-count, :where([data-keyboard-focus]) .author-id:focus + .author-id-count { display: inline; }
 .post-meta time { font-size: inherit; white-space: nowrap; }
 .post h2 { font-size: 15px; margin: 1px 0 3px; overflow-wrap: anywhere; color: #e5e8ed; }
 .op { font-size: 10px; color: var(--accent); }
@@ -1080,8 +1082,8 @@ details summary { cursor: pointer; color: var(--accent); }
 .quote-preview .attachment.expanded .original-image,
 .quote-preview .attachment video { max-width: 100cqi; max-height: min(78vh, 360px); }
 .quote-preview .preview-subject { margin-top: 6px; }
-.post.author-highlight { outline: 1px solid var(--accent); background: var(--selected); }
-button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
+.post.author-highlight { background: var(--selected); }
+button.author-id[aria-pressed="true"] { text-decoration: underline 2px; text-underline-offset: 2px; }
 .post-embed { display: grid; justify-items: start; gap: 4px; margin: 6px 0; }
 .post-embed iframe { width: min(360px, 100%); aspect-ratio: 16 / 9; border: 0; background: #000; }
 .post-embed iframe.youtube { min-height: 200px; }

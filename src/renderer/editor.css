@@ -81,15 +81,8 @@
 .media-editor.dragging::after { content:""; position:absolute; inset:4px; z-index:5; border:2px dashed var(--accent); pointer-events:none; background:#f6c7760b; }
 .me-drop { max-width:96%; width:550px; padding:clamp(12px,5vh,48px) 10px; border:1px dashed #545966; border-radius:6px; }
 .me-drop p { margin:7px 0; }
-.me-drop small,.me-files small,.me-options small { color:var(--muted); }
-.me-drop>div,.me-picker>div:not(.me-files) { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; margin-top:15px; }
-.me-picker { width:min(95%,630px); padding:12px; display:flex; flex-direction:column; min-height:0; max-height:100%; }
-.me-picker strong { flex:1; text-align:left; overflow-wrap:anywhere; }
-.me-files { margin-top:10px; border-block:1px solid var(--line); overflow:auto; display:flex; flex-direction:column; padding:5px; font-size:12px; }
-.me-files button { display:flex; align-items:center; text-align:left; gap:7px; flex:none; }
-.me-files span { flex:1; overflow-wrap:anywhere; }
-.me-files button svg { color:var(--accent); }
-.me-files button:hover { background:var(--selected); }
+.me-drop small,.me-options small { color:var(--muted); }
+.me-drop>div { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; margin-top:15px; }
 .me-options small { font-size:11px; }
 .me-options select { margin-left:-8px; }
 .me-stats span { white-space:nowrap; }

@@ -44,6 +44,10 @@ ff('-ss','3','-i','espiral.mp4','-frames:v','1','-vf','hue=h=222,scale=720:405',
 const hash = name=>createHash('sha256').update(fs.readFileSync(join(home,name))).digest('hex')
 const sources = ['espiral.mp4','espiral.webm','cores.png','cores2.png','cores3.png','cores4.png']
 const initial = sources.map(hash)
+const subfolder = join(folder,'Amostras de vídeo')
+fs.mkdirSync(subfolder)
+for (const name of ['espiral.mp4','espiral.webm','cores.png']) fs.copyFileSync(join(home,name),join(subfolder,name))
+ff('-i','espiral.mp4','-t','0.4','-vf','scale=160:-1',join(subfolder,'espiral.gif'))
 const probe = file=>{
   const data=JSON.parse(execFileSync('ffprobe',['-v','error','-count_frames','-select_streams','v:0','-show_entries',
     'stream=width,height,nb_read_frames,codec_name:format=duration,size','-of','json',file]))
@@ -160,6 +164,12 @@ app.whenReady().then(async()=>{
   await drag('.paint-board',[[.05,.05],[.95,.95]])
   await button('Aplicar recorte')
   await button('Pincel')
+  const swatch = '.paint-swatch[title="#ff5248"]'
+  await drag(swatch, [[.5,.5]])
+  assert.ok(await js(`document.activeElement === $('${swatch}') &&
+    getComputedStyle($('${swatch}')).outlineStyle === 'none' &&
+    getComputedStyle($('${swatch}')).borderTopColor === 'rgb(170, 170, 170)'`))
+  await shot('foco-editor-paleta')
   await drag('.paint-board',[[.09,.25],[.19,.26],[.28,.24],[.35,.26],[.39,.24]])
   await button('Pixelizar')
   await drag('.paint-board',[[.71,.51],[.93,.76]])
@@ -276,6 +286,20 @@ app.whenReady().then(async()=>{
   await click('.rail-tool[aria-label="Editor de mídia"]')
   await button('Criar GIF','.me-drop')
   await shot('importar')
+  await button('/b/ folder','.me-drop')
+  const picker = '.editor-folder-picker'
+  const videoTile = picker+' [data-path="Amostras de vídeo/espiral.mp4"]'
+  await click(picker+' [data-directory]')
+  await until(`$('${videoTile} canvas')?.width===280 && !!$('${videoTile} [aria-label="Vídeo"]') &&
+    !!$('${picker} [data-path$=".gif"] canvas') && $('${picker} img')?.naturalWidth>0`)
+  await shot('seletor-editor-grade')
+  await click(videoTile)
+  await click(picker+' [aria-label="Lista"]')
+  await until(`!!$('${picker} .picker-list') && $('${videoTile}').ariaPressed==='true'`)
+  await set(picker+' input','espiral')
+  await until(`all('${picker} .picker-tile').length===3 && $('${videoTile} canvas')?.width===280`)
+  await shot('seletor-editor-lista')
+  await click(picker+' [aria-label="Voltar"]')
   await clipboard.write([new ClipboardItem({'image/png':new Blob([fs.readFileSync(join(home,'cores.png'))],{type:'image/png'})})])
   await js("$('.media-editor').focus()")
   wc.paste()
@@ -314,8 +338,8 @@ app.whenReady().then(async()=>{
   await drop('cores2.png','cores3.png','cores4.png')
   await until("all('.mv-frames button').length===4")
   await button('+ /b/ folder')
-  await click('.me-files button')
-  await button('Adicionar quadros (1)','.me-picker')
+  await click('.editor-folder-picker .picker-tile[aria-pressed=false]')
+  await button('Adicionar quadros (1)','.editor-folder-picker')
   await until("all('.mv-frames button').length===5")
   const lastFrame=await js("$('.mv-frames [data-frame=\"4\"] img').src")
   await js("(()=>{const el=$('.mv-frames'), dataTransfer=new DataTransfer();el.querySelector('[data-frame=\"4\"]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:el.getBoundingClientRect().x+2}))})()")

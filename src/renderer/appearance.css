@@ -83,7 +83,7 @@
     border-radius: var(--skin-radius);
   }
   & .post:not(.original-post, .quotes-you, .tree-post) { box-shadow: var(--post-shadow, none); }
-  & :is(.post:not(.original-post, .author-highlight), .card:not(.active-card, :hover, :focus-within), .quote-preview) {
+  & :is(.post:not(.original-post, .author-highlight), .card:not(.active-card, :hover, [data-keyboard-focus] .card:focus-within), .quote-preview) {
     background: var(--texture, none); background-color: var(--reply);
   }
   & .sidebar-catalog-controls { margin-inline: -9px; padding-inline: 9px; }

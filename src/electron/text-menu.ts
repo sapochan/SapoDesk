@@ -1,8 +1,13 @@
 import { Menu, type BrowserWindow } from 'electron'
 
 export function installTextMenu(window: BrowserWindow) {
-  window.webContents.on('context-menu', (_, { isEditable, editFlags }) => {
-    if (!isEditable) return
+  window.webContents.on('context-menu', (_, { isEditable, editFlags, selectionText, mediaType }) => {
+    if (!isEditable) {
+      if (mediaType === 'none' && selectionText && editFlags.canCopy) {
+        Menu.buildFromTemplate([{ role: 'copy', label: 'Copiar' }]).popup({ window })
+      }
+      return
+    }
     Menu.buildFromTemplate([
       { role: 'undo', label: 'Desfazer', enabled: editFlags.canUndo },
       { role: 'redo', label: 'Refazer', enabled: editFlags.canRedo },
