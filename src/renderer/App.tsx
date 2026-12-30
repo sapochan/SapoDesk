@@ -1,4 +1,4 @@
-import { mascot } from './artwork.mjs'
+import mascot from './assets/pepe.jpeg'
 import { editMedia } from './open-editor'
 import { confirmCloseEditors, EditorHost, editorPrefix, EditorSession, EditorTabLabel, useEditorRequests } from './EditorHost'
 import { InternetImports } from './InternetImports'
@@ -849,7 +849,7 @@ export function App() {
       {!railCollapsed && <aside className="rail" aria-label="Navegação principal">
         <button type="button" className="rail-logo" title="SapoDesk · Ir ao leitor" aria-label="SapoDesk"
           onClick={() => setManager(undefined)}>
-          {mascot ? <img src={mascot} width="36" height="36" alt="" draggable={false} /> : 'SD'}
+          <img src={mascot} width="36" height="36" alt="" draggable={false} />
         </button>
 
         <button

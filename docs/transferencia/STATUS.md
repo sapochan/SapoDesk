@@ -54,7 +54,7 @@ Cada linha usa os IDs de [FUNCIONALIDADES.md](FUNCIONALIDADES.md). A revisão di
 | F-FILT | P/? | Ocultação manual básica presente; duas listas simplificadas e ocultação por ID inteiro no fio não comprovadas. Não implementar engine descartada. |
 | F-NSFW / F-AI | Planejadas | Última fase funcional, nenhum modelo validado. |
 | F-WATCH / F-OVR | I/P, VF/VU Electron | R-042G entrega Overboard configurável em grade, lista e Board. Watchlist completa, renomeação local, split e paleta ficam para fase posterior. |
-| F-THEME / F-SET | I/P, VF/VU Electron | [R-042J](../04.2-ajustes-funcionais.md#r-042j) com 33 paletas, dois escopos, Aparência e ajustes rápidos. Aceite visual de R-042J confirmado pelo usuário. Permissão de redistribuição pendente. Editor de temas, busca e onboarding permanecem na fase 09. |
+| F-THEME / F-SET | I/P, VF/VU Electron | [R-042J](../04.2-ajustes-funcionais.md#r-042j) com 33 temas, fundos e texturas, dois escopos, Aparência e ajustes rápidos. Aceite visual de R-042J confirmado pelo usuário. Permissão de redistribuição pendente. Editor de temas, busca e onboarding permanecem na fase 09. |
 | F-SCHED | Planejada | Sem evidência de implementação. |
 | F-DOWN | I/P, VF, VU Electron | Clique no nome salva o original na pasta configurada, com fallback seguro e colisões sem sobrescrever. Salvar como permanece no menu. Lotes e gerenciador completo são posteriores. |
 | F-SYS | Planejada/? | Sem evidência de backup rotativo, restore integral, privacidade/controle de uso validados. |

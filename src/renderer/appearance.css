@@ -121,45 +121,6 @@
   &[data-entire] .media-editor button.active { box-shadow: inset 0 0 0 1px var(--line); }
 }
 
-:scope[data-theme=cafe_natalino] {
-  --post-shadow: inset 0 1px #d2d8bb, 0 0 5px #0002;
-  --op-opacity: 78%;
-}
-:scope[data-theme=cafe_natalino] .post:not(.original-post, .author-highlight) { background: rgba(149,177,149,.5); }
-:scope[data-theme=cloaca] { --op-opacity: 65%; }
-:scope[data-theme=dogola] { --post-shadow: 0 0 10px black; --op-opacity: 75%; }
-:scope[data-theme=jungle] {
-  --op-opacity: 78%;
-}
-:scope[data-theme=magali] { --op-opacity: 75%; }
-:scope:is([data-theme=vhs], [data-theme=vhs_sem_glitch]) { --op-opacity: 85%; }
-:scope[data-theme=vhs] :is(.post, .card, .quote-preview) {
-  text-shadow: .65px 0 #ff405e99, -.65px 0 #50eeff99;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :scope[data-theme=vhs] :is(.panel:not([hidden]), .catalog-pane-scroll, .quote-preview) {
-    animation: scanlines 2s linear infinite;
-  }
-}
-@keyframes scanlines { to { background-position: -32px -32px, 0 0; } }
-:scope[data-theme=realchan_escuro] { --post-shadow: 12px 12px 20px #0007; --op-opacity: 85%; }
-:scope[data-theme=patriota] { --op-opacity: 85%; }
-:scope:is([data-theme=patriota], [data-theme=jungle], [data-theme="27chan"], [data-theme^=vhs]) { --post-shadow: 0 2px 3px #0006; }
-:scope[data-theme=tchan2] {
-  --post-shadow: 2px 2px 1px #120c0d;
-}
-:scope[data-theme="55chan"] .post:not(.original-post) .post-meta::before { content: ">>"; color: var(--muted); }
-:scope[data-theme=dragonite] { --op-opacity: 75%; }
-:scope[data-theme=steam_neon] { --op-opacity: 80%; }
-:scope[data-theme=confraria] {
-  --op-opacity: 85%;
-}
-:scope[data-theme=terminal2] :is(.post, .quote-preview, .card) { border-style: dashed; }
-:scope[data-theme=terminal2] .card { border-width: 1px; }
-:scope[data-theme=terminal2] :is(.post, .quote-preview, .card) .text-link { text-decoration: underline; }
-:scope[data-theme=ferus] .post:not(.original-post) { border-width: 2px; }
-:scope[data-theme=ricechan] { --post-shadow: 0 0 6px #0008; }
-
 }
 
 .post, .quote-preview { font-size: var(--reading-size, 14px); line-height: 1.285714; }

@@ -42,7 +42,7 @@ Os lotes abaixo registram a sequência histórica. Retomar pelo aceite da 04.2 e
 | R-042I | [Editor de imagens, vídeo e GIF em abas](../04.2-ajustes-funcionais.md#r-042i). Uso inicial aprovado. |
 | R-042I.1 | [Refinamento dos editores](../04.2-ajustes-funcionais.md#r-042i1). Checkpoint local `a03325b` com R-042I e o adendo das abas. Em aceite. |
 | R-042H.1 | [Compositor, busca integrada e seletor da pasta](../04.2-ajustes-funcionais.md#r-042h1). Integrado. Fase 04.2 em aceite. |
-| R-042J | [Paletas e ajustes rápidos](../04.2-ajustes-funcionais.md#r-042j). Recursos gráficos de terceiros pendentes de autorização. |
+| R-042J | [Temas e ajustes rápidos](../04.2-ajustes-funcionais.md#r-042j). Recursos gráficos de terceiros pendentes de autorização. |
 | 30/12/2026 | Respostas apagadas preservadas em fios abertos e estimativa de vídeo alinhada à exportação. Fase 04.2 em aceite. |
 
 O adiamento de F-SES era uma proposta anterior a `05102ae`. Falta observar o ciclo oficial ao vivo. Preenchimento assistido segue adiado. Watchlist e acompanhamento ampliado ficam na fase 08. Editor de temas e personalização avançada permanecem na 09.

@@ -1,7 +1,7 @@
 // npm run build && node tests/reading-themes.cjs
 const assert = require('node:assert/strict')
 const { join } = require('node:path')
-const { existsSync, writeFileSync } = require('node:fs')
+const { writeFileSync } = require('node:fs')
 const { setTimeout: wait } = require('node:timers/promises')
 
 // Duas execuções do Electron no mesmo perfil descartável para verificar a gravação em disco.
@@ -115,8 +115,7 @@ module.exports = async function check({ win, js, until, click, output, board, id
       assert.equal(await js("getComputedStyle(panel).animationName!=='none'"), moving)
     }
     if (name === 'cafe_natalino') {
-      const graphics = existsSync(join(__dirname,'../src/renderer/assets/themes/graphics.css'))
-      assert.match(await js("getComputedStyle(panel).backgroundImage"), graphics ? /vinheta/ : /^none$/)
+      assert.match(await js("getComputedStyle(panel).backgroundImage"), /vinheta/)
       await shot('02-seletor-cafe')
     }
   }
