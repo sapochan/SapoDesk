@@ -1,5 +1,6 @@
 import { editMedia } from './open-editor'
 import { christmas, christmasParts } from '../shared/christmas'
+import { Thumbnail, useThumbnail } from './Thumbnail'
 import { YoutubeCover } from './YoutubeCover'
 import { ArchiveContext } from './ArchiveContext'
 import './archive-reading.css'
@@ -15,7 +16,7 @@ import { repeatedNumber, replyBacklinks, visibleReplies } from '../shared/thread
 import { durationLabel, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
-import { DownloadFeedbackContext, ReadingText, HideImagesContext, MediaRecoveryContext, postElementId, savedKey, tabKey, type Saved, type Target } from './state'
+import { DownloadFeedbackContext, ReadingText, HideSpoilersContext, MediaRecoveryContext, postElementId, savedKey, tabKey, type Saved, type Target } from './state'
 
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
 const relative = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
@@ -157,7 +158,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       title={'Baixar original · ' + name}
       onClick={event => { event.stopPropagation(); void download(true) }}>{name}</button>
   }
-  const hideImages = useContext(HideImagesContext)
+  const placeholder = useThumbnail(file.spoiler, file.kind === 'image' || file.kind === 'video')
   const appliedRevision = useRef(mediaRevision)
   const [expanded, setExpanded] = useState(false)
   const video = useRef<HTMLVideoElement>(null)
@@ -255,11 +256,10 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
     setExpanded(value => !value)
   }
 
+  const hiddenImage = !!placeholder
   useEffect(() => {
-    if (hideImages && file.kind === 'image') setExpanded(false)
-  }, [hideImages, file.kind])
-
-  const hiddenImage = hideImages && file.kind === 'image'
+    if (hiddenImage) setExpanded(false)
+  }, [hiddenImage])
   const showOriginal = !!file.url && expanded && !originalError && !hiddenImage
   useLayoutEffect(() => {
     const player = audio.current
@@ -280,7 +280,7 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
     return () => player.pause()
   }, [showOriginal, imageUrl])
 
-  const showThumbnail = !hideImages && !!file.thumbnail && (!file.spoiler || expanded) && (!showOriginal || !ready) && !thumbError
+  const showThumbnail = !hiddenImage && !!file.thumbnail && (!showOriginal || !ready) && !thumbError
   const thumbWidth = file.thumbnailWidth ?? file.width
   const thumbHeight = file.thumbnailHeight ?? file.height
   const limit = compact ? 165 : 255
@@ -291,9 +291,9 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
   const metadata = [file.format && !server.toLowerCase().endsWith('.' + file.format) ? file.format.toUpperCase() : '',
     formatBytes(file.size), file.width && file.height ? file.width + ' × ' + file.height : '',
     durationLabel(duration), file.spoiler ? 'Spoiler' : ''].filter(Boolean).join(', ')
-  return <figure draggable={!!file.url && !!save && !hideImages && (!file.spoiler || expanded)}
+  return <figure draggable={!!file.url && !!save && !hiddenImage}
     onDragStart={event => {
-      if (!save || !file.url || hideImages || (file.spoiler && !expanded)) return
+      if (!save || !file.url || hiddenImage) return
       event.dataTransfer.clearData()
       event.dataTransfer.effectAllowed = 'copy'
       event.dataTransfer.setData('application/x-sapo-post', JSON.stringify({ url: file.url, name: original }))
@@ -352,10 +352,10 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
       />}
       {showOriginal && file.kind === 'audio' && <audio ref={audio} controls src={imageUrl} preload="metadata" onError={fail}
         onLoadedMetadata={event => { remember(); setReady(true); if (Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration) }} />}
-      {hiddenImage ? <small>Imagem oculta</small> : !file.url && (!thumbUrl || hideImages || thumbError) ? null
+      {placeholder ?? (!file.url && (!thumbUrl || thumbError) ? null
         : file.kind === 'document' ? <small>Documento · {file.name}</small> : file.kind === 'image' || !showOriginal || !ready ?
-        <button className="media-button" type="button" aria-expanded={expanded} onClick={toggle} disabled={!file.url && !file.spoiler}
-          title={expanded ? 'Recolher' : file.url ? 'Abrir ' + file.name : file.spoiler ? 'Revelar spoiler' : 'Somente a miniatura está disponível'}
+        <button className="media-button" type="button" aria-expanded={expanded} onClick={toggle} disabled={!file.url}
+          title={expanded ? 'Recolher' : file.url ? 'Abrir ' + file.name : 'Somente a miniatura está disponível'}
           aria-label={expanded ? 'Recolher ' + file.name : (file.url ? 'Abrir ' : 'Miniatura de ') + file.name}>
           {showThumbnail && !animateGif && /\.gif$/i.test(file.thumbnail)
             ? <StaticGif limit={limit} key={thumbUrl} url={thumbUrl} name={file.name} onError={failThumb} />
@@ -366,14 +366,12 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
             src={imageUrl} alt={file.name} width={file.width} height={file.height}
             onLoad={() => { remember(); setReady(true) }}
             onError={fail} />}
-          {file.spoiler && !expanded && <>{!archived && !hideImages && <img className="native-spoiler" loading="lazy" alt=""
-            src="chan-media://1500chan/static/spoiler.png" onError={event => { event.currentTarget.hidden = true }} />}<span>Revelar spoiler</span></>}
-          {!showThumbnail && (!showOriginal || !ready) && !(file.spoiler && !expanded) && <span>{thumbError && !expanded
+          {!showThumbnail && (!showOriginal || !ready) && <span>{thumbError && !expanded
             ? thumbFailure === 'verification' ? 'Miniatura exige verificação' : thumbFailure === 'missing' ? 'Miniatura ausente'
               : thumbFailure === 'decode' ? 'Erro ao decodificar miniatura' : thumbFailure === 'unsupported' ? 'Miniatura sem suporte' : 'Miniatura indisponível'
             : expanded && !originalError ? 'Carregando original…' : file.kind === 'video' ? 'Abrir vídeo' : file.kind === 'audio' ? 'Abrir áudio' : 'Abrir imagem'}</span>}
           {showThumbnail && file.url && file.kind === 'video' && <span className="video-label">Vídeo</span>}
-        </button> : <button onClick={toggle}>Recolher {file.kind === 'audio' ? 'áudio' : 'vídeo'}</button>}
+        </button> : <button onClick={toggle}>Recolher {file.kind === 'audio' ? 'áudio' : 'vídeo'}</button>)}
       {showOriginal && ready && manualPlay && <small className="media-status" role="status">Use o botão de reprodução do vídeo.</small>}
       {showOriginal && !ready && showThumbnail && <small className="media-status" role="status">Carregando original…</small>}
       {archived && !hiddenImage && (!file.url || originalError || thumbError) && <small className="media-status" role="status">
@@ -415,19 +413,21 @@ const Media = memo(function Media({ file, viewport, animateGif, hide, reuse, sav
 })
 
 function EmbeddedPlayer({ embed, localCover }: { embed: MediaEmbed; localCover?: string }) {
-  const [revealed, setRevealed] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const feedback = useContext(DownloadFeedbackContext)
   const archived = useContext(ArchiveContext)?.offline
-  const hideImages = useContext(HideImagesContext)
+  const spoiler = useThumbnail(embed.spoiler, false)
   const open = () => void request(() => window.chan.openEmbed(embedLink(embed))).then(result => {
     if (!result.ok) feedback(result.error, true)
   })
-  if (embed.spoiler && !revealed) return <button className="text-link" onClick={() => setRevealed(true)}>Revelar spoiler</button>
+  if (spoiler) {
+    if (expanded) setExpanded(false)
+    return spoiler
+  }
   if (archived) return <div className="post-embed">
-    {!hideImages && localCover && <div className="youtube-cover youtube-post">
+    {localCover && <Thumbnail><div className="youtube-cover youtube-post">
       <img loading="lazy" className="cover" src={localCover} alt="Capa salva do YouTube" />
-    </div>}
+    </div></Thumbnail>}
     <button className="text-link" onClick={open}>Abrir no {embed.provider === 'youtube' ? 'YouTube' : 'Vocaroo'} <Icon name="external" /></button>
   </div>
   return <div className="post-embed">
@@ -653,8 +653,9 @@ export function Comment({ post, actions, ancestry = [] }: {
   post: Post; actions?: PreviewActions; ancestry?: string[]
 }) {
   const display = useContext(ReadingText)
+  const protect = useContext(HideSpoilersContext)
   return <div className="comment">{post.comment.map((part, index) => {
-    const styles = part.styles?.map(style => 'fmt-' + style).join(' ')
+    const styles = part.styles?.filter(style => protect || style !== 'spoiler').map(style => 'fmt-' + style).join(' ')
     const appearance = { color: part.color, backgroundColor: part.backgroundColor }
     const quote = part.quote ?? part.unavailableQuote
     const text = quote || part.href ? part.text : readingText(part.text, display)

@@ -3,13 +3,14 @@ import { useCardVisibility, useNewThread } from './NewThreads'
 import { ArchiveContext } from './ArchiveContext'
 import { memo, useMemo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { catalogItems, summaryKey, type Sort } from '../shared/catalog'
+import { Thumbnail } from './Thumbnail'
 import { YoutubeCover } from './YoutubeCover'
 import { attachmentKey, embedKey } from '../shared/notifications'
 import type { Attachment, ThreadSummary } from '../shared/domain'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { Comment, StaticGif } from './reading'
-import { useEventCallback, ReadingText, HideImagesContext, MediaRecoveryContext, savedKey, tabKey, type Saved, type Target } from './state'
+import { useEventCallback, ReadingText, MediaRecoveryContext, savedKey, tabKey, type Saved, type Target } from './state'
 
 export type CatalogPreferences = { sort: Sort; layout: 'grid' | 'list'; size: number; hideLocked?: boolean }
 const sorts: [Sort, string][] = [
@@ -23,7 +24,7 @@ function Cover({ file, animateGif }: { file: Attachment; animateGif: boolean }) 
   const [retry, setRetry] = useState('')
   const failureGen = useRef(0)
   const appliedRevision = useRef(mediaRevision)
-  const baseSource = file.spoiler ? 'chan-media://1500chan/static/spoiler.png' : file.thumbnail
+  const baseSource = file.thumbnail
   const source = baseSource + retry
   useEffect(() => {
     if (mediaRevision === appliedRevision.current) return
@@ -37,16 +38,16 @@ function Cover({ file, animateGif }: { file: Attachment; animateGif: boolean }) 
   function fail() {
     setFailed(true)
     const current = ++failureGen.current
-    if (!file.spoiler) void request(() => window.chan.mediaStatus(baseSource)).then(result => {
+    void request(() => window.chan.mediaStatus(baseSource)).then(result => {
       if (current === failureGen.current && result.ok) setDetail(result.value ?? 'decode')
     })
   }
   return <div className={'catalog-media' + (failed ? ' catalog-media-failed' : '')}>
-    {failed ? <span>{file.spoiler ? 'Spoiler' : detail === 'verification' ? 'Miniatura exige verificação'
+    {failed ? <span>{detail === 'verification' ? 'Miniatura exige verificação'
       : detail === 'missing' ? 'Miniatura ausente' : detail === 'unsupported' ? 'Miniatura sem suporte' : detail === 'decode' ? 'Erro ao decodificar miniatura' : 'Miniatura indisponível'}</span>
       : !animateGif && /\.gif$/i.test(baseSource)
         ? <div className="cover cover-static"><StaticGif key={source} url={source} name={file.name} onError={fail} /></div>
-        : <img className="cover" loading="lazy" src={source} alt={file.spoiler ? 'Anexo com spoiler' : file.name} onError={fail} />}
+        : <img className="cover" loading="lazy" src={source} alt={file.name} onError={fail} />}
   </div>
 }
 
@@ -89,7 +90,8 @@ export function Catalog({ mediaHidden, data, mixed = false, controlsOnly = false
       if (!height || !card.parentElement) return
       maxHeight.current = Math.max(maxHeight.current, height)
       const style = card.parentElement.style
-      const rows = String(Math.ceil((height + 6) / 4))
+      const gap = document.documentElement.hasAttribute('data-compact') ? 3 : 6
+      const rows = String(Math.ceil((height + gap) / 4))
       if (style.getPropertyValue('--card-rows') !== rows) style.setProperty('--card-rows', rows)
     }
     // Primeira medida em lote antes de restaurar o scroll. Depois usar as
@@ -223,12 +225,11 @@ const CatalogCard = memo(function CatalogCard({ item, mixed, visited, hiddenFile
   count, isFavorite, isPinned, tracker, observe, expanded, setExpanded, open, hide, pin, favorite }: CardProps) {
   const isNew = useNewThread(tracker, item.board, item.id)
   const display = useContext(ReadingText)
-  const hideImages = useContext(HideImagesContext)
   const archive = useContext(ArchiveContext)
   const target = { board: item.board, threadId: item.id }
   const concealed = hiddenFiles.has(tabKey(target) + ':' + item.id)
-  const cover = !concealed && !hideImages && item.op.attachments.find((file, index) =>
-    (file.thumbnail || file.spoiler) && !hiddenFiles.has(attachmentKey(target, item.id, index, file)))
+  const cover = !concealed && item.op.attachments.find((file, index) =>
+    file.thumbnail && !hiddenFiles.has(attachmentKey(target, item.id, index, file)))
   const label = !concealed && item.op.subject || 'Fio #' + item.id
   const entry = { target, label }
   const id = tabKey(target)
@@ -245,10 +246,12 @@ const CatalogCard = memo(function CatalogCard({ item, mixed, visited, hiddenFile
     onClick={event => event.shiftKey ? hide(entry) : open(target, event.ctrlKey || event.metaKey)}
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); open(target, true) } }}>
-    {cover && <Cover key={cover.thumbnail + String(cover.spoiler)} file={cover} animateGif={animateGif} />}
-    {!concealed && !cover && item.op.embedded && (item.op.embed?.provider === 'youtube' && !hideImages && !item.op.embed.spoiler
+    {cover && <Thumbnail key={cover.thumbnail} spoiler={cover.spoiler}>
+      <Cover file={cover} animateGif={animateGif} />
+    </Thumbnail>}
+    {!concealed && !cover && item.op.embedded && (item.op.embed?.provider === 'youtube'
       && !hiddenFiles.has(savedKey({ ...entry, post: item.id })) && !hiddenFiles.has(embedKey(target, item.id, item.op.embed))
-      ? <YoutubeCover id={item.op.embed.id} surface="catalog" />
+      ? <YoutubeCover key={item.op.embed.id} id={item.op.embed.id} surface="catalog" spoiler={item.op.embed.spoiler} />
       : <div className="card-embed"><Icon name="media" /> {item.op.embed?.provider === 'vocaroo' ? 'Vocaroo'
         : item.op.embed?.spoiler ? 'Spoiler' : item.op.embed ? 'YouTube' : 'Mídia não identificada'}</div>)}
     <div className="card-body">

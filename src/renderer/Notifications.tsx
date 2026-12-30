@@ -1,9 +1,10 @@
+import { Thumbnail } from './Thumbnail'
 import { useContext, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { stableMediaKey, present, type Context, type Inbox, type Notification } from '../shared/notifications'
 import type { Quote } from '../shared/domain'
 import { StaticGif } from './reading'
 import { YoutubeCover } from './YoutubeCover'
-import { HideImagesContext, MediaRecoveryContext, ReadingText, type Target } from './state'
+import { MediaRecoveryContext, ReadingText, type Target } from './state'
 import { Menu, MenuAction, ScrollButtons } from './ui'
 
 type Events = {
@@ -84,7 +85,6 @@ export function Notifications({ animateGif, inbox, setInbox, follow, visible, me
   const viewport = useRef<HTMLElement>(null)
   const [filter, setFilter] = useState(0)
   const [onlyUnread, setOnlyUnread] = useState(false)
-  const hideImages = useContext(HideImagesContext)
   const display = useContext(ReadingText)
   const count = inbox.items.filter(item => !item.read).length
   const shown = inbox.items.filter(item => (!onlyUnread || !item.read)
@@ -92,9 +92,9 @@ export function Notifications({ animateGif, inbox, setInbox, follow, visible, me
   function snippet(post: Context, mine = false) {
     const show = visible(post)
     return <div className={mine ? 'event-snippet mine' : 'event-snippet'}>
-      {show && !hideImages && post.thumb && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
-        <EventThumb key={post.thumb} url={post.thumb} animate={animateGif} />}
-      {show && !hideImages && post.youtube && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
+      {show && post.thumb && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
+        <Thumbnail key={post.thumb}><EventThumb url={post.thumb} animate={animateGif} /></Thumbnail>}
+      {show && post.youtube && !mediaHidden.includes(stableMediaKey(post.mediaKey ?? '')) &&
         <YoutubeCover surface="notification" id={post.youtube} />}
       <span><b>{mine && 'Você · '}#{post.postId}</b> {show ? present(post.excerpt, post.links, display) || 'Sem texto' : 'Conteúdo oculto'}</span>
     </div>

@@ -1,3 +1,4 @@
+import { useToolAppearance } from './Appearance'
 import { useEffect, useState } from 'react'
 import type { Engine, SearchBar, SearchState } from '../shared/internet'
 import { formatBytes } from '../shared/files'
@@ -8,6 +9,7 @@ import './image-search.css'
 declare global { interface Window { searchBar?: SearchBar } }
 
 export function ImageSearch({ bar }: { bar: SearchBar }) {
+  useToolAppearance()
   const [engine, setEngine] = useImageEngine()
   const [query, setQuery] = useState('')
   const [gif, setGif] = useState(false)

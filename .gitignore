@@ -16,3 +16,7 @@
 /temp/
 /sessions/
 /user-data/
+
+# Optional local artwork pending redistribution review
+/src/renderer/assets/pepe.jpeg
+/src/renderer/assets/themes/

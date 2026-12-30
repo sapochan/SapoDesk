@@ -1,6 +1,6 @@
 // Após npm run build. SAPO_BEFORE aponta para uma cópia do build anterior (incluindo o parser).
 const { app, BrowserWindow, ipcMain, session, protocol } = require('electron')
-const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -245,17 +245,22 @@ app.whenReady().then(async()=>{
       await shot('citacao')
       continue
     }
-    await until("$('.rail-logo img')?.naturalWidth===256")
-    assert.deepEqual(await js(`(()=>{const img=$('.rail-logo img'),s=getComputedStyle(img)
-      return [img.naturalWidth,img.naturalHeight,img.width,img.height,s.objectFit,s.objectPosition,
-        s.animationName,img.alt,$('.rail-logo').title,$('.rail-logo').ariaLabel,img.src.startsWith(location.origin+'/')]})()`),
-      [256,255,36,36,'cover','50% 50%','none','','SapoDesk · Ir ao leitor','SapoDesk',true])
-    const source=await js("$('.rail-logo img').src")
-    if (!dev) assert.ok(readFileSync(new URL(source)).equals(readFileSync(join(root,'src/renderer/assets/pepe.jpeg'))))
+    const hasMascot = existsSync(join(root,'src/renderer/assets/pepe.jpeg'))
+    if (hasMascot) {
+      await until("$('.rail-logo img')?.naturalWidth===256")
+      assert.deepEqual(await js(`(()=>{const img=$('.rail-logo img'),s=getComputedStyle(img)
+        return [img.naturalWidth,img.naturalHeight,img.width,img.height,s.objectFit,s.objectPosition,
+          s.animationName,img.alt,$('.rail-logo').title,$('.rail-logo').ariaLabel,img.src.startsWith(location.origin+'/')]})()`),
+        [256,255,36,36,'cover','50% 50%','none','','SapoDesk · Ir ao leitor','SapoDesk',true])
+      const source=await js("$('.rail-logo img').src")
+      if (!dev) assert.ok(readFileSync(new URL(source)).equals(readFileSync(join(root,'src/renderer/assets/pepe.jpeg'))))
+    } else {
+      assert.equal(await js("$('.rail-logo').textContent"),'SD')
+    }
     wc.sendInputEvent({type:'mouseMove',x:25,y:25})
     await until("$('.rail-logo').matches(':hover')")
     assert.deepEqual(await js("all('.rail-logo,.rail-logo img').map(el=>[el.offsetWidth,el.offsetHeight,el.getAnimations().length,getComputedStyle(el).transform])"),
-      [[36,36,0,'none'],[36,36,0,'none']])
+      Array(hasMascot ? 2 : 1).fill([36,36,0,'none']))
     wc.sendInputEvent({type:'mouseMove',x:1,y:1})
     assert.equal(await js("$('#post-7467 .comment .fmt-greentext').innerText"),'>>13875434')
     assert.equal(await js("$('#post-7467 .comment .quote')"),null)

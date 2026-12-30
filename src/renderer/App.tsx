@@ -1,3 +1,4 @@
+import { mascot } from './artwork.mjs'
 import { editMedia } from './open-editor'
 import { confirmCloseEditors, EditorHost, editorPrefix, EditorSession, EditorTabLabel, useEditorRequests } from './EditorHost'
 import { InternetImports } from './InternetImports'
@@ -6,7 +7,6 @@ import { ArchiveContext } from './ArchiveContext'
 import { ArchiveCenter, ArchiveConfirmation, ArchiveIndicator, ArchiveReader } from './Archives'
 import { LOCAL, SAVED, targetFor, useArchive } from './useArchive'
 import { stableMediaKey } from '../shared/notifications'
-import mascot from './assets/pepe.jpeg'
 import { christmas } from '../shared/christmas'
 import { AutoUpdate, IntervalSetting, useUpdates } from './Updates'
 import { NewThreadCount, useNewThreads } from './NewThreads'
@@ -26,19 +26,21 @@ import { boardCode } from '../shared/site'
 import { OVERBOARD, selectedBoards } from '../shared/catalog'
 import { OverboardPicker, OverboardCreate, OverboardPages, useOverboard } from './Overboard'
 import { Catalog, type CatalogPreferences } from './Catalog'
+import { AppearanceSettings, MediaOptions, QuickSettings, useAppearance } from './Appearance'
 import { AutomaticCovers } from './YoutubeCover'
 import { BoardView } from './BoardView'
 import { Toast } from './Toast'
 import { lookupPost, Panel, request } from './Panel'
 import { Icon, Menu, MenuAction, ScrollButtons } from './ui'
 import { ThreadPosts } from './reading'
-import { DownloadFeedbackContext, HideImagesContext, MediaRecoveryContext, ReadingText, savedKey, tabKey, useLocal, useDeferredMap, firstVisiblePost, type Position, type Saved, type Tab, type Target } from './state'
+import { DownloadFeedbackContext, HideImagesContext, HideSpoilersContext, MediaRecoveryContext, ReadingText, savedKey, tabKey, useLocal, useDeferredMap, firstVisiblePost, type Position, type Saved, type Tab, type Target } from './state'
 
 declare global {
   interface Window { chan: ChanClient }
 }
 
 type Manager = 'notifications' | 'favorites' | 'hidden' | 'media' | 'history' | 'settings'
+
 const draftLabel = (target: Target) => target.threadId === undefined
   ? 'Novo fio em /' + target.board + '/'
   : 'Responder em /' + target.board + '/ ao #' + target.threadId
@@ -98,6 +100,9 @@ export function App() {
   const mediaHidden = useMemo(() => storedMedia.map(stableMediaKey), [storedMedia])
   const [hideImages, setHideImages] = useLocal('hide-images', false)
   const [youtubeCovers, setYoutubeCovers] = useLocal('youtube-covers', true, false)
+  const appearance = useAppearance()
+  const [hideSpoilers, setHideSpoilers] = useLocal('hide-spoilers', true)
+  const mediaOptions = { animateGif, setAnimateGif, hideImages, setHideImages, hideSpoilers, setHideSpoilers, youtubeCovers, setYoutubeCovers }
   const [undoMedia, setUndoMedia] = useState<string[]>([])
   const [visitedLibrary, setVisitedLibrary] = useState(false)
   const [choosingDraft, chooseDraft] = useState(false)
@@ -838,13 +843,13 @@ export function App() {
   })
 
   return <ArchiveContext.Provider value={archive.actions}><ReadingText.Provider value={display}><HideImagesContext.Provider value={hideImages}>
-    <AutomaticCovers.Provider value={youtubeCovers === true}><DownloadFeedbackContext.Provider value={downloadFeedback}>
+    <HideSpoilersContext.Provider value={hideSpoilers}><AutomaticCovers.Provider value={youtubeCovers === true}><DownloadFeedbackContext.Provider value={downloadFeedback}>
     <MediaRecoveryContext.Provider value={mediaRevision}><ComposerContext.Provider value={composer}>
     <div className={'app-shell' + (railCollapsed ? ' rail-hidden' : '')}>
       {!railCollapsed && <aside className="rail" aria-label="Navegação principal">
         <button type="button" className="rail-logo" title="SapoDesk · Ir ao leitor" aria-label="SapoDesk"
           onClick={() => setManager(undefined)}>
-          <img src={mascot} width="36" height="36" alt="" draggable={false} />
+          {mascot ? <img src={mascot} width="36" height="36" alt="" draggable={false} /> : 'SD'}
         </button>
 
         <button
@@ -1014,6 +1019,8 @@ export function App() {
           <NotificationBell inbox={inbox} setInbox={setInbox} visible={canPreview} follow={follow}
             watch={bellTarget ? { ...bell(bellTarget), target: bellTarget } : undefined}
             viewAll={() => setManager('notifications')} />
+          <QuickSettings appearance={appearance} media={mediaOptions} threadAuto={threadAuto} catalogAuto={catalogAuto}
+            settings={() => setManager('settings')} />
           <button type="button" className="site-open-global ghost action" disabled={officialTarget === null}
             title={officialLabel} aria-label="Abrir no site"
             onClick={() => { if (officialTarget) void openOfficial(officialTarget) }}>
@@ -1079,6 +1086,7 @@ export function App() {
 
             <div className="catalog-pane-scroll" ref={catalogViewportRef} onScroll={event => {
               if (!effectiveCatalogBoard || restoredCatalogBoard.current !== effectiveCatalogBoard) return
+              if (document.documentElement.hasAttribute('data-theme-preview')) return
               const nextTop = event.currentTarget.scrollTop
               catalogScrolls.save(effectiveCatalogBoard, nextTop)
             }}>
@@ -1192,6 +1200,7 @@ export function App() {
                     </select>
                   </label>
                 </section>
+                <AppearanceSettings appearance={appearance} />
                 <section className="settings-group"><h2>Anexos e mídias</h2>
                   <label className="setting-row">Ao arquivar em Salvos
                     <select value={archive.originals ? 'original' : 'thumbnail'} onChange={event => archive.setOriginals(event.target.value === 'original')}>
@@ -1220,12 +1229,7 @@ export function App() {
                     </div>
                   </div>
                   <p className="muted setting-note">Os arquivos permanecem no diretório original escolhido e nunca são enviados automaticamente.</p>
-                  <label className="setting-row">Ocultar imagens <input type="checkbox" checked={hideImages}
-                    onChange={event => setHideImages(event.target.checked)} /></label>
-                  <label className="setting-row" title="O YouTube recebe seu IP e o ID do vídeo. A consulta não envia cookies do chan.">Carregar capas do YouTube automaticamente
-                    <input type="checkbox" checked={youtubeCovers === true} onChange={event => setYoutubeCovers(event.target.checked)} /></label>
-                  <label className="setting-row">Animar GIFs nas miniaturas <input type="checkbox" checked={animateGif}
-                    onChange={event => setAnimateGif(event.target.checked)} /></label>
+                  <MediaOptions settings={mediaOptions} />
                 </section>
                 <ComposerSettings />
                 <section className="settings-group"><h2>Navegação</h2>
@@ -1637,5 +1641,5 @@ export function App() {
         document.body,
       )}
     </div>
-  </ComposerContext.Provider></MediaRecoveryContext.Provider></DownloadFeedbackContext.Provider></AutomaticCovers.Provider></HideImagesContext.Provider></ReadingText.Provider></ArchiveContext.Provider>
+  </ComposerContext.Provider></MediaRecoveryContext.Provider></DownloadFeedbackContext.Provider></AutomaticCovers.Provider></HideSpoilersContext.Provider></HideImagesContext.Provider></ReadingText.Provider></ArchiveContext.Provider>
 }

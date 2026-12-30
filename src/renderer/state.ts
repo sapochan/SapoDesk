@@ -12,6 +12,7 @@ export const savedKey = ({ target, post }: Saved) => tabKey(target) + ':' + (pos
 export const postElementId = (id: number) => 'post-' + id
 
 export const ReadingText = createContext((text: string) => text)
+export const HideSpoilersContext = createContext(true)
 export const HideImagesContext = createContext(false)
 export const DownloadFeedbackContext = createContext<(message: string, error?: boolean) => void>(() => {})
 
@@ -19,7 +20,8 @@ export function useLocal<T>(key: string, initial: T, onReadError = initial, pers
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem('chan.v2.' + key)
-      return raw === null ? initial : JSON.parse(raw) as T
+      const parsed = raw === null ? initial : JSON.parse(raw) as T
+      return typeof initial === 'boolean' && typeof parsed !== 'boolean' ? onReadError : parsed
     } catch { return onReadError }
   })
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { youtubeId } from '../shared/embed'
-import { HideImagesContext } from './state'
+import { Thumbnail } from './Thumbnail'
 
 export const AutomaticCovers = createContext(true)
 
@@ -100,13 +100,14 @@ const observer = new IntersectionObserver(changes => {
   for (const change of changes) listeners.get(change.target)?.(change.isIntersecting)
 }, { scrollMargin: '200px 0px' })
 
-type Props = { id: string; surface: 'catalog' | 'post' | 'notification'; play?: () => void }
+type Props = { id: string; spoiler?: boolean; surface: 'catalog' | 'post' | 'notification'; play?: () => void }
 
 export function YoutubeCover(props: Props) {
   const automatic = useContext(AutomaticCovers)
-  const hidden = useContext(HideImagesContext)
-  if (hidden || !youtubeId(props.id) || (!automatic && props.surface === 'notification')) return null
-  return <Preview key={props.id + Number(automatic)} {...props} automatic={automatic} />
+  if (!youtubeId(props.id) || (!automatic && props.surface === 'notification')) return null
+  return <Thumbnail key={props.id} spoiler={props.spoiler}>
+    <Preview key={Number(automatic)} {...props} automatic={automatic} />
+  </Thumbnail>
 }
 
 function Preview({ id, surface, play, automatic }: Props & { automatic: boolean }) {

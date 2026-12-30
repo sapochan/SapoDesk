@@ -158,7 +158,7 @@ export function Panel({ target, active, loadInBackground, revision, errorRetry, 
 
   function capture() {
     const element = viewport.current
-    if (!active || document.hidden || !element || element.hidden || !restored.current) return
+    if (!active || document.hidden || document.documentElement.hasAttribute('data-theme-preview') || !element || element.hidden || !restored.current) return
     const last = savedPosition.current
     const top = element.scrollTop
     if (Array.isArray(data)) {

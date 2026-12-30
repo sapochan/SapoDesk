@@ -24,6 +24,6 @@
 .action-menu.overboard-selection { width: auto; max-width: 95vw; }
 .overboard-destination strong { padding: 6px; }
 .overboard .overboard-create { background: var(--accent); color: var(--accent-text); font-weight: 670; }
-.overboard .overboard-create:hover:not(:disabled) { background: #f3ca8c; }
+.overboard .overboard-create:hover:not(:disabled) { background: var(--ui-primary-hover, #f3ca8c); }
 .overboard .board-pagination { margin: 6px 0; }
 .overboard-errors { font-size: 12px; color: var(--muted); margin: 0 0 8px; }

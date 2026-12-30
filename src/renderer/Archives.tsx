@@ -1,3 +1,4 @@
+import { Thumbnail } from './Thumbnail'
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import type { ArchiveEntry } from '../shared/archive'
 import type { Thread } from '../shared/domain'
@@ -5,7 +6,7 @@ import { reconcile } from '../shared/updates'
 import { ArchiveContext } from './ArchiveContext'
 import { Panel, request } from './Panel'
 import { StaticGif, ThreadPosts } from './reading'
-import { HideImagesContext, ReadingText, savedKey, tabKey, useEventCallback, type Saved } from './state'
+import { ReadingText, savedKey, tabKey, useEventCallback, type Saved } from './state'
 import { Icon, Menu, MenuAction, ScrollButtons } from './ui'
 import { space, type Archive } from './useArchive'
 import './archives.css'
@@ -86,7 +87,6 @@ export function ArchiveCenter({ archive, active, online, hidden, mediaHidden, an
   const [removing, setRemoving] = useState<string[]>([])
   const viewport = useRef<HTMLDivElement>(null)
   const display = useContext(ReadingText)
-  const hideImages = useContext(HideImagesContext)
   const entries = index?.entries
   const boards = [...new Set(entries?.map(item => item.board))].sort()
   const search = query.trim()
@@ -151,15 +151,18 @@ export function ArchiveCenter({ archive, active, online, hidden, mediaHidden, an
       const label = (entry.postId ? 'Post' : 'Fio') + ' /' + entry.board + '/ · #' + id
       const open = () => actions.open(entry.key)
       const hiddenPost = concealed.has(tabKey(entry) + ':' + id) || concealed.has(tabKey(entry) + ':')
-      const thumbnail = !hideImages && !hiddenPost && !concealed.has(entry.thumbnailKey ?? '') &&
+      const thumbnail = !hiddenPost && !concealed.has(entry.thumbnailKey ?? '') &&
         !concealed.has(tabKey(entry) + ':' + entry.thumbnailPostId) && entry.thumbnail
       return <article className="archive-row" key={entry.key}>
         <input type="checkbox" aria-label={'Selecionar ' + label} checked={checked.has(entry.key)}
           onChange={event => setSelected(event.target.checked ? [...selected, entry.key] : selected.filter(key => key !== entry.key))} />
-        {!hideImages && <button className="archive-thumb" aria-label={'Abrir ' + label} onClick={open}>
-          {thumbnail ? !animateGif && /\.gif$/i.test(thumbnail)
+        {thumbnail && <Thumbnail key={thumbnail}><button className="archive-thumb" aria-label={'Abrir ' + label} onClick={open}>
+          {!animateGif && /\.gif$/i.test(thumbnail)
             ? <StaticGif key={thumbnail} url={thumbnail} name="" onError={noop} limit={80} />
-            : <img loading="lazy" src={thumbnail} alt="" /> : <Icon name={entry.postId ? 'text' : 'archive'} />}
+            : <img loading="lazy" src={thumbnail} alt="" />}
+        </button></Thumbnail>}
+        {!thumbnail && <button className="archive-thumb" aria-label={'Abrir ' + label} onClick={open}>
+          <Icon name={entry.postId ? 'text' : 'archive'} />
         </button>}
         <div className="archive-summary">
           <button className="archive-title" onClick={open} onAuxClick={event => { if (event.button === 1) actions.open(entry.key, undefined, true) }}>

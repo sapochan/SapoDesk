@@ -5,7 +5,8 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { setTimeout: wait } = require('node:timers/promises')
-const profile = mkdtempSync(join(tmpdir(), 'sapodesk-leitura-'))
+const themes = process.argv.includes('themes')
+const profile = themes && process.env.SAPO_THEME_PROFILE || mkdtempSync(join(tmpdir(), 'sapodesk-leitura-'))
 const before = process.argv.includes('antes')
 const output = join(process.env.SAPO_SHOTS || profile, before ? 'antes' : 'depois')
 mkdirSync(output, { recursive: true })
@@ -52,6 +53,7 @@ function respond(channel,get) {
 }
 respond('discover',()=>({boards:[{code:board,name:'Informática'}],source:'navigation'}))
 respond('session-state',()=>({state:'ok',revision:0}))
+respond('download-folder',()=>profile)
 respond('password-available',()=>false)
 respond('library-status',()=>({configured:false}))
 respond('archive-list',()=>({entries:[],bytes:0}))
@@ -112,6 +114,12 @@ app.whenReady().then(async()=>{
       })()`)
       images.set('/pc/'+kind+'/'+i+'.png',Buffer.from(png,'base64'))
     }
+  }
+  if (themes) {
+    const check = require('./reading-themes.cjs')
+    await check({ win, js, until, click, output, board, id, replies, file, originals: () => originals })
+    app.quit()
+    return
   }
   await win.loadFile(join(__dirname,'../dist/index.html'))
   await until("$('.card')")

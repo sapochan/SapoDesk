@@ -16,10 +16,10 @@ function usePreference(key: string, options: number[]) {
     else if (seconds) setPrevious(seconds)
     setValue(next)
   }
-  return { seconds, options, change, toggle: () => change(seconds ? 0 : previous) }
+  return { seconds, options, change, toggle: () => change(seconds ? 0 : options.includes(previous) ? previous : options[1]) }
 }
 
-type Preference = ReturnType<typeof usePreference>
+export type Preference = ReturnType<typeof usePreference>
 
 export function IntervalSetting({ label, preference }: { label: string; preference: Preference }) {
   return <label className="setting-row">{label}

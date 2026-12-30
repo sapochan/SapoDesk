@@ -19,6 +19,11 @@ const railPaths: Record<string, string> = {
 export function Icon({ name }: { name: string }) {
   if (railPaths[name]) return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={railPaths[name]} /></svg>
+  if (name === 'gear') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 2h4l.5 2.4 1.4.6L18 3.7 20.3 6 19 8.1l.6 1.4L22 10v4l-2.4.5-.6 1.4 1.3 2.1-2.3 2.3-2.1-1.3-1.4.6L14 22h-4l-.5-2.4-1.4-.6L6 20.3 3.7 18 5 15.9l-.6-1.4L2 14v-4l2.4-.5L5 8.1 3.7 6 6 3.7 8.1 5l1.4-.6Z" />
+    <circle cx="12" cy="12" r="3.5" />
+  </svg>
   if (name === 'bell') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.4 2.4 0 0 0 4 0M12 2v1" />
