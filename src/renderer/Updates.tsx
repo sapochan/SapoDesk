@@ -3,7 +3,7 @@ import { OVERBOARD } from '../shared/catalog'
 import type { PersonalPost } from '../shared/composer'
 import type { Result, Thread, ThreadSummary } from '../shared/domain'
 import { availability, monitoring, receive, stopMonitoring, toggleBell, type Inbox } from '../shared/notifications'
-import { catalogIntervals, reconcile, threadIntervals, Updates, type Interest, type Snapshot } from '../shared/updates'
+import { catalogIntervals, reconcileOpen, threadIntervals, Updates, type Interest, type Snapshot } from '../shared/updates'
 import { tabKey, useEventCallback, useLocal, type Target } from './state'
 
 function usePreference(key: string, options: number[]) {
@@ -97,7 +97,7 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     if (!open || monitorOnly) return
     lastRead.current.set(key, Date.now())
     setSnapshots(values => {
-      const next = reconcile(values[key], data)
+      const next = reconcileOpen(values[key], data)
       return next === values[key] ? values : { ...values, [key]: next }
     })
     if (Array.isArray(data)) {
@@ -197,7 +197,7 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     const key = tabKey({ board: thread.board, threadId: thread.id })
     lastRead.current.set(key, Date.now())
     setErrors(values => values[key] ? { ...values, [key]: '' } : values)
-    setSnapshots(values => ({ ...values, [key]: reconcile(values[key], thread) }))
+    setSnapshots(values => ({ ...values, [key]: reconcileOpen(values[key], thread) }))
   }
   return { updates, snapshots, busy, errors, refresh, forget, rememberThread, catalog, threadAuto, catalogAuto, observePage,
     newlySeen, setNewlySeen, inbox, setInbox, bell }

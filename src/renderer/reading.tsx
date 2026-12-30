@@ -600,7 +600,7 @@ function QuoteLink({ quote, text, actions, ancestry, styles, appearance, unavail
         {local ? <button className="text-link" onClick={() => follow(false)}>Abrir cópia local</button>
           : archive && (!archive.offline || archive.saveLocalPost) && <button className="text-link"
             onClick={() => archive.offline ? archive.saveLocalPost?.(target.id) : archive.savePost(quote, target)}>Salvar post</button>}
-        {!!target.removedAt && <span className="muted">Removido do site</span>}
+        {!!target.removedAt && <span className="muted">{archive?.offline ? 'Removido do site' : 'Apagado'}</span>}
       </header>
       {target.subject && <strong className="preview-subject">{display(target.subject)}</strong>}
       {target.comment.length ? <Comment post={target} actions={actions} ancestry={[...ancestry, key]} />
@@ -880,7 +880,7 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
   }
   return <article id={postElementId(post.id)} data-post={post.id} tabIndex={-1}
     style={threaded ? { '--depth': Math.min(depth, 5) } as CSSProperties : undefined}
-    className={'post' + (depth ? ' tree-post' : '') + (isOp ? ' original-post' : '') + (quotesOwn ? ' quotes-you' : '') + (!isHidden && highlighted ? ' author-highlight' : '')}>
+    className={'post' + (post.removedAt && !isHidden ? ' removed-post' : '') + (depth ? ' tree-post' : '') + (isOp ? ' original-post' : '') + (quotesOwn ? ' quotes-you' : '') + (!isHidden && highlighted ? ' author-highlight' : '')}>
     {!isOp && !isHidden && marker &&
       <span className="unread-marker" role="separator" aria-label="Novas respostas a partir daqui" />}
     <header className="post-meta">
@@ -901,7 +901,7 @@ const PostRow = memo(function PostRow({ target, post, isOp, depth, descendants, 
         : <span>#{post.id}</span>}
       {archive && saved && !isHidden && <button className="text-link state-label" title="Abrir cópia local"
         onClick={() => archive.open(saved, post.id)}>Salvo</button>}
-      {!!post.removedAt && !isHidden && <span className="muted" title={'Ausência detectada em ' + dates.format(post.removedAt)}>Removido do site</span>}
+      {!!post.removedAt && !isHidden && <span className="muted removed-label" title={'Ausência detectada em ' + dates.format(post.removedAt)}>{archive?.offline ? 'Removido do site' : 'Apagado'}</span>}
       {boardView && isOp && !isHidden && <button type="button" className="text-link board-reply" onClick={events.reply}
         disabled={!!blocked} title={blocked || 'Responder ao fio #' + post.id}>[Responder]</button>}
       {boardView && isOp && blocked && <span className="muted">{blocked}</span>}

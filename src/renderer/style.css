@@ -1164,3 +1164,6 @@ button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
 .recent-event time { color: var(--muted); margin-left: auto; }
 .recent-event span:last-child { display: block; color: var(--secondary); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .recent-event:focus-visible { outline-offset: -2px; }
+
+.post.removed-post > .post-meta { border-inline-start: 2px dashed currentColor; padding-inline-start: .45em; }
+.post-meta .removed-label { font-size: .9em; font-style: italic; }

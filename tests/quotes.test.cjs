@@ -131,3 +131,44 @@ test('redirecionamento de leitura para outra board não reatribui IDs ou citaç�
   await assert.rejects(adapter.thread('teste', 6994), /outra página/)
   assert.equal((await adapter.thread('$', 6994)).board, '$')
 })
+
+test('leitura aberta conserva mídia, posição, citações, árvore e salvamento até o retorno da resposta', () => {
+  const { reconcileOpen } = require('../dist-electron/shared/updates')
+  const { normalize } = require('../dist-electron/electron/archive-data')
+  const original = { ...unlinked, name:'Autor', sub:'Título', id:'abcdef', time:10, tim:'123', ext:'.png' }
+  const first = { no:7100, time:5 }
+  const full = parse(first, original, linked)
+  const incoming = parse(first, linked, { no:7600 })
+  const open = reconcileOpen(full, incoming, 1234)
+  assert.deepEqual(open.replies.map(p=>p.id), [7100,7467,7541,7600])
+  const kept = open.replies[1]
+  assert.deepEqual(kept, {...full.replies[1], removedAt:1234})
+  assert.equal(kept.attachments, full.replies[1].attachments)
+  assert.equal(kept.attachments.length, 1)
+  assert.equal(open.replies[0], full.replies[0])
+  assert.equal(replyTree(open).parent.get(7541), 7467)
+  assert.deepEqual(replyBacklinks(open).get(7467), [7541])
+  assert.equal(incoming.replies[1].comment[0].quote, undefined)
+  assert.equal(reconcileOpen(open, incoming, 2222), open)
+  const saved = normalize({thread:{...open,op:kept,replies:[]}, postId:kept.id})
+  assert.equal(text(saved.thread.op), text(kept))
+  assert.equal(saved.thread.op.attachments[0].url, kept.attachments[0].url)
+  const returned = reconcileOpen(open, parse(first,original,linked,{no:7600}))
+  assert.equal(returned.replies[1].removedAt, undefined)
+  assert.equal(reconcileOpen(undefined,incoming), incoming)
+})
+
+test('leitura aberta não marca ausência por prévia, contagem desconhecida ou últimas 50', () => {
+  const { reconcileOpen } = require('../dist-electron/shared/updates')
+  const full = parse(unlinked,...Array.from({length:50},(_,i)=>({no:7500+i})))
+  for (const partial of [parseThread({posts:[{no:6994}]},'teste',6994),
+    {...full,countConfirmed:false,replies:full.replies.slice(-50)}]) {
+    const kept = reconcileOpen(full,partial)
+    assert.equal(kept.replies[0], full.replies[0])
+    assert.equal(kept.replies.length,51)
+  }
+  for (const omitted_posts of [2,'inválido']) {
+    assert.throws(()=>parseThread({posts:[{no:6994,omitted_posts}]},'teste',6994),/incompleto/)
+  }
+  assert.throws(()=>parseThread({posts:[{no:6994,replies:1}]},'teste',6994),/incompleto/)
+})

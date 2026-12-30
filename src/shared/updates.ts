@@ -30,7 +30,7 @@ export function reconcile(previous: Snapshot | undefined, incoming: Snapshot): S
     const byId = new Map(before.map(item => [item.id, item]))
     const next = after.map(item => {
       const old = byId.get(item.id)
-      return old && JSON.stringify(old) === JSON.stringify(item) ? old : item
+      return old && (old === item || JSON.stringify(old) === JSON.stringify(item)) ? old : item
     })
     return next.length === before.length && next.every((item, i) => item === before[i]) ? before : next
   }
@@ -43,6 +43,47 @@ export function reconcile(previous: Snapshot | undefined, incoming: Snapshot): S
 }
 
 // One clock for the session. Manual loads and previews also join pending requests.
+// Apenas a leitura aberta guarda ausências. O cache de transporte, o sino e
+// Salvos continuam recebendo a resposta original, sem posts reconstruídos.
+export function reconcileOpen(previous: Snapshot | undefined, incoming: Snapshot, now = Date.now()): Snapshot {
+  if (!previous || Array.isArray(previous) || Array.isArray(incoming) ||
+      previous.board !== incoming.board || previous.id !== incoming.id || incoming.op.id !== incoming.id)
+    return reconcile(previous, incoming)
+
+  // Caminho comum: a mesma sequência ou apenas respostas acrescentadas.
+  const current = incoming.replies
+  if (previous.replies.every((post, index) => post.id === current[index]?.id))
+    return reconcile(previous, incoming)
+  const present = new Set(current.map(post => post.id))
+  const missing = previous.replies.filter(post => !present.has(post.id))
+  if (!missing.length) return reconcile(previous, incoming)
+
+  // Intercalar em tempo linear, sem mover as ausências para o fim do fio.
+  const confirmed = incoming.countConfirmed === true && present.size === incoming.replies.length
+  const retained = new Set(missing.map(post => post.id))
+  const { board, id } = incoming
+  function local(part: Post['comment'][number]) {
+    const q = part.unavailableQuote
+    return q && q.board === board && q.threadId === id && retained.has(q.postId)
+  }
+  function restore(post: Post) {
+    if (!post.comment.some(local)) return post
+    return { ...post, comment: post.comment.map(part => local(part)
+      ? { ...part, quote: part.unavailableQuote, unavailableQuote: undefined } : part) }
+  }
+  const replies: Post[] = []
+  let cursor = 0
+  for (const post of previous.replies) {
+    if (retained.has(post.id)) {
+      replies.push(restore(confirmed && !post.removedAt ? { ...post, removedAt: now } : post))
+    } else {
+      replies.push(restore(incoming.replies[cursor++]))
+    }
+  }
+  while (cursor < incoming.replies.length) replies.push(restore(incoming.replies[cursor++]))
+  return reconcile(previous, { ...incoming, op: restore(incoming.op), replies })
+}
+
 export class Updates {
   private tasks = new Map<string, Task>()
   private timer?: ReturnType<typeof setTimeout>

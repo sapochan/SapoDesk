@@ -63,7 +63,8 @@ respond('catalog',()=>titles.map((subject,i)=>({board,id:id+i*500,op:{...op,id:i
   attachments:i%3===1?[]:[file(i%4,'capa')],comment:[text(['Compartilhem suas criações.','Dicas de peças e configurações.','Como vocês organizam os cabos?','Coisas para jogar no fim de semana.'][i%4])]},
   replies:i?10+i:replies.length,attachmentCount:7,activity:1000-i})))
 respond('board-page',()=>({board,page:0,hasNext:false,threads:[{thread:{board,id,op,replies:replies.slice(0,7)},totalReplies:310}]}))
-respond('thread',()=>({board,id,op,replies}))
+let missing = false
+respond('thread',()=>({board,id,op,countConfirmed:true,replies:missing ? replies.filter(p=>p.id!==id+3) : replies}))
 
 app.whenReady().then(async()=>{
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}))
@@ -122,6 +123,24 @@ app.whenReady().then(async()=>{
   const sel=n=>'#post-'+(id+n)
   await until(`$('${sel(310)}') && $('.card')`)
   if(await js(`panel.querySelector('.composer-heading button')?.ariaExpanded==='true'`))await click('.panel:not([hidden]) .composer-heading button')
+  if (process.argv.includes('removed')) {
+    const refresh = '.panel:not([hidden]) button[aria-label="Atualizar"]'
+    await click(sel(3)+' .media-button')
+    await until("$('.expanded .original-image')?.naturalWidth")
+    await js("window.loadedImage=$('.expanded .original-image'), true")
+    const requests = originals
+    missing = true
+    await click(refresh)
+    await until(`$('${sel(3)} .removed-label')?.textContent==='Apagado'`)
+    assert.ok(await js("$('.expanded .original-image')===window.loadedImage"))
+    assert.equal(originals, requests)
+    missing = false
+    await click(refresh)
+    await until(`$('${sel(3)}') && !$('${sel(3)} .removed-label')`)
+    console.log('Electron: post, mídia expandida e retorno OK')
+    app.exit(0)
+    return
+  }
   const metrics={}
   async function shot(name,n){
     await js(`panel.scrollTop=${n===0?'0':`panel.scrollTop+$('${sel(n)}').getBoundingClientRect().top-panel.querySelector('.toolbar').getBoundingClientRect().bottom-8`}`)

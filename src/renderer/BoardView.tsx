@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { BoardPage, Thread } from '../shared/domain'
 import { OVERBOARD } from '../shared/catalog'
-import { reconcile, type Updates } from '../shared/updates'
+import { reconcileOpen, type Updates } from '../shared/updates'
 import { firstVisiblePost, postElementId, tabKey, type Saved, type Target } from './state'
 import { Icon } from './ui'
 
@@ -66,6 +66,7 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
 
   function change(next: Mode) {
     restore.current = readingAnchor(viewport.current, controls.current)
+    if (next === 'compact' && loaded?.thread.replies.some(post => post.removedAt)) setLoaded(undefined)
     setMode(next)
     setPending(undefined)
     setFailure(undefined)
@@ -100,7 +101,7 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
     // presentes no fio. Preservar a ordem recebida e os posts inalterados.
     const replies = new Map(full.replies.map(post => [post.id, post]))
     replies.delete(full.id)
-    const snapshot = reconcile(loaded?.thread ?? thread, { ...full, replies: [...replies.values()] }) as Thread
+    const snapshot = reconcileOpen(loaded?.thread, { ...full, replies: [...replies.values()] }) as Thread
     onAvailability(tabKey(target), thread.locked || snapshot.locked ? 'Fio trancado.' : '')
     setLoaded({ entry, thread: snapshot, time: Date.now() })
     change(next)
@@ -125,7 +126,7 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
     const snapshot = thread.locked && !full.locked ? { ...full, locked: true } : full
     if (mode === 'full') return snapshot
     const limit = mode === 'last' ? 50 : thread.replies.length
-    return { ...snapshot, replies: limit ? snapshot.replies.slice(-limit) : [] }
+    return { ...snapshot, countConfirmed: false, replies: limit ? snapshot.replies.slice(-limit) : [] }
   }, [full, thread, mode])
   const total = full?.replies.length ?? totalReplies
   const omitted = total === null ? null : Math.max(0, total - current.replies.length)

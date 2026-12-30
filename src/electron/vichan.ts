@@ -192,7 +192,7 @@ export function parseThread(input: unknown, board: string, id: number): Thread {
     if (number === id) {
       isLocked = locked(raw)
       expected = numeric(raw.replies)
-      if (numeric(raw.omitted_posts)) throw new Error('O servidor devolveu um fio incompleto.')
+      if (raw.omitted_posts !== undefined && numeric(raw.omitted_posts) !== 0) throw new Error('O servidor devolveu um fio incompleto.')
     }
     if (posts.has(number)) throw new Error('O fio contém posts repetidos.')
     posts.set(number, parsePost(raw, board, id))
