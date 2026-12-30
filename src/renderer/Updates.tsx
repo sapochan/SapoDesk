@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { OVERBOARD } from '../shared/catalog'
 import type { PersonalPost } from '../shared/composer'
-import type { Result, Thread, ThreadSummary } from '../shared/domain'
+import type { NewThreads } from '../shared/new-threads'
+import type { BoardPage, Result, Thread, ThreadSummary } from '../shared/domain'
 import { availability, monitoring, receive, stopMonitoring, toggleBell, type Inbox } from '../shared/notifications'
 import { catalogIntervals, reconcileOpen, threadIntervals, Updates, type Interest, type Snapshot } from '../shared/updates'
 import { tabKey, useEventCallback, useLocal, type Target } from './state'
@@ -49,15 +50,13 @@ export function AutoUpdate({ target, preference, updates, boards }: { target: Ta
   </button>
 }
 
-export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, side: string,
+export function useUpdates(tracker: NewThreads, own: PersonalPost[], tabs: Target[], active: string, side: string,
   boardModes: Record<string, string>, preferred: string, paused: boolean, overboards: string[],
   archiveTargets: Target[], onArchive: (target: Target, result: Result<Snapshot>) => void) {
   const threadAuto = usePreference('interval', threadIntervals)
   const catalogAuto = usePreference('catalog-interval', catalogIntervals)
   const [legacy] = useLocal<string[]>('personal-replies', [])
   const [inbox, setInbox] = useLocal<Inbox>('inbox', { bells: [], seen: legacy, items: [] })
-  const [known, setKnown] = useLocal<Record<string, number[]>>('known', {})
-  const [newlySeen, setNewlySeen] = useLocal<Record<string, number[]>>('new-threads', {})
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({})
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -69,9 +68,12 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     (target, result, automatic) => changed.current(target, result, automatic),
   ))
 
-  const observePage = useCallback((thread: Thread) => {
-    setInbox(state => receive(state, own, { board: thread.board, threadId: thread.id }, thread, Date.now(), true))
-  }, [own, setInbox])
+  const observePage = useCallback((page: BoardPage) => {
+    tracker.sync(page.board, page.threads.map(entry => entry.thread), true)
+    for (const { thread } of page.threads) {
+      setInbox(state => receive(state, own, { board: thread.board, threadId: thread.id }, thread, Date.now(), true))
+    }
+  }, [own, setInbox, tracker])
 
   changed.current = (target, result, automatic) => {
     const key = tabKey(target)
@@ -100,20 +102,7 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
       const next = reconcileOpen(values[key], data)
       return next === values[key] ? values : { ...values, [key]: next }
     })
-    if (Array.isArray(data)) {
-      const ids = data.map(thread => thread.id)
-      const previous = known[key]
-      if (previous?.length === ids.length && previous.every((id, i) => id === ids[i])) return
-      if (previous) {
-        const prior = new Set(previous)
-        setNewlySeen(values => {
-          const unread = new Set(values[key])
-          const next = ids.filter(id => unread.has(id) || !prior.has(id))
-          return { ...values, [key]: next }
-        })
-      }
-      setKnown(values => ({ ...values, [key]: ids }))
-    }
+    if (Array.isArray(data)) tracker.sync(target.board, data)
   }
 
   useEffect(() => {
@@ -200,5 +189,5 @@ export function useUpdates(own: PersonalPost[], tabs: Target[], active: string, 
     setSnapshots(values => ({ ...values, [key]: reconcileOpen(values[key], thread) }))
   }
   return { updates, snapshots, busy, errors, refresh, forget, rememberThread, catalog, threadAuto, catalogAuto, observePage,
-    newlySeen, setNewlySeen, inbox, setInbox, bell }
+    inbox, setInbox, bell }
 }

@@ -29,7 +29,7 @@ export function Panel({ target, active, loadInBackground, revision, errorRetry, 
   children: (state: PanelState) => ReactNode
   boardPageNumber?: number; positionKey?: string; className?: string
   snapshot?: Thread | ThreadSummary[]; waitForContent?: boolean; loading?: boolean; failure?: string
-  load: (target: Target, force?: boolean) => void; observePage: (thread: Thread) => void
+  load: (target: Target, force?: boolean) => void; observePage: (page: BoardPage) => void
 }) {
   const key = tabKey(target)
   const { board, threadId } = target
@@ -115,7 +115,7 @@ export function Panel({ target, active, loadInBackground, revision, errorRetry, 
       setError('')
       setReplyBlocks({})
       setBoardPage(incoming)
-      incoming.threads.forEach(({ thread }) => observePage(thread))
+      observePage(incoming)
     } else {
       setError(result.error)
       failures.current++

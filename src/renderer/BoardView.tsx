@@ -3,12 +3,15 @@ import type { BoardPage, Thread } from '../shared/domain'
 import { OVERBOARD } from '../shared/catalog'
 import { reconcileOpen, type Updates } from '../shared/updates'
 import { firstVisiblePost, postElementId, tabKey, type Saved, type Target } from './state'
+import type { NewThreads } from '../shared/new-threads'
+import { useCardVisibility, useNewThread } from './NewThreads'
 import { Icon } from './ui'
 
 type Entry = BoardPage['threads'][number]
 type Mode = 'compact' | 'full' | 'last'
 type Expanded = Exclude<Mode, 'compact'>
 type BoardActions = {
+  tracker: NewThreads
   updates: Updates
   viewport: RefObject<HTMLDivElement | null>
   open: (target: Target, background?: boolean) => void
@@ -53,8 +56,11 @@ function readingAnchor(panel: HTMLDivElement | null, controls: HTMLDivElement | 
 
 // A expansão é local ao fio. A página nunca substitui um snapshot completo
 // no leitor e o recorte de 50 nunca passa pelo controle de posts lidos.
-function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, renderThread }: BoardActions & { entry: Entry; mixed: boolean }) {
+function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, renderThread, tracker, observe }: BoardActions & {
+  entry: Entry; mixed: boolean; observe: ReturnType<typeof useCardVisibility>
+}) {
   const { thread, totalReplies, omittedImages } = entry
+  const isNew = useNewThread(tracker, thread.board, thread.id)
   const target = { board: thread.board, threadId: thread.id }
   const controls = useRef<HTMLDivElement>(null)
   const restore = useRef<(() => void) | undefined>(undefined)
@@ -66,7 +72,8 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
 
   function change(next: Mode) {
     restore.current = readingAnchor(viewport.current, controls.current)
-    if (next === 'compact' && loaded?.thread.replies.some(post => post.removedAt)) setLoaded(undefined)
+    if (next !== 'compact') tracker.markSeen(thread.board, [thread.id])
+    else if (loaded?.thread.replies.some(post => post.removedAt)) setLoaded(undefined)
     setMode(next)
     setPending(undefined)
     setFailure(undefined)
@@ -159,8 +166,9 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
     </div>}
   </div>
 
-  return <section className="board-thread-preview" aria-label={'Fio #' + thread.id + (mixed ? ' de /' + thread.board + '/' : '')} data-thread={thread.id} data-board={thread.board} data-thread-key={tabKey(target)} data-mode={mode}>
-    {(mixed || total !== null) && <span className="muted board-thread-heading">
+  return <section ref={isNew ? observe : undefined} className="board-thread-preview" aria-label={'Fio #' + thread.id + (mixed ? ' de /' + thread.board + '/' : '')} data-thread={thread.id} data-board={thread.board} data-thread-key={tabKey(target)} data-mode={mode}>
+    {(isNew || mixed || total !== null) && <span className="muted board-thread-heading">
+      {isNew && <><strong className="state-label">Novo</strong>{' '}</>}
       {mixed && <strong className="source-board">/{thread.board}/ · #{thread.id}{total !== null ? ' · ' : ''}</strong>}
       {total !== null && <>{total} {total === 1 ? 'resposta' : 'respostas'}</>}
     </span>}
@@ -168,10 +176,11 @@ function BoardThread({ entry, mixed, updates, viewport, open, onAvailability, re
   </section>
 }
 
-export function BoardView({ data, hidden, busy, onPage, ...actions }: BoardActions & {
-  data: BoardPage; hidden: Saved[]; busy: boolean
+export function BoardView({ data, hidden, busy, active, onPage, ...actions }: BoardActions & {
+  data: BoardPage; hidden: Saved[]; busy: boolean; active: boolean
   onPage: (page: number) => void
 }) {
+  const observe = useCardVisibility(actions.tracker, active)
   const suppressed = new Set(hidden.filter(item => item.post === undefined).map(item => tabKey(item.target)))
   const visible = data.threads.filter(({ thread }) => !suppressed.has(tabKey({ board: thread.board, threadId: thread.id })))
   const pagination = (position: 'top' | 'bottom') => <nav className="board-pagination" aria-label={position === 'top' ? 'Paginação da board' : 'Paginação ao fim da board'}>
@@ -183,7 +192,7 @@ export function BoardView({ data, hidden, busy, onPage, ...actions }: BoardActio
   return <section className="board-reading" aria-label={mixed ? 'Overboard' : 'Board /' + data.board + '/'}>
     {pagination('top')}
     {!visible.length && <p className="muted">Nenhum fio visível nesta página.</p>}
-    {visible.map(entry => <BoardThread key={tabKey({ board: entry.thread.board, threadId: entry.thread.id })} mixed={mixed} entry={entry} {...actions} />)}
+    {visible.map(entry => <BoardThread key={tabKey({ board: entry.thread.board, threadId: entry.thread.id })} mixed={mixed} entry={entry} observe={observe} {...actions} />)}
     {pagination('bottom')}
   </section>
 }

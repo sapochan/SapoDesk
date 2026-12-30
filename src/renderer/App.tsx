@@ -9,6 +9,7 @@ import { stableMediaKey } from '../shared/notifications'
 import mascot from './assets/pepe.jpeg'
 import { christmas } from '../shared/christmas'
 import { AutoUpdate, IntervalSetting, useUpdates } from './Updates'
+import { NewThreadCount, useNewThreads } from './NewThreads'
 import { NotificationBell, Notifications } from './Notifications'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -54,7 +55,7 @@ const labelFor = (target: Tab) => target.editor ? target.editor.read().name : ta
   : target.board.startsWith(LOCAL) ? localLabel(target.board)
   : '/' + target.board + '/' + (target.threadId === undefined ? '' : ' #' + target.threadId)
 const initialPreferences: CatalogPreferences = { sort: 'activity', layout: 'list', size: 210 }
-const emptyIds: number[] = []
+const isCatalogTab = (tab: Tab) => !tab.editor && tab.threadId === undefined && (!tab.board.startsWith('@') || tab.board === OVERBOARD)
 const unchanged = (text: string) => text
 type BoardMode = 'board' | 'catalog'
 
@@ -261,19 +262,15 @@ export function App() {
       open(tab, background, post)
     },
   })
+  const { tracker, minutes, setMinutes } = useNewThreads(positions.values, readers)
   const { updates, snapshots, rememberThread, busy: loading, errors, refresh: load, catalog, forget, threadAuto, catalogAuto, observePage,
-    newlySeen, setNewlySeen, inbox, setInbox, bell } = useUpdates(own, readers, manager || activeTab?.editor ? '' : shownActive,
+    inbox, setInbox, bell } = useUpdates(tracker, own, readers, manager || activeTab?.editor ? '' : shownActive,
     catalogCollapsed ? '' : effectiveCatalogBoard, boardModes, preferredBoardMode, verificationPending, overboards, archive.targets, archive.observe)
   const over = useOverboard(overboards, overActive, modeFor(OVERBOARD) === 'board', preferences, snapshots, loading, errors, hidden, pins)
   function chooseOverboards(codes: string[]) {
     setOverSelection(codes)
     over.resetPages()
   }
-  const unread = useMemo(() => {
-    const counts = { ...postCounts }
-    for (const [key, ids] of Object.entries(newlySeen)) counts[key] = ids.length
-    return counts
-  }, [postCounts, newlySeen])
   const bellTarget = !manager && activeTab && !activeTab.board.startsWith('@') && !hiddenBoards.some(item => item.code === activeTab.board) ? activeTab : undefined
   const sideKey = tabKey({ board: effectiveCatalogBoard })
   const currentBoardHasCards = Boolean(effectiveCatalogBoard && catalog(effectiveCatalogBoard)?.length)
@@ -400,11 +397,7 @@ export function App() {
       transientNotice(labelFor(target) + ' aberto em segundo plano.')
     }
     if (post !== undefined) setJumps(previous => ({ ...previous, [key]: post }))
-    if (target.threadId !== undefined) {
-      const catalogKey = tabKey({ board: target.board })
-      setNewlySeen(value => value[catalogKey]?.includes(target.threadId!)
-        ? { ...value, [catalogKey]: value[catalogKey].filter(id => id !== target.threadId) } : value)
-    }
+    if (target.threadId !== undefined) tracker.markSeen(target.board, [target.threadId])
   }
 
   async function online(entry: ArchiveEntry, reply = false, post?: number, selection?: string) {
@@ -447,6 +440,10 @@ export function App() {
   }
 
   function batchCloseTabs(referenceKey: string, mode: BatchTabCloseMode) {
+    const unread = { ...postCounts }
+    for (const tab of ordered) if (isCatalogTab(tab)) {
+      unread[tabKey(tab)] = tracker.count(tab.board, overboards)
+    }
     const { remaining, closed: removed } = closeTabsBatch(ordered, referenceKey, mode, unread)
     if (!removed.length || !confirmCloseEditors(removed)) return
     const removedKeys = new Set(removed.map(tabKey))
@@ -967,7 +964,7 @@ export function App() {
           }}>
             {ordered.map((tab, index) => {
               const key = tabKey(tab)
-              const count = unread[key]
+              const count = postCounts[key]
               const selected = !manager && key === shownActive
               return <div className={'tab' + (selected ? ' selected' : '') + (tab.editor ? ' editor-tab' : '')} key={key} draggable
                 onContextMenu={event => {
@@ -998,7 +995,8 @@ export function App() {
                   onAuxClick={event => { if (event.button === 1) close(tab) }}>
                   {tab.pinned && <Icon name="pin" />}
                   {tab.editor ? <EditorTabLabel session={tab.editor} /> : <span>{display(tabTitle(tab))}</span>}
-                  {!!count && <span className="unread-count">{count}</span>}
+                  {isCatalogTab(tab) ? <NewThreadCount tracker={tracker} board={tab.board} overboards={overboards} />
+                    : !!count && <span className="unread-count">{count}</span>}
                 </button>
                 <button className="icon-button tab-close" aria-label={'Fechar aba ' + labelFor(tab)} title="Fechar aba"
                   onClick={() => close(tab)}><Icon name="close" /></button>
@@ -1088,7 +1086,7 @@ export function App() {
               {effectiveCatalogBoard ? <Catalog key={effectiveCatalogBoard} mediaHidden={mediaHidden}
                 sidebar
                 data={catalogThreads}
-                newlySeen={newlySeen[sideKey] ?? emptyIds}
+                tracker={tracker} active={manager !== 'media'}
                 preferences={sidePreferences}
                 setPreferences={setSidePreferences}
                 search={sideQueries[effectiveCatalogBoard] ?? ''}
@@ -1103,7 +1101,7 @@ export function App() {
                 animateGif={animateGif}
                 activeThreadKey={!manager ? shownActive : undefined}
                 busy={isCatalogLoading}
-                unread={unread}
+                unread={postCounts}
                 automatic={<AutoUpdate target={{ board: effectiveCatalogBoard }} preference={catalogAuto} updates={updates} />}
                 onRefresh={() => load({ board: effectiveCatalogBoard })}
               /> : <p className="muted catalog-empty">{discovering ? 'Descobrindo boards…' : 'Escolha uma board em Todas.'}</p>}
@@ -1184,6 +1182,15 @@ export function App() {
                   </label>
                   <IntervalSetting label="Atualização automática de fios" preference={threadAuto} />
                   <IntervalSetting label="Atualização automática de catálogos" preference={catalogAuto} />
+                  <label className="setting-row">Duração do indicador de fio novo
+                    <select value={minutes} onChange={event => setMinutes(Number(event.target.value))}>
+                      <option value={15}>15 minutos</option>
+                      <option value={30}>30 minutos</option>
+                      <option value={60}>1 hora</option>
+                      <option value={120}>2 horas</option>
+                      <option value={0}>Desativado</option>
+                    </select>
+                  </label>
                 </section>
                 <section className="settings-group"><h2>Anexos e mídias</h2>
                   <label className="setting-row">Ao arquivar em Salvos
@@ -1415,7 +1422,7 @@ export function App() {
                         <button type="button" aria-pressed={boardMode === 'catalog'} onClick={() => changeBoardMode(tab.board, 'catalog')}>Catálogo</button>
                       </div>}
                       {firstUnread !== undefined && <button className="icon-button" title="Próximo post não lido" aria-label="Próximo post não lido"
-                        onClick={() => { revealTree(tab); requestAnimationFrame(jumpUnread) }}><Icon name="down" /><small>{unread[key] ?? 0}</small></button>}
+                        onClick={() => { revealTree(tab); requestAnimationFrame(jumpUnread) }}><Icon name="down" /><small>{postCounts[key] ?? 0}</small></button>}
                       {isThread && <label className="tree-checkbox" title="Alternar modo árvore de respostas">
                         <input type="checkbox" checked={threaded}
                           onChange={event => preserveAnchor(viewport.current, () => setThreaded(event.target.checked))} />
@@ -1450,14 +1457,14 @@ export function App() {
                     {!mixed && error && <p className="feedback" role="alert">{error}</p>}
                     {pagination}
                     {(!isTraditional || mixed) && Array.isArray(data) && <Catalog mixed={mixed} controlsOnly={isTraditional} busy={busy}
-                      mediaHidden={mediaHidden} unread={unread} data={data} newlySeen={mixed ? newlySeen : newlySeen[key] ?? emptyIds}
+                      mediaHidden={mediaHidden} unread={postCounts} data={data} tracker={tracker} active={isTabActive}
                       visited={mixed && isTabActive ? positions.values : undefined}
                       preferences={mixed ? over.preferences : preferences} setPreferences={mixed ? over.changePreferences : setPreferences}
                       search={mixed ? over.search : mainQueries[tab.board] ?? ''}
                       onSearch={mixed ? over.changeSearch : value => setMainQueries(previous => ({ ...previous, [tab.board]: value }))} pins={pins} pin={id => setPins(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id])}
                       hidden={hidden} hide={hide} favorites={nonBoardFavorites} favorite={favorite} open={open} animateGif={animateGif} />}
                     {pagination}
-                    {isTraditional && (!mixed || !!overboards.length) && boardPage && <BoardView data={boardPage} hidden={hidden} busy={busy} open={open}
+                    {isTraditional && (!mixed || !!overboards.length) && boardPage && <BoardView tracker={tracker} active={isTabActive} data={boardPage} hidden={hidden} busy={busy} open={open}
                       onPage={mixed ? over.changePage : page => setBoardPages(previous => ({ ...previous, [tab.board]: page }))}
                       updates={updates} viewport={viewport} onAvailability={onAvailability}
                       renderThread={(thread, omittedNotice, fullThread, expanded) => {
@@ -1608,6 +1615,11 @@ export function App() {
             setTabs(items => items.map(item => tabKey(item) === tabMenu.key ? { ...item, pinned: !item.pinned } : item))
             setTabMenu(undefined)
           }}>{tabMenu.tab.pinned ? 'Desafixar aba' : 'Fixar aba'}</MenuAction>
+          {isCatalogTab(tabMenu.tab) && <MenuAction onClick={() => {
+            const boards = tabMenu.tab.board === OVERBOARD ? overboards : [tabMenu.tab.board]
+            for (const board of boards) tracker.markAll(board)
+            setTabMenu(undefined)
+          }}>Marcar todos como vistos</MenuAction>}
           {tabMenu.tab.threadId && <MenuAction icon="archive" onClick={() => {
             archive.actions.saveThread(tabMenu.tab)
             setTabMenu(undefined)
