@@ -129,7 +129,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
-  boardFlags(board: string, page: number): Promise<Result<PostFlags>>
+  boardFlags(board: string, page: number, ids: number[]): Promise<Result<PostFlags>>
   boardPage(board: string, page: number): Promise<Result<BoardPage>>
   thread(board: string, id: number): Promise<Result<Thread>>
   openSite(board?: string, threadId?: number, view?: number | 'catalog'): Promise<Result<void>>
@@ -143,7 +143,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   downloadFolder(action?: 'choose' | 'reset'): Promise<Result<string>>
   retryMedia(): Promise<Result<boolean>>
   mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
-  formOptions(target: PostingTarget): Promise<Result<FormOptions>>
+  formOptions(target: PostingTarget, force?: boolean): Promise<Result<FormOptions>>
   publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
   reviewPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
   postingEvents(handler: (event: PostingEvent) => void): () => void

@@ -309,12 +309,12 @@ void app.whenReady().then(() => {
   })
   register('chan:download-media', downloads.save)
   register('chan:download-folder', downloads.folder)
-  const posting = createPosting(app.getPath('userData'), siteSession, fetch,
+  const posting = createPosting(app.getPath('userData'), siteSession, adapter.formOptions,
     (url, hidden) => createOfficialWindow(url, true, hidden),
     library.cached, event => {
       if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
       mainWindow?.webContents.send('chan:posting-event', event)
-    }, board => sessionAccess?.reportRestricted({ board }))
+    })
   allowReviewPost = posting.allowPostRequest
   const removeOwn = createDeletion(fetch, async () => {
     const contents = mainWindow?.webContents
@@ -361,7 +361,7 @@ void app.whenReady().then(() => {
   register('chan:discover', () => adapter.discover())
   register('chan:catalog', board => adapter.catalog(boardCode(board)))
   register('chan:thread', (board, id) => adapter.thread(boardCode(board), postNumber(id)))
-  register('chan:board-flags', (board, page) => adapter.boardFlags(boardCode(board), page))
+  register('chan:board-flags', (board, page, ids) => adapter.boardFlags(boardCode(board), page, ids))
   register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
   register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
 

@@ -1,64 +1,11 @@
 import { safeStorage, type BrowserWindow, type Session } from 'electron'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { extension, submissionMedia, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
-import { retryAfter, siteGet, type Fetch } from './adapter'
-import { isVerificationHtml, isVerificationLocation } from './media-origin'
+import { retryAfter } from './adapter'
 
-const flavor = /flag|estadobola/i
-const elements = (node: Tree.Node): Tree.Element[] => [
-  ...('tagName' in node ? [node] : []),
-  ...('childNodes' in node ? node.childNodes.flatMap(elements) : []),
-]
-const attr = (node: Tree.Element, name: string) => node.attrs.find(field => field.name === name)?.value
-function text(node: Tree.Node): string {
-  return 'value' in node ? node.value : 'childNodes' in node ? node.childNodes.map(text).join(' ') : ''
-}
-
-export function parseFormOptions(html: string, target?: PostingTarget): FormOptions {
-  const form = elements(parse(html)).find(element => element.tagName === 'form' && attr(element, 'name') === 'post'
-    && attr(element, 'action') === '/post.php')
-  if (!form) throw new Error('O formulário oficial não está disponível. Confira se o site pede verificação.')
-  const nodes = elements(form)
-  if (target) {
-    const value = (name: string) => attr(nodes.find(node => attr(node, 'name') === name) ?? form, 'value') ?? ''
-    if (value('board') !== target.board || value('thread') !== String(target.threadId ?? '')) {
-      throw new Error('O formulário oficial não corresponde ao destino do rascunho.')
-    }
-  }
-  const control = (name: string) => nodes.find(node => attr(node, 'name') === name && attr(node, 'type') !== 'hidden' && attr(node, 'disabled') === undefined)
-  const options = (select?: Tree.Element) => select ? elements(select).filter(node => node.tagName === 'option')
-    .map(node => ({ value: attr(node, 'value') ?? text(node).trim(), label: text(node).trim() })) : []
-  const visible = text(form)
-  const formats = /Allowed file types:\s*([a-z\d, ]+)|(?:formatos|tipos de arquivo)(?: permitidos)?\s*:\s*([a-z\d, ]+)/i.exec(visible)
-  const size = /(?:Maximum size per file|Tamanho m[aá]ximo por arquivo)\s*:\s*([\d.,]+)\s*(Ki?B|Mi?B|Gi?B)(?:[^\d]+(\d+)\s*x\s*(\d+))?/i.exec(visible)
-  const fileSelectors = nodes.filter(node => attr(node, 'type') === 'file')
-  const count = /init_file_selector\(\s*(\d+)\s*\)/.exec(visible)
-  const title = control('subject')
-  const subject = title?.tagName === 'input' && (attr(title, 'type') || 'text').toLowerCase() === 'text'
-    && attr(title, 'readonly') === undefined && attr(title, 'hidden') === undefined
-  const limit = Number(title && attr(title, 'maxlength'))
-  const email = control('email')
-  const noCountry = control('no_country')
-  const flag = nodes.find(node => node.tagName === 'select' && flavor.test(attr(node, 'name') ?? ''))
-  return {
-    subject, subjectLimit: subject && Number.isInteger(limit) && limit >= 0 ? Math.min(limit, 100) : undefined,
-    email: [...new Set([
-      ...(email?.tagName === 'input' && ['text', undefined].includes(attr(email, 'type')) ? ['sage', 'nonoko', 'noko'] : []),
-      ...options(email).map(option => option.value).filter(value => /^(?:sage|nonoko|noko)$/.test(value)),
-      ...['sage', 'nonoko', 'noko'].filter(name => attr(control(name) ?? form, 'type') === 'checkbox'),
-    ])],
-    noCountry: noCountry && attr(noCountry, 'type') === 'checkbox' ? { checked: attr(noCountry, 'checked') !== undefined } : undefined,
-    flags: options(flag).filter(option => option.value),
-    spoiler: !!control('spoiler'), embed: !!control('embed'), password: !!control('password'),
-    files: Math.max(fileSelectors.length, Math.min(24, Number(count?.[1] ?? 0))),
-    formats: (formats?.[1] ?? formats?.[2] ?? '').trim().toLowerCase().split(/\s*,\s*/).filter(Boolean),
-    maxBytes: size ? Math.round(Number(size[1].replace(',', '.')) * 1024 ** ({ K: 1, M: 2, G: 3 }[size[2][0].toUpperCase()] ?? 0)) : undefined,
-    maxWidth: size?.[3] ? Number(size[3]) : undefined, maxHeight: size?.[4] ? Number(size[4]) : undefined,
-  }
-}
+export { parseFormOptions } from './form-options'
 
 export function verifiedTarget(value: unknown): PostingTarget {
   if (typeof value !== 'object' || value === null) throw new Error('Destino inválido.')
@@ -124,10 +71,10 @@ interface Review {
   timer?: ReturnType<typeof setInterval>
 }
 
-export function createPosting(dataPath: string, session: Session, fetch: Fetch,
+export function createPosting(dataPath: string, session: Session,
+  options: (target: PostingTarget, force: boolean) => Promise<FormOptions>,
   open: (url: string, hidden: boolean) => { window: BrowserWindow; loaded: Promise<void> },
-  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void,
-  onVerification?: (board: string) => void) {
+  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void) {
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
@@ -211,22 +158,8 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
     async forgetPassword() {
       await unlink(secrets).catch(error => { if (error?.code !== 'ENOENT') throw error })
     },
-    async options(input: unknown) {
-      const target = verifiedTarget(input)
-      const { response, url } = await siteGet(fetch, new URL(officialPage(target.board, target.threadId)), AbortSignal.timeout(15000))
-      if (!response.ok || response.headers.get('cf-mitigated') === 'challenge' || isVerificationLocation(url.href)) {
-        await response.body?.cancel().catch(() => {})
-        if (response.status === 401 || response.status === 403 || response.headers.get('cf-mitigated') === 'challenge' || isVerificationLocation(url.href)) {
-          onVerification?.(target.board)
-        }
-        throw new Error('Confira a verificação no site oficial.')
-      }
-      const html = await response.text()
-      if (isVerificationHtml(html)) {
-        onVerification?.(target.board)
-        throw new Error('Confira a verificação no site oficial.')
-      }
-      return parseFormOptions(html, target)
+    async options(input: unknown, force: unknown = false) {
+      return options(verifiedTarget(input), force === true)
     },
     async review(input: unknown, value: unknown, pass: unknown, remember: unknown, direct = false) {
       const target = verifiedTarget(input)

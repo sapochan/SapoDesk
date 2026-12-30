@@ -184,6 +184,10 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
   data: BoardPage; hidden: Saved[]; busy: boolean; active: boolean
   onPage: (page: number) => void
 }) {
+  const visible = useMemo(() => {
+    const suppressed = new Set(hidden.filter(item => item.post === undefined).map(item => tabKey(item.target)))
+    return data.threads.filter(({ thread }) => !suppressed.has(tabKey({ board: thread.board, threadId: thread.id })))
+  }, [data, hidden])
   // A Overboard agrupa recortes de páginas diferentes. Consultar apenas
   // as páginas exibidas e não invalidar a expansão quando o HTML chegar.
   const [headers, setHeaders] = useState<Map<Entry, PostFlags>>(new Map())
@@ -191,7 +195,7 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
     if (!active) return
     let stopped = false
     const groups = new Map<string, Entry[]>()
-    for (const entry of data.threads) {
+    for (const entry of visible) {
       const key = entry.thread.board + ':' + (entry.boardPage ?? data.page)
       const group = groups.get(key) ?? []
       group.push(entry)
@@ -202,7 +206,8 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
       while (!stopped && queue.length) {
         const group = queue.shift()!
         const first = group[0]
-        const result = await window.chan.boardFlags(first.thread.board, first.boardPage ?? data.page).catch(() => undefined)
+        const ids = group.flatMap(({ thread }) => [thread.id, ...thread.replies.map(post => post.id)])
+        const result = await window.chan.boardFlags(first.thread.board, first.boardPage ?? data.page, ids).catch(() => undefined)
         if (!stopped && result?.ok && Object.keys(result.value).length) {
           setHeaders(old => {
             const next = new Map(old)
@@ -216,10 +221,8 @@ export function BoardView({ data, hidden, busy, active, onPage, ...actions }: Bo
     void load()
     void load()
     return () => { stopped = true }
-  }, [active, data])
+  }, [active, visible, data.page])
   const observe = useCardVisibility(actions.tracker, active)
-  const suppressed = new Set(hidden.filter(item => item.post === undefined).map(item => tabKey(item.target)))
-  const visible = data.threads.filter(({ thread }) => !suppressed.has(tabKey({ board: thread.board, threadId: thread.id })))
   const pagination = (position: 'top' | 'bottom') => <nav className="board-pagination" aria-label={position === 'top' ? 'Paginação da board' : 'Paginação ao fim da board'}>
     <button type="button" className="secondary" disabled={busy || data.page === 0} onClick={() => onPage(data.page - 1)}><Icon name="back" />Anterior</button>
     <span>Página {data.page + 1}</span>

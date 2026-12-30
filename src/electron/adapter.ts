@@ -1,3 +1,6 @@
+import { parse } from 'parse5'
+import type { FormOptions, PostingTarget } from '../shared/composer'
+import { parseFormOptions } from './form-options'
 import type { Board, BoardDiscovery, PostFlags, Thread } from '../shared/domain'
 import { boardPageIndex, boardPath, maxBoardPage, officialPage, postNumber, ROOT, siteUrl } from '../shared/site'
 import { historicalBoards } from './historical-boards'
@@ -207,7 +210,7 @@ function parseJson(body: string): unknown {
 export function createAdapter(fetch: Fetch, onVerification?: VerificationListener) {
   let blockedUntil = 0
   const catalogCache = new Map<string, { data: ReturnType<typeof parseCatalog>; etag: string }>()
-  const threadCache = new Map<string, { thread: Thread; etag: string }>()
+  const threadCache = new Map<string, { thread: Thread; etag: string; completeHeaders: boolean }>()
   async function limited<T>(read: () => Promise<T>) {
     if (Date.now() < blockedUntil) throw new SiteError('Aguarde o intervalo solicitado pelo servidor.', blockedUntil - Date.now(), true)
     try { return await read() }
@@ -218,28 +221,74 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       throw error
     }
   }
-  // Somente metadados dos cabeçalhos ficam em memória. Uma página por
-  // grupo de posts, sem buscar HTML por citação ou por cartão do catálogo.
-  const headers = new Map<string, { flags: PostFlags; revision: string; until: number }>()
-  const pending = new Map<string, Promise<PostFlags>>()
-  function postFlags(address: string, revision = ''): Promise<PostFlags> {
-    const cached = headers.get(address)
-    if (cached && cached.revision === revision && cached.until > Date.now()) return Promise.resolve(cached.flags)
+  // Leitor, Board, Overboard e compositor compartilham o GET e a árvore
+  // durante a extração. Não reter HTML, campos ocultos ou dados da sessão.
+  interface PageInfo {
+    flags: PostFlags
+    ids: Set<number>
+    missing: Set<number>
+    options?: FormOptions
+    formError?: unknown
+    time: number
+  }
+  const pages = new Map<string, PageInfo>()
+  const pending = new Map<string, Promise<PageInfo>>()
+  const boardRetry = new Map<string, number>()
+  function readPage(address: string, target: PostingTarget, composer = false) {
     const current = pending.get(address)
     if (current) return current
     const url = new URL(address)
-    const work = limited(() => document(fetch, url, 'html', undefined, undefined, 3000)).then(result => {
+    const work = limited(() => document(fetch, url, 'html', undefined, undefined, composer ? 15000 : 3000)).then(result => {
       const path = new URL(result.url).pathname
       if (path !== url.pathname && !(url.pathname.endsWith('/') && path === url.pathname + 'index.html'))
         throw new Error('Página de cabeçalhos incorreta.')
-      const flags = parsePostFlags(result.body)
-      headers.delete(address)
-      headers.set(address, { flags, revision, until: Date.now() + (revision ? 300000 : 15000) })
-      if (headers.size > 64) headers.delete(headers.keys().next().value!)
-      return flags
-    }).catch(() => cached?.flags ?? {}).finally(() => pending.delete(address))
+      const tree = parse(result.body)
+      const ids = new Set<number>()
+      const info: PageInfo = { flags: parsePostFlags(tree, ids), ids, missing: new Set(), time: Date.now() }
+      try { info.options = parseFormOptions(tree, target) }
+      catch (error) { info.formError = error }
+      if (pending.get(address) === work) {
+        boardRetry.delete(address)
+        pages.delete(address)
+        pages.set(address, info)
+        if (pages.size > 64) pages.delete(pages.keys().next().value!)
+      }
+      return info
+    }).catch(error => {
+      if (!target.threadId && pending.get(address) === work) {
+        // Trocar filtros ou abas não deve insistir numa página indisponível.
+        boardRetry.set(address, Date.now() + 15000)
+        if (boardRetry.size > 64) boardRetry.delete(boardRetry.keys().next().value!)
+      }
+      throw error
+    }).finally(() => {
+      if (pending.get(address) === work) pending.delete(address)
+    })
     pending.set(address, work)
     return work
+  }
+  async function postFlags(address: string, target: PostingTarget, ids: number[]) {
+    const cached = pages.get(address)
+    // Uma edição, mudança de ETag, remoção ou reordenação não cria ícones.
+    // Aceitar também recortes diferentes da mesma página da Overboard.
+    if (cached && ids.every(id => cached.ids.has(id) ||
+        (cached.missing.has(id) && Date.now() - cached.time < 15000))) return cached.flags
+    const fallback = cached?.flags ?? {}
+    if ((boardRetry.get(address) ?? 0) > Date.now()) return fallback
+    const load = readPage(address, target).then(info => {
+      // O catálogo pode incluir respostas fora do recorte HTML.
+      for (const id of ids) if (!info.ids.has(id)) info.missing.add(id)
+      return info.flags
+    }, () => fallback)
+    if (!target.threadId) return load
+    // O HTML é opcional. Uma resposta lenta ainda alimenta o cache, sem
+    // bloquear a próxima atualização JSON nem reter posts novos por segundos.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([load, new Promise<PostFlags>(resolve => {
+        timer = setTimeout(() => resolve(fallback), cached ? 250 : 3000)
+      })])
+    } finally { clearTimeout(timer) }
   }
   async function jsonDocument(board: string, path: string, etag?: string) {
     const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, () => onVerification?.({ board })))
@@ -252,8 +301,11 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
   }
   return {
     invalidate(board: string, id: number) {
-      headers.delete(officialPage(board, id))
-      headers.delete(officialPage(board))
+      for (const address of [officialPage(board, id), officialPage(board)]) {
+        pages.delete(address)
+        pending.delete(address)
+        boardRetry.delete(address)
+      }
       threadCache.delete(boardPath(board) + '/res/' + postNumber(id) + '.json')
       catalogCache.delete(boardPath(board) + '/catalog.json')
     },
@@ -291,8 +343,22 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       }
       return data
     },
-    boardFlags(board: string, page: unknown) {
-      return postFlags(officialPage(board, undefined, boardPageIndex(page)))
+    async formOptions(target: PostingTarget, force = false) {
+      const address = officialPage(target.board, target.threadId)
+      const cached = pages.get(address)
+      if (!force && cached?.options && Date.now() - cached.time < 60000) return cached.options
+      try {
+        const info = await readPage(address, target, true)
+        if (!info.options) throw info.formError
+        return info.options
+      } catch (error) {
+        if (error instanceof SiteError && error.verificationRequired) onVerification?.({ board: target.board })
+        throw error
+      }
+    },
+    boardFlags(board: string, page: unknown, ids: unknown = []) {
+      if (!Array.isArray(ids)) throw new Error('Lista de posts inválida.')
+      return postFlags(officialPage(board, undefined, boardPageIndex(page)), { board }, ids.map(postNumber))
     },
     async boardPage(board: string, index: unknown) {
       const page = boardPageIndex(index)
@@ -325,17 +391,19 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       const address = officialPage(board, id)
       // Um 304 do JSON não confirma que a leitura anterior do HTML funcionou.
       const previous = cached && result.unchanged ? cached.thread : undefined
-      if (previous && headers.get(address)?.revision === result.etag) return previous
+      if (previous && cached?.completeHeaders) return previous
       const source = previous ?? parseThread(parseJson(result.body), board, id)
-      const revision = result.etag || source.replies.length + ':' + source.replies.at(-1)?.id
-      const flags = await postFlags(address, revision)
+      const ids = [id, ...source.replies.map(post => post.id)]
+      const flags = await postFlags(address, { board, threadId: id }, ids)
       const decorate = (post: Thread['op']) => flags[post.id] ? { ...post, estadobola: flags[post.id] } : post
       const thread = Object.keys(flags).length
         ? { ...source, op: decorate(source.op), replies: source.replies.map(decorate) }
         : source
       threadCache.delete(path)
       if (result.etag) {
-        threadCache.set(path, { thread, etag: result.etag })
+        const info = pages.get(address)
+        const completeHeaders = info?.flags === flags && ids.every(id => info.ids.has(id))
+        threadCache.set(path, { thread, etag: result.etag, completeHeaders })
         if (threadCache.size > 48) {
           const oldest = threadCache.keys().next()
           if (!oldest.done) threadCache.delete(oldest.value)

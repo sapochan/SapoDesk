@@ -33,16 +33,17 @@ function attribute(node: Tree.Element, name: string): string | undefined {
 
 // A API JSON não contém o ícone. Só aceitar o cabeçalho nativo associado
 // ao checkbox daquele post, nunca imagens do comentário ou da lista de anexos.
-export function parsePostFlags(html: string): PostFlags {
+export function parsePostFlags(html: string | Tree.Document, ids?: Set<number>): PostFlags {
   const flags: PostFlags = {}
-  if (!html.includes('/static/bolas/')) return flags
+  if (typeof html === 'string' && !ids && !html.includes('/static/bolas/')) return flags
   const has = (element: Tree.Element, name: string) => attribute(element, 'class')?.split(/\s+/).includes(name)
-  for (const node of walk(parse(html))) {
+  for (const node of walk(typeof html === 'string' ? parse(html) : html)) {
     if (!('tagName' in node) || node.tagName !== 'p' || !has(node, 'intro')) continue
     for (const label of node.childNodes) {
       if (!('tagName' in label) || label.tagName !== 'label') continue
       const id = Number(/^delete_(\d+)$/.exec(attribute(label, 'for') ?? '')?.[1])
       if (!Number.isSafeInteger(id) || id < 1) continue
+      ids?.add(id)
       for (const img of label.childNodes) {
         if (!('tagName' in img) || img.tagName !== 'img' || !has(img, 'flag')) continue
         const path = attribute(img, 'src') ?? ''

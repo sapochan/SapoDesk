@@ -189,7 +189,7 @@ export function useComposer(animateGif=true) {
     pendingOptions.current.add(key)
     checkedOptions.current.add(key)
     try {
-      const result = await request(() => window.chan.formOptions(target))
+      const result = await request(() => window.chan.formOptions(target, force))
       if (result.ok) setOptions(value => ({ ...value, [key]: result.value }))
       setOptionErrors(value => {
         const error = result.ok ? '' : result.error

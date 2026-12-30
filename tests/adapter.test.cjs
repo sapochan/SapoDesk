@@ -148,7 +148,7 @@ test('expõe contagem de anexos e atividade do catálogo para ordenação', () =
 test('reutiliza snapshot válido quando o servidor responde 304 ao ETag', async () => {
   let requests = 0
   const adapter = createAdapter(async (_url, options) => {
-    if (_url.endsWith('.html')) return new Response('<html></html>')
+    if (_url.endsWith('.html')) return new Response(nativePage('pc',100,[100,102,103]))
     requests++
     if (requests === 1) {
       assert.equal(options.headers.get('If-None-Match'), null)
@@ -870,7 +870,7 @@ test('a consulta do formulário separa nova publicação, resposta e board mesmo
   const target = { board: 'teste', threadId: 5188 }
   const form = '<form name="post" action="/post.php"><input type=hidden name=board value=teste>' +
     '<input type=hidden name=thread value=5188><input type=checkbox name=sage></form>'
-  const posting = createPosting('', {}, async () => new Response(form), () => assert.fail('Janela inesperada'))
+  const posting = createPosting('', {}, createAdapter(async () => new Response(form)).formOptions, () => assert.fail('Janela inesperada'))
   assert.deepEqual((await posting.options(target)).email, ['sage'])
   await assert.rejects(posting.options({ board: 'teste' }), /destino/)
   await assert.rejects(posting.options({ board: 'pc', threadId: 5188 }), /destino/)
@@ -938,5 +938,102 @@ test('recupera estadobola após falha temporária do HTML mesmo com JSON inalter
   assert.equal(first.op.estadobola,undefined)
   assert.equal(next.op.estadobola.url,'chan-media://1500chan/static/bolas/9.PNG')
   assert.equal(await adapter.thread('b',100),next)
+  assert.equal(attempts,2)
+})
+
+function nativePage(board, threadId, ids) {
+  return '<form name="post" action="/post.php"><input name="board" value="'+board+'">' +
+    '<input name="thread" value="'+(threadId ?? '')+'"><input type="checkbox" name="no_country"></form>' +
+    ids.map(id => '<p class="intro"><label for="delete_'+id+'">'+
+      (id % 2 ? '<img class="flag" src="/static/bolas/9.PNG">' : '')+'</label></p>').join('')
+}
+
+test('estadobolas compartilham HTML com o compositor e mantêm o polling JSON de cada fio', async t => {
+  t.mock.timers.enable({apis:['Date'],now:1000000})
+  const counts = {json:0,html:0}
+  let added = false
+  const adapter = createAdapter(async url => {
+    const id = Number(url.match(/res\/(\d+)/)[1])
+    const ids = [id,id+1]
+    if (added && id === 100) ids.push(id+3)
+    if (url.endsWith('.json')) {
+      counts.json++
+      return Response.json({posts:ids.map(no=>({no,resto:no===id?0:id}))},
+        {headers:{ETag:'"v'+counts.json+'"'}})
+    }
+    counts.html++
+    return new Response(nativePage('b',id,ids))
+  })
+  const read = () => Promise.all([adapter.thread('b',100),adapter.thread('b',200)])
+  const target = {board:'b',threadId:100}
+  await Promise.all([read(),adapter.formOptions(target)])
+  await adapter.formOptions({board:'b',threadId:200})
+  t.mock.timers.tick(360000)
+  await read()
+  assert.deepEqual(counts,{json:4,html:2})
+  added = true
+  const [updated] = await read()
+  assert.equal(updated.replies.at(-1).id,103)
+  assert.ok(updated.replies.at(-1).estadobola)
+  assert.deepEqual(counts,{json:6,html:3})
+  await adapter.formOptions(target,true)
+  assert.equal(counts.html,4)
+})
+
+test('Overboard reutiliza recortes, inclusive sem ícone, e separa boards e páginas', async t => {
+  t.mock.timers.enable({apis:['Date'],now:1000000})
+  const paths = []
+  const adapter = createAdapter(async url => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    return new Response(nativePage(path.split('/')[1],undefined,[100,101,102]))
+  })
+  await Promise.all([adapter.boardFlags('b',0,[100]),adapter.boardFlags('b',0,[101]),adapter.formOptions({board:'b'})])
+  await adapter.boardFlags('pc',0,[100])
+  await adapter.boardFlags('b',1,[101])
+  t.mock.timers.tick(60000)
+  await adapter.boardFlags('b',0,[102,100])
+  assert.deepEqual(paths,['/b/','/pc/','/b/2.html'])
+  await adapter.boardFlags('b',0,[102,103])
+  await adapter.boardFlags('b',0,[103])
+  assert.equal(paths.length,4)
+  adapter.invalidate('b',100)
+  await adapter.boardFlags('b',0,[100])
+  assert.equal(paths.length,5)
+})
+
+test('HTML lento não retém resposta nova e o ícone chega com o próximo 304', async t => {
+  t.mock.timers.enable({apis:['setTimeout'],now:1000000})
+  let html = 0, json = 0, release
+  const adapter = createAdapter(async url => {
+    if (url.endsWith('.json')) {
+      if (++json > 2) return new Response(null,{status:304})
+      const posts = json === 1 ? [{no:100}] : [{no:100},{no:101,resto:100}]
+      return Response.json({posts},{headers:{ETag:'"v'+json+'"'}})
+    }
+    if (++html === 2) await new Promise(resolve=>{release=resolve})
+    return new Response(nativePage('b',100,[100,...(html===2?[101]:[])]))
+  })
+  await adapter.thread('b',100)
+  const update = adapter.thread('b',100)
+  await new Promise(resolve=>setImmediate(resolve))
+  t.mock.timers.tick(250)
+  assert.equal((await update).replies[0].id,101)
+  release()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok((await adapter.thread('b',100)).replies[0].estadobola)
+  assert.equal(html,2)
+})
+
+test('Overboard não repete HTML indisponível ao trocar filtros e permite nova tentativa', async t => {
+  t.mock.timers.enable({apis:['Date'],now:1000000})
+  let attempts = 0
+  const adapter = createAdapter(async () => ++attempts === 1
+    ? new Response('',{status:403}) : new Response(nativePage('b',undefined,[101])))
+  await adapter.boardFlags('b',0,[100])
+  await adapter.boardFlags('b',0,[101])
+  assert.equal(attempts,1)
+  t.mock.timers.tick(15001)
+  assert.ok((await adapter.boardFlags('b',0,[101]))[101])
   assert.equal(attempts,2)
 })
