@@ -55,7 +55,6 @@
     --muted: color-mix(in srgb, var(--text) 86%, var(--app));
     --accent: var(--skin-accent);
     --accent-text: var(--skin-inverse);
-    --focus: var(--accent);
     --selected: color-mix(in srgb, var(--accent) 14%, var(--reply));
     --hover: color-mix(in srgb, var(--text) 8%, var(--reply));
     --line: color-mix(in srgb, var(--skin-border) 76%, var(--text));

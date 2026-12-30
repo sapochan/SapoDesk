@@ -2,7 +2,6 @@
   display: flex; flex-direction: column; overflow: hidden; font-size: 12px;
   user-select: none; position: relative; min-height: 0;
 }
-.library :focus-visible { outline-offset: -2px; }
 .fm-bar {
   display: flex; align-items: center; gap: 5px; padding: 4px 9px; font-size: 12.8px;
   background: var(--nav); border-bottom: 1px solid var(--line); flex: none;
@@ -60,7 +59,6 @@
 .fm-columns button { text-align: left; font-size: 11px; color: var(--secondary); }
 .fm-columns button[aria-pressed=true] { color: var(--accent); }
 .fm-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px; scrollbar-gutter: stable; overflow-anchor: none; }
-.fm-scroll:focus-visible { outline: 2px solid var(--secondary); }
 .fm-line { display: grid; position: absolute; width: 100%; }
 .fm-line h2 { color: var(--accent); align-self: end; padding: 5px; border-bottom: 1px solid var(--line); }
 .fm-note { padding: 10px; }

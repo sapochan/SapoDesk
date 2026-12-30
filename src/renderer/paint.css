@@ -9,7 +9,7 @@
 }
 .media-editor .paint-stage {
   display:grid; place-items:center; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr);
-  position:relative; overflow:hidden; padding:0 0 30px; user-select:none; touch-action:none; cursor:crosshair; outline:0;
+  position:relative; overflow:hidden; padding:0 0 30px; user-select:none; touch-action:none; cursor:crosshair;
 }
 .paint-stage > span { position:absolute; }
 .paint-paper {

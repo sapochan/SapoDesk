@@ -69,7 +69,7 @@
 }
 .picker-tile b { top: 3px; left: 3px; background: #111c; border-radius: 3px; padding: 1px 4px; font-size: 10px; }
 .picker-tile .thumb-only { right: 3px; left: auto; color: var(--accent); }
-.picker-tile:is(:hover,:focus-visible,[aria-pressed=true]) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.picker-tile[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .folder-picker .picker-tile b { color: var(--field); background: var(--accent); text-shadow: none; }
 .folder-picker .picker-tile svg { width: 33%; height: 45%; margin-bottom: 12px; }
 .picker-more { grid-column: 1/-1; text-align: center; padding: 5px; display: flex; justify-content: center; gap: 12px; }
