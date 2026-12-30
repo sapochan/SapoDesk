@@ -1,96 +1,81 @@
 <p align="center">
-  <img width="850" alt="SapoDesk" src="https://github.com/user-attachments/assets/1e6f8fc3-64de-4bbb-89d9-4bfd5c161385" />
+  <img width="550" alt="SapoDesk" src="https://github.com/user-attachments/assets/196c30fe-5d8c-412d-bc78-765a8055c99f" />
 </p>
 
-O SapoDesk é um cliente para o 1500chan que reúne ferramentas de navegação, edição de mídias, arquivamento e personalização em uma única aplicação, preservando as funcionalidades do vanilla.
+O **SapoDesk** é um cliente desktop para o 1500chan que reúne ferramentas de navegação, publicação, edição de mídias, arquivamento e personalização em uma única aplicação.
 
 ## Funcionalidades
 
 ### Navegação
 
-- Interface em três colunas, com catálogo lateral e boards fixadas.
-- Múltiplas abas e visualização simultânea de fios.
-- Atualização automática de catálogos e fios.
-- Overboard personalizável.
-- Watchlist de fios e boards.
-- Notificações automáticas de quotes.
-- Rastreamento de posts não lidos.
+- Múltiplas abas e catálogo lateral independente.
+- Boards fixadas e Overboard personalizável (`/tudo/`).
+- Catálogo em grade ou lista.
+- Atualização automática de fios e catálogos.
+- Notificações de citações e controle de não lidos.
+- Visualização de respostas em árvore.
+- Preservação de posts apagados enquanto o fio estiver aberto.
 
 ### Publicação e mídias
 
-- Rascunhos persistentes e biblioteca de copypastas.
-- Pesquisa integrada de imagens e GIFs.
-- Renomeação e processamento de anexos em lote.
-- Integração com a `/b/ folder`.
-- Galeria multimídia e pesquisa reversa de imagens.
-- Agendamento de publicações.
+- Resposta rápida e rascunhos persistentes.
+- Pesquisa de imagens e GIFs diretamente no compositor.
+- Importação de anexos por URL, arraste e área de transferência.
+- Seleção múltipla, reordenação e renomeação de anexos.
+- Reprodução de vídeos e suporte a embeds.
 
-### Ferramentas de edição
+### Editores integrados
 
-- **Imagens:** recorte, redimensionamento, pixelização, desfoque, colagens, remoção de fundo, ajustes de cores e OCR.
-- **Vídeos:** cortes, compressão, conversão, ajustes de velocidade, resolução, FPS e remoção de áudio.
-- **GIFs:** criação e edição de animações a partir de imagens ou vídeos.
-- **Metadados:** leitura e remoção de EXIF, XMP, IPTC e informações técnicas dos arquivos.
+- **Imagens:** recorte, redimensionamento, desenho, texto, camadas, pixelização, desfoque e montagens.
+- **Vídeos:** cortes, conversão, compressão, ajustes de velocidade, resolução, FPS e áudio.
+- **GIFs:** criação a partir de vídeos ou sequências de imagens e edição quadro a quadro.
+- Compressão automática de acordo com os limites da board.
+- Remoção de metadados e exportação em segundo plano.
 
-### Arquivamento
+### Arquivamento e organização
 
-- Salvamento de fios e posts individuais para leitura offline.
-- Persistência de posts excluídos previamente capturados.
-- Histórico de versões dos posts.
-- Organização por pastas e tags.
+- Salvamento de posts e fios completos para leitura offline.
+- Download de mídias originais ou miniaturas.
 - Pesquisa no conteúdo arquivado.
-- Exportação de fios em HTML.
+- Gerenciador de arquivos integrado (`/b/ folder`).
 
-### Filtros e personalização
+### Personalização
 
-- Filtros por palavras-chave, expressões regulares, ID e hash.
-- Ocultação de boards, fios, posts e anexos.
-- Filtro de pornografia com desfoque automático e classificação inteiramente local, sem envio de imagens a serviços externos.
-- Reversão automática dos filtros natalinos.
-- Temas clássicos do 1500chan.
-- Temas personalizados e suporte a CSS.
-- Atalhos e menus contextuais configuráveis.
+- 33 temas do 1500chan.
+- Ajustes rápidos de aparência e leitura.
+- Controle de animação de GIFs e exibição de mídias.
+- Ocultação de fios, posts e anexos.
+- Modo compacto e tamanho de fonte ajustável.
 
-### Controle de uso
+## Instalação
 
-- Estatísticas de utilização por board.
-- Limites diários e horários de acesso.
-- Modo somente leitura.
-- Backups automáticos.
+### Dependências
 
-## Privacidade e segurança
+- Node.js 24 e npm
+- Git
+- FFmpeg e FFprobe
 
-O SapoDesk é projetado para funcionar sem telemetria, coleta de dados ou contas adicionais.
+### Execução
 
-O armazenamento, a edição de mídias, a leitura de metadados e a classificação de pornografia são realizados localmente. O conteúdo remoto é isolado da aplicação e do sistema de arquivos.
-
-A comunicação externa ocorre para navegação, publicação e utilização de serviços como pesquisa de imagens e embeds.
+```bash
+git clone https://github.com/sapochan/SapoDesk.git
+cd SapoDesk
+npm ci
+npm run dev
+```
 
 ## Tecnologias
 
-### Ferramentas previstas
-
-| Ferramenta | Finalidade |
-| --- | --- |
-| FFmpeg e FFprobe | Vídeos e GIFs |
-| Sharp | Processamento de imagens |
-| Fabric.js | Editor de imagens |
-| ExifTool | Metadados |
-| Tesseract.js | OCR |
-| NSFWJS | Classificação de pornografia |
-| TensorFlow.js | Execução local do modelo |
+- Electron
+- React
+- TypeScript
+- Vite
+- FFmpeg
 
 ## Inspirações
 
-O projeto utiliza outros clientes e ferramentas como referências técnicas, funcionais e visuais:
-
-- [Chance](https://github.com/moffatman/chan) — Interface e navegação em múltiplas colunas.
-- [Kuroba Experimental](https://github.com/K1rakishou/Kuroba-Experimental) — Comunicação com imageboards.
-- [Dollchan](https://github.com/SthephanShinkufag/Dollchan-Extension-Tools) — Filtros e manipulação de mídias.
-- [4chan X](https://github.com/ccd0/4chan-x) — Aprimoramentos de leitura e navegação.
-- [Awoochan](https://github.com/4cuck/4chan) — Arquivamento e galerias.
-
-## Plataformas
-
-- Linux
-- Windows (planejado)
+- [Chance](https://github.com/moffatman/chan)
+- [Kuroba Experimental](https://github.com/K1rakishou/Kuroba-Experimental)
+- [Dollchan](https://github.com/SthephanShinkufag/Dollchan-Extension-Tools)
+- [4chan X](https://github.com/ccd0/4chan-x)
+- [Awoochan](https://github.com/4cuck/4chan)
