@@ -72,7 +72,7 @@ export function libraryManager(data: string, parent: () => BrowserWindow | null,
     timer = setTimeout(() => parent()?.webContents.send('chan:files-changed'), 180)
   }
   function stop(panel: unknown) {
-    ensure(typeof panel === 'string' && ['left', 'right', 'tree', 'destination', 'editor'].includes(panel))
+    ensure(typeof panel === 'string' && ['left', 'right', 'tree', 'destination', 'editor', 'picker'].includes(panel))
     scans.get(panel)?.abort()
     scans.delete(panel)
     if (watchers.has(panel)) cache.clear()

@@ -112,6 +112,22 @@ test('a página File do Wikimedia é origem e a imagem integral está no proxy d
   assert.deepEqual(transferredLinks('', origin, false), [])
 })
 
+test('título respeita o controle subject da board sem apagar o rascunho', () => {
+  const { parseFormOptions } = require('../dist-electron/electron/posting')
+  const { emptyDraft, draftWithFormOptions } = require('../dist-electron/shared/composer')
+  const parse = input => parseFormOptions('<form name="post" action="/post.php">'+input+'</form>')
+  const draft = {...emptyDraft, subject:'Título', body:'Texto'}
+  const enabled = parse('<input name=subject type=text maxlength=48>')
+  assert.equal(enabled.subjectLimit,48)
+  assert.equal(draftWithFormOptions(draft,enabled).subject,'Título')
+  for (const field of ['', 'type=hidden', 'disabled', 'readonly','hidden']) {
+    const options = parse(field ? '<input name=subject '+field+'>' : '')
+    assert.equal(options.subject,false)
+    assert.equal(draftWithFormOptions(draft,options).subject,'')
+    assert.equal(draft.subject,'Título')
+  }
+})
+
 const {bingResult,bingThumb,BingThumbnails} = require('../dist-electron/electron/bing-results')
 const link = {href:'https://www.bing.com/images/search?view=detail&expw=420&exph=310',
   thumb:'https://th.bing.com/th/id/amostra',text:'GIF · 248 KiB',title:'Amostra'}

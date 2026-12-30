@@ -871,7 +871,6 @@ details summary { cursor: pointer; color: var(--accent); }
 
 .draft-file { margin: 4px 0; padding: 4px 0; border-top: 1px solid var(--line); }
 .draft-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.draft-file-row > span { min-width: 65px; flex: 1; overflow-wrap: anywhere; }
 .draft-file-row small { display: block; color: var(--muted); }
 .draft-file .draft-thumbnail img { max-width: 84px; max-height: 46px; object-fit: contain; }
 .draft-file-row audio { width: 125px; height: 26px; }
@@ -1073,9 +1072,6 @@ button.author-id[aria-pressed="true"] { outline: 1px solid var(--accent); }
 .post-embed iframe { width: min(360px, 100%); aspect-ratio: 16 / 9; border: 0; background: #000; }
 .post-embed iframe.youtube { min-height: 200px; }
 .post-embed iframe.vocaroo { height: 60px; aspect-ratio: auto; }
-.composer-media-mode { display: inline-flex; background: var(--field); border-radius: 5px; }
-.composer-media-mode button { padding: 4px 6px; font-size: 11px; }
-.composer-media-mode [aria-pressed="true"] { background: var(--selected); color: var(--accent); }
 .embed-field { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 11px; }
 .embed-field input { flex: 1; min-width: 0; }
 

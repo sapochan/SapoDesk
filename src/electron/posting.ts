@@ -36,10 +36,15 @@ export function parseFormOptions(html: string, target?: PostingTarget): FormOpti
   const size = /(?:Maximum size per file|Tamanho m[aá]ximo por arquivo)\s*:\s*([\d.,]+)\s*(Ki?B|Mi?B|Gi?B)(?:[^\d]+(\d+)\s*x\s*(\d+))?/i.exec(visible)
   const fileSelectors = nodes.filter(node => attr(node, 'type') === 'file')
   const count = /init_file_selector\(\s*(\d+)\s*\)/.exec(visible)
+  const title = control('subject')
+  const subject = title?.tagName === 'input' && (attr(title, 'type') || 'text').toLowerCase() === 'text'
+    && attr(title, 'readonly') === undefined && attr(title, 'hidden') === undefined
+  const limit = Number(title && attr(title, 'maxlength'))
   const email = control('email')
   const noCountry = control('no_country')
   const flag = nodes.find(node => node.tagName === 'select' && flavor.test(attr(node, 'name') ?? ''))
   return {
+    subject, subjectLimit: subject && Number.isInteger(limit) && limit >= 0 ? Math.min(limit, 100) : undefined,
     email: [...new Set([
       ...(email?.tagName === 'input' && ['text', undefined].includes(attr(email, 'type')) ? ['sage', 'nonoko', 'noko'] : []),
       ...options(email).map(option => option.value).filter(value => /^(?:sage|nonoko|noko)$/.test(value)),
@@ -268,6 +273,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
                 || (form.elements.namedItem('thread')?.value || '') !== p.thread) return 'formulario'
             const set = (name, value) => {
               const field = form.elements.namedItem(name)
+              if (name === 'subject' && (field?.type !== 'text' || field.readOnly || field.hidden || field.matches(':disabled'))) return !value
               if (!field || field.disabled || field.type === 'hidden' || (field.maxLength >= 0 && typeof value === 'string' && value.length > field.maxLength)) return !value
               if (field.type === 'checkbox') field.checked = !!value
               else {

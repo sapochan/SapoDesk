@@ -1,6 +1,9 @@
+import { ImageSession, EngineSelector, useImageEngine } from './image-engine'
+import { Still } from './LibraryPane'
+import './picker.css'
 import { editMedia, editable } from './open-editor'
 import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
@@ -8,7 +11,10 @@ import { MediaViewer, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { defaultRules, importVanillaRules, insertText, previewPieces, quoteText, wrapText, type FormattingRule } from './composer-tools'
-import { MediaRecoveryContext, tabKey, useDeferredMap, useLocal, type Target } from './state'
+import { HideImagesContext, MediaRecoveryContext, tabKey, useDeferredMap, useLocal, type Target } from './state'
+
+const ImagePicker = lazy(()=>import('./ImagePicker.js').then(m=>({default:m.ImagePicker})))
+const FolderPicker = lazy(()=>import('./FolderPicker.js').then(m=>({default:m.FolderPicker})))
 
 type TextEntry = { id: string; title: string; text: string; abbreviation?: string }
 type Cursor = { start: number; end: number }
@@ -65,7 +71,12 @@ function useDraft(store: ReturnType<typeof useDraftStore>, key: string) {
   return useSyncExternalStore(subscribe, () => store.get(key))
 }
 
-export function useComposer() {
+type Picker = { key:string; kind:'folder' | 'url' } | { key:string; kind:'internet'; session:ImageSession }
+
+export function useComposer(animateGif=true) {
+  const [picker,setPicker] = useState<Picker>()
+  useEffect(()=>()=>{ if (picker?.kind==='internet') picker.session.close() },[picker])
+
   const drafts = useDraftStore()
   const [storedRules, storeRules] = useLocal('formatting', defaultRules)
   const withoutDefaultGreentext = (items: FormattingRule[]) => items.filter(rule =>
@@ -129,6 +140,7 @@ export function useComposer() {
   function activate(target: Target, open = true, floatingOnly = false) {
     const key = tabKey(target)
     if (!open) {
+      setPicker(current=>current?.key===key ? undefined : current)
       setDismissedFloating(previous => ({ ...previous, [key]: true }))
       setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
@@ -189,6 +201,7 @@ export function useComposer() {
     if (event.state !== 'progress' && event.state !== 'review') boardSubmissions.current.delete(key)
     setPosts(value => ({ ...value, [key]: event }))
     if (event.state === 'confirmed') {
+      setPicker(current=>current?.key===key ? undefined : current)
       const clearSubmitted = () => {
         const current = drafts.get(key)
         const submitted = draftWithFormOptions(current, loadedOptions.current[key])
@@ -222,7 +235,7 @@ export function useComposer() {
   }
 
   return {
-    drafts, update, append, rules, setRules, settings, setSettings,
+    picker, setPicker, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
     dismissedFloating, explicitEmpty, openRequests, consumeInlineOpen, auxFloatingTarget, setAuxFloatingTarget,
@@ -275,11 +288,18 @@ function Preview({ body, source }: { body: string; source: boolean }) {
 
 function FileList({ target, draft, options, change }: { target: Target; draft: Draft; options?: FormOptions; change: (files: DraftFile[]) => void }) {
   const [batch, setBatch] = useState<RenameRule>({ mode: 'original' })
-  const [picked, setPicked] = useState<string[]>([])
+  const [selection, setPicked] = useState<string[]>([])
+  const picked = selection.filter(id=>draft.files.some(file=>file.id===id))
   const [invalid, setInvalid] = useState('')
   const [renaming, setRenaming] = useState<string>()
   const [expanded, setExpanded] = useState<string[]>([])
   const [inspecting, setInspecting] = useState<string>()
+  const [inlineName,rename] = useState<string>()
+  const dragged = useRef<number | null>(null)
+  const [over,setOver] = useState<number>()
+  const reorder = draft.files.length>1 && !!options && options.files>1
+  const hidden = useContext(HideImagesContext)
+  const {animateGif} = useDrafts()
   const current = draft.files.find(file => file.id === inspecting)
   function apply(index: number, rule: RenameRule) {
     const file = draft.files[index]
@@ -316,19 +336,51 @@ function FileList({ target, draft, options, change }: { target: Target; draft: D
       const oversized = !!options?.maxBytes && file.size > options.maxBytes
       const dimensions = !!(file.width && file.height && ((options?.maxWidth && file.width > options.maxWidth) ||
         (options?.maxHeight && file.height > options.maxHeight)))
-      return <div className="draft-file" key={file.id + ':' + index}>
-        <div className="draft-file-row">
+      const name = file.outgoing || file.original
+      const item = file.id + ':' + index
+      return <div className={'draft-file'+(over===index?' drag-over':'')} key={item}
+        onDragOver={e=>{
+          if (!reorder || dragged.current===null) return
+          e.preventDefault(); e.stopPropagation()
+          e.dataTransfer.dropEffect='move'
+          setOver(index)
+        }}
+        onDrop={e=>{
+          const from=dragged.current
+          if (!reorder || from===null || !draft.files[from] || e.dataTransfer.getData('application/x-sapo-draft')!==draft.files[from].id) return
+          e.preventDefault(); e.stopPropagation()
+          setOver(undefined); dragged.current=null
+          const next=[...draft.files]
+          next.splice(index,0,next.splice(from,1)[0])
+          change(next)
+        }}>
+        <div className="draft-file-row" draggable={reorder && !inlineName} onDragStart={e=>{
+          dragged.current=index
+          e.dataTransfer.effectAllowed='move'
+          e.dataTransfer.setData('application/x-sapo-draft',file.id)
+        }} onDragEnd={()=>{dragged.current=null;setOver(undefined)}}>
           <input type="checkbox" aria-label={'Selecionar ' + file.original} checked={picked.includes(file.id)}
             onChange={event => setPicked(list => event.target.checked ? [...list, file.id] : list.filter(id => id !== file.id))} />
           {file.mime.startsWith('image/') && file.mime !== 'image/svg+xml' && <button className="draft-thumbnail"
             aria-label={'Inspecionar ' + file.original} aria-expanded={expanded.includes(file.id)}
             onClick={() => setExpanded(items => items.includes(file.id) ? items.filter(id => id !== file.id) : [...items, file.id])}>
-            <img src={url} alt="" loading="lazy" />
+            {hidden ? <Icon name="hidden"/> : !animateGif && ['gif','webp'].includes(ext)
+              ? <Still src={url} failure={()=>{}}/> : <img draggable={false} src={url} alt="" loading="lazy" />}
           </button>}
           {/^(video|audio)\//.test(file.mime) && <button className="draft-thumbnail" aria-label={'Inspecionar ' + file.original}
             onClick={() => setInspecting(file.id)}><Icon name="media" /></button>}
-          <span title={file.original}><strong>{file.outgoing ?? file.original}</strong>
-            <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small></span>
+          <div className="draft-info"><div className="draft-name">
+          {inlineName===item ? <input autoFocus defaultValue={name} aria-label="Nome de saída"
+            onFocus={e=>e.target.setSelectionRange(0,name.lastIndexOf('.')>0?name.lastIndexOf('.'):name.length)}
+            onKeyDown={e=>{
+              if (e.key==='Enter') e.currentTarget.blur()
+              if (e.key==='Escape') { e.currentTarget.value=name; e.currentTarget.blur() }
+            }}
+            onBlur={e=>{
+              if (e.target.value!==name || file.outgoing==='') apply(index,{mode:'manual',name:e.target.value})
+              rename(undefined)
+            }}/> : <strong title={name+(name!==file.original?' · '+file.original:'')+' · Clique duas vezes para renomear'}
+              onDoubleClick={()=>{setRenaming(undefined);rename(item)}}>{name}</strong>}
           <Menu label={'Ações de ' + file.original}>{close => <>
             {editable(file.mime) && <MenuAction icon="cut" onClick={() => {
               close()
@@ -349,6 +401,9 @@ function FileList({ target, draft, options, change }: { target: Target; draft: D
             {index < draft.files.length - 1 && <MenuAction icon="down" onClick={() => { close(); rotate(index, index + 1) }}>Mover para baixo</MenuAction>}
             <MenuAction icon="close" danger onClick={() => { close(); change(draft.files.filter((_, position) => position !== index)) }}>Remover do rascunho</MenuAction>
           </>}</Menu>
+          </div>
+          <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small>
+          </div>
         </div>
         {expanded.includes(file.id) && <button className="draft-expanded" aria-label={'Recolher ' + file.original}
           onClick={() => setExpanded(items => items.filter(id => id !== file.id))}
@@ -442,6 +497,7 @@ function Rules() {
 }
 
 export function ComposerSettings() {
+  const [engine,setEngine] = useImageEngine()
   const state = useDrafts()
   const [notice, setNotice] = useState('')
   function setSettingsWidth(value: string) {
@@ -450,6 +506,7 @@ export function ComposerSettings() {
   }
   return <>
     <section className="settings-group"><h2>Publicação</h2>
+      <label className="setting-row">Pesquisa de imagens <EngineSelector engine={engine} select={setEngine}/></label>
       <label className="setting-row">Largura do compositor
         <input type="number" min={540} max={1100} step={20} value={state.settings.width ?? 800}
           onChange={event => setSettingsWidth(event.target.value)} />
@@ -507,6 +564,23 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   const preferredFlag = state.settings.flagChoices?.[target.board]
   const prefersIntegratedLibrary = state.attachSource === 'library' && state.libraryConfigured
 
+  const picker = state.picker?.key===key ? state.picker : undefined
+  function closePicker() { state.setPicker(current=>current===picker ? undefined : current) }
+  async function pick(kind:Picker['kind']) {
+    if (picker?.kind===kind) return closePicker()
+    setExtra(undefined)
+    setNotice('')
+    reject(undefined)
+    if (kind==='folder' && !state.libraryConfigured) {
+      const result = await request(()=>window.chan.chooseLibrary())
+      if (!result.ok) return setNotice(result.error)
+      if (!result.value) return
+      state.setLibraryConfigured(true)
+      state.setLibraryName(result.value)
+    }
+    state.setPicker(kind==='internet' ? {key,kind,session:new ImageSession()} : {key,kind})
+  }
+
   function chooseFlag(flag: string) {
     update({ flag })
     if (flag) state.setSettings({ ...state.settings, flagChoices: { ...state.settings.flagChoices, [target.board]: flag } })
@@ -559,10 +633,10 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
     }
     if (accepted.length) state.append(target, accepted)
   }
-  async function internet(sources?: Source[] | 'clipboard') {
+  async function internet(sources: Source[] | 'clipboard') {
     setNotice('')
     reject(undefined)
-    const result = await request<unknown>(() => sources ? window.chan.importImages({ target }, sources) : window.chan.searchImages({ target }))
+    const result = await request(() => window.chan.importImages({ target }, sources))
     if (!result.ok) setNotice(result.error)
   }
   function transfer(data: DataTransfer, drop: boolean) {
@@ -610,7 +684,7 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
   }
 
   const formError = boardReply && state.optionErrors[key]
-  const disabled = !!blocked || (boardReply && (!options || !!formError)) || working || status?.state === 'progress'
+  const disabled = (options?.subject && draft.subject.length > (options.subjectLimit ?? 100)) || !!blocked || (boardReply && (!options || !!formError)) || working || status?.state === 'progress'
     || overLimit || invalidFileName || invalidEmbed || missingContent
   async function review(direct = true) {
     if (disabled) return
@@ -641,8 +715,11 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
     onDragOver={event => { if (fileMode && event.dataTransfer.types.some(t => ['Files', 'text/uri-list', 'text/html', 'text/plain'].includes(t))) event.preventDefault() }}
     onDrop={event => { if (fileMode && transfer(event.dataTransfer, true)) event.preventDefault() }}>
     <div className="editor-scroll">
-      {target.threadId === undefined && <label className="subject-field"><span>Assunto</span><input placeholder="Opcional" maxLength={100} value={draft.subject}
-        onChange={event => update({ subject: event.target.value })} /></label>}
+      {options?.subject !== false && <label className="subject-field">
+        <input placeholder="Título (opcional)" aria-label="Título (opcional)" maxLength={options?.subjectLimit ?? 100} value={draft.subject}
+          onChange={event => update({ subject: event.target.value })} />
+        {draft.subject.length > (options?.subjectLimit ?? 100) && <small role="alert">Máximo de {options?.subjectLimit} caracteres.</small>}
+      </label>}
       <div className="editor">
         <div className="editor-toolbar">
           <div className="format-buttons">{state.rules.filter(onToolbar).map((rule, index) => <button key={index} className="icon-button format-mark"
@@ -689,17 +766,25 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       </div>
 
       <div className="composer-tools">
-        {(options?.embed || !fileMode) && <div className="segment composer-media-mode" role="group" aria-label="Tipo de mídia">
-          <button type="button" aria-pressed={fileMode} onClick={() => update({ mediaMode: 'file' })}>Arquivo</button>
-          <button type="button" aria-pressed={!fileMode} disabled={!options?.embed && fileMode}
-            onClick={() => update({ mediaMode: 'embed' })}>Embutir</button>
-        </div>}
-        {fileMode && (!options || options.files > 0) && <button className="secondary action" title={prefersIntegratedLibrary ? 'Anexar da /b/ folder' : 'Selecionar arquivos do computador'}
-          onClick={() => prefersIntegratedLibrary ? openLibrary() : void chooseNativeAttachments()}>
-          <Icon name="attach" />Anexar{draft.files.length > 0 && <small>{draft.files.length}</small>}
-        </button>}
-        {fileMode && (!options || options.files > 0) && <button className="ghost action search-trigger" title="Buscar na internet"
-          aria-label="Buscar na internet" onClick={() => void internet()}><Icon name="internet" /><span>Buscar na internet</span></button>}
+        {fileMode && (!options || options.files > 0) && <>
+          <button className="secondary action attach-trigger" title={prefersIntegratedLibrary ? 'Anexar da /b/ folder' : 'Selecionar arquivos do computador'}
+            onClick={()=>prefersIntegratedLibrary ? void pick('folder') : void chooseNativeAttachments()}>
+            <Icon name={prefersIntegratedLibrary?'rail-media':'clip'}/>Anexar{draft.files.length > 0 && <small>{draft.files.length}</small>}
+          </button>
+          <button className="ghost action picker-trigger" title={prefersIntegratedLibrary?'Arquivos do computador':'/b/ folder'}
+            aria-label={prefersIntegratedLibrary?'Arquivos do computador':'/b/ folder'} aria-pressed={!prefersIntegratedLibrary && picker?.kind==='folder'}
+            onClick={()=>prefersIntegratedLibrary ? void chooseNativeAttachments() : void pick('folder')}>
+            <Icon name={prefersIntegratedLibrary?'clip':'rail-media'}/><span>{prefersIntegratedLibrary?'Computador':'/b/ folder'}</span>
+          </button>
+          <button className="ghost action picker-trigger search-trigger" title="Buscar na internet"
+            aria-label="Buscar na internet" aria-pressed={picker?.kind==='internet'} onClick={()=>void pick('internet')}>
+            <Icon name="internet"/><span>Internet</span>
+          </button>
+          <button className="ghost action picker-trigger" title="URL direta" aria-label="URL direta"
+            aria-pressed={picker?.kind==='url'} onClick={()=>void pick('url')}><Icon name="link"/><span>URL</span></button>
+        </>}
+        {(options?.embed || !fileMode) && <button className="post-toggle" aria-pressed={!fileMode}
+          onClick={()=>{ closePicker(); update({mediaMode:fileMode?'embed':'file'}) }}>{fileMode?'Embutir':'Arquivo'}</button>}
         {fileMode && (!options || options.files > 0) && (draft.files.length > 1
           ? <Menu label="Editar mídia" icon="cut">{close => <>
             {draft.files.filter(file => editable(file.mime)).map(file => <MenuAction key={file.id} onClick={() => {
@@ -713,15 +798,12 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
             const file = draft.files[0]
             editMedia(file && editable(file.mime) ? {target, input: {kind:'draft', id:file.id}, replace:file.id} : {target})
           }}><Icon name="cut" /></button>)}
-        <Menu label="Opções do compositor">{close => <>
-          {fileMode && state.libraryConfigured && (!options || options.files > 0) && (prefersIntegratedLibrary
-            ? <MenuAction icon="attach" onClick={() => { close(); void chooseNativeAttachments() }}>Escolher pelo explorador nativo</MenuAction>
-            : <MenuAction icon="media" onClick={() => { close(); openLibrary() }}>Abrir /b/ folder</MenuAction>)}
+        <Menu label="Opções do compositor" icon="rail-settings">{close => <>
           {fileMode && <MenuAction icon="attach" onClick={() => { close(); void internet('clipboard') }}>Importar da área de transferência</MenuAction>}
-          <MenuAction icon="text" onClick={() => { close(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
-          <MenuAction icon="settings" onClick={() => { close(); setExtra('options') }}>Opções do post</MenuAction>
+          <MenuAction icon="text" onClick={() => { close(); closePicker(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
+          <MenuAction icon="settings" onClick={() => { close(); closePicker(); setExtra('options') }}>Opções do post</MenuAction>
           <MenuAction icon="external" onClick={() => { close(); void review(false) }}>Revisar no site oficial</MenuAction>
-          <MenuAction icon="filter" onClick={() => { close(); setExtra('limits'); void state.loadOptions(target, true).then(result => {
+          <MenuAction icon="filter" onClick={() => { close(); closePicker(); setExtra('limits'); void state.loadOptions(target, true).then(result => {
             if (result && !result.ok) setNotice(result.error)
           }) }}>Formatos e limites</MenuAction>
         </>}</Menu>
@@ -756,6 +838,21 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
         <small className="character-count">{Array.from(draft.body).length} caracteres</small>
       </div>
 
+      <Suspense fallback={<small role="status">Abrindo…</small>}>
+        {fileMode && visible && picker?.kind==='internet' && <ImagePicker target={target} session={picker.session}
+        animate={state.animateGif} close={closePicker}/>}
+        {fileMode && visible && picker?.kind==='folder' && <FolderPicker target={target} accept={accept}
+        available={Math.min(24,options?.files??24)-draft.files.length} manager={openLibrary} close={closePicker} animate={state.animateGif}/>}
+      </Suspense>
+      {fileMode && visible && picker?.kind==='url' && <form className="media-picker picker-bar" onSubmit={e=>{
+        e.preventDefault()
+        if (url.trim()) { void importLinks([url.trim()]); setUrl(''); closePicker() }
+      }}>
+        <button type="button" className="icon-button" title="Voltar aos anexos" aria-label="Voltar aos anexos" onClick={closePicker}><Icon name="back"/></button>
+        <input autoFocus type="url" autoComplete="off" aria-label="URL do anexo" placeholder="URL direta da imagem ou do anexo" value={url}
+          onKeyDown={e=>{ if (e.key==='Escape') closePicker() }} onChange={e=>setUrl(e.target.value)}/>
+        <button className="secondary" disabled={!url.trim()}>Importar anexo</button>
+      </form>}
       {fileMode ? <FileList target={target} draft={draft} options={options} change={files => update({ files })} />
         : <label className="embed-field">Link da mídia
           <input type="url" value={draft.embed} maxLength={120} placeholder="YouTube ou Vocaroo"
@@ -767,8 +864,6 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
         {extra === 'texts' && <><TextLibrary insert={insert} /><button className="text-link" disabled={!draft.body.trim()}
           onClick={() => { state.rememberText(draft.body); setNotice('Texto guardado no histórico.') }}>Guardar rascunho no histórico</button></>}
         {extra === 'options' && <div className="compose-fields">
-          {target.threadId !== undefined && <label>Assunto <input placeholder="Opcional" maxLength={100} value={draft.subject}
-            onChange={event => update({ subject: event.target.value })} /></label>}
           {email.some(mode => mode !== 'sage') && <label>Modo do site
             <select value={email.includes(draft.email) ? draft.email : ''} onChange={event => update({ email: event.target.value })}>
               <option value="">Normal</option>{email.map(value => <option key={value} value={value}>{value === 'nonoko' ? 'Nonoko · voltar à board' : value === 'noko' ? 'Noko · permanecer no fio' : 'Sage'}</option>)}
@@ -777,14 +872,6 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
           {(options?.password ?? true) && <label>Senha de exclusão <input type="password" autoComplete="off" maxLength={18}
             placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Opcional'}
             value={state.passwords[key] ?? ''} onChange={event => state.setPasswords(value => ({ ...value, [key]: event.target.value }))} /></label>}
-          {fileMode && (!options || options.files > 0) && <div className="compact-controls">
-            <input aria-label="URL do anexo" placeholder="URL direta da imagem ou do anexo" value={url} onChange={event => setUrl(event.target.value)} />
-            <button className="secondary" disabled={!url.trim()} onClick={async () => {
-              const input = url.trim()
-              setUrl('')
-              await importLinks([input])
-            }}>Importar anexo</button>
-          </div>}
         </div>}
         {extra === 'limits' && (options ? <p className="muted">{options.files} anexos
           {options.maxBytes ? ' · ' + (options.maxBytes / 1024 ** 2).toFixed(2) + ' MiB por arquivo' : ''}
@@ -798,16 +885,17 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
       {status?.state === 'progress' && <p role="status"><progress value={status.percent} max={100} /> {status.percent}% no site oficial</p>}
       {status && 'message' in status && <p className="inline-warning" role="status">{status.message}</p>}
       {notice && <p className="inline-warning" role="status">{notice}
-        {rejected && editable(rejected.mime) && <button className="text-link" onClick={() => {
-          editMedia({target, input:{kind:'draft', id:rejected.id}})
-          setNotice('')
-          reject(undefined)
-        }}>Editar</button>}
+        {rejected && editable(rejected.mime) && ([undefined,'board','convert'] as const).map(adjustment=>
+          <button key={adjustment??'edit'} className="text-link" onClick={()=>{
+            editMedia({target, input:{kind:'draft', id:rejected.id}, adjustment})
+            setNotice(''); reject(undefined)
+          }}>{adjustment==='board'?'Ajustar ao limite da board':adjustment==='convert'?'Converter para formato compatível':'Abrir no editor'}</button>)}
         {rejected?.mime.startsWith('image/') && <button className="text-link" onClick={async () => {
           const saved = await request(() => window.chan.saveDraftImage(rejected.id))
           setNotice(saved.ok ? saved.value ? 'Salvo como ' + saved.value : '' : saved.error)
           reject(undefined)
         }}>Salvar na /b/ folder</button>}
+        {rejected && <button className="text-link" onClick={()=>{ setNotice('');reject(undefined) }}>Cancelar</button>}
       </p>}
     </div>
     <footer className="composer-footer">
@@ -867,7 +955,7 @@ function FloatingComposer({ target, openLibrary, boardReply, blocked }: EditorPr
   return <div className={'composer-float' + (isReply ? ' quick-reply' : '')} ref={floatingElement} role="region" aria-label={isReply ? 'Resposta rápida' : 'Novo fio flutuante'}
     style={{
       left: `clamp(8px, ${state.layout.x}px, calc(100vw - min(${state.layout.width}px, 100vw - 16px) - 8px))`,
-      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(${height}, 88vh) - ${isReply ? 46 : 8}px))`,
+      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(max(${height}, var(--picker-min, 0px)), 88vh) - ${isReply ? 46 : 8}px))`,
       width: state.layout.width, height,
     }}>
     <header className="float-handle" onPointerDown={event => {

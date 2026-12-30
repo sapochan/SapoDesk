@@ -82,7 +82,7 @@ respond('thread',async (code,id)=>{
   return ok(parseThread({posts:rows.get(id)},code,id))
 })
 respond('form-options',target=>target.threadId===15000 && deny ? error('Publicação não permitida.') :
-  ok({email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
+  ok({subject:target.threadId!==6994,email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
 respond('choose-attachments',()=>ok([{id:String(++file),original:'imagem-'+file+'.png',size:2048,mime:'image/png'}]))
 respond('publish',(target,draft)=>{ sends.push({target,draft});return ok() })
 
@@ -117,7 +117,7 @@ app.whenReady().then(async()=>{
   }
   const type=async (value,selector='.composer-float .compose-text')=>{
     await js(`(()=>{const area=$('${selector}');area.focus()
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,${JSON.stringify(value)})
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(area),'value').set.call(area,${JSON.stringify(value)})
       area.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await wait(50)
   }
@@ -328,6 +328,7 @@ app.whenReady().then(async()=>{
   await click('.panel .composer-heading button')
   await act(6994,'reply')
   await type('Rascunho A')
+  assert.equal(await js("!!$('.composer-float .subject-field')"),false)
   await click(attach)
   await click('.composer-float [title^="Sage"]')
   await click('.composer-float [title^="Usar o spoiler"]')
@@ -336,6 +337,7 @@ app.whenReady().then(async()=>{
   assert.equal(await js('editor.value'),'')
   assert.equal(await js("all('.composer-float .draft-file').length"),0)
   assert.equal(await js("$('.composer-float [title^=Sage]').ariaPressed"),'false')
+  await type('Título da resposta','.composer-float .subject-field input')
   await type('Início e fim')
   await js('editor.setSelectionRange(6,6)')
   await wait(80)
@@ -387,6 +389,7 @@ app.whenReady().then(async()=>{
   await click(pub)
   assert.equal(sends.length,1)
   assert.deepEqual(sends[0].target,{board,threadId:5188})
+  assert.equal(sends[0].draft.subject,'Título da resposta')
   assert.equal(sends[0].draft.body,bodyB)
   assert.deepEqual(sends[0].draft.files.map(f=>f.original),['imagem-2.png','imagem-3.png'])
   await act(6994,'reply')

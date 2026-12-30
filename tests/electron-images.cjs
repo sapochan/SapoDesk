@@ -7,13 +7,14 @@ const { setTimeout: wait } = require('node:timers/promises')
 const { execFileSync } = require('node:child_process')
 const { Readable } = require('node:stream')
 
+const live = process.argv.at(-1)==='public'
 if (!process.versions.electron) {
   const home = fs.mkdtempSync(join(tmpdir(), 'sapo-images-'))
   try {
     fs.writeFileSync(join(home, 'fixture'), 'R042H')
-    for (const phase of ['import', 'restart']) {
-      execFileSync(require('electron'), ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', __filename, phase],
-        { stdio: 'inherit', timeout: 65000, env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home } })
+    for (const phase of live ? ['public'] : ['picker','import', 'restart']) {
+      execFileSync(require('electron'), ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1920,1080', __filename, phase],
+        { stdio: 'inherit', timeout: live ? 120000 : 65000, env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home } })
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }) }
   return
@@ -23,8 +24,9 @@ const { app, BrowserWindow, Menu, clipboard, ClipboardItem, dialog, session, ipc
 const home = process.env.HOME
 assert(home.startsWith(join(tmpdir(), 'sapo-images-')) && home === resolve(home))
 assert.equal(fs.readFileSync(join(home, 'fixture'), 'utf8'), 'R042H')
+const picker = live || process.argv.at(-1)==='picker'
 const restart = process.argv.at(-1) === 'restart'
-const profile = join(home, 'profile'), folder = join(home, 'Imagens')
+const profile = join(home, picker?'picker':'profile'), folder = join(home, picker?'acervo':'Imagens')
 for (const dir of [profile, folder]) fs.mkdirSync(dir, { recursive: true })
 fs.writeFileSync(join(profile, 'pasta-midia.json'), JSON.stringify(folder))
 app.setPath('userData', profile)
@@ -43,6 +45,7 @@ require('../dist-electron/electron/adapter').createAdapter = () => ({
 })
 const source = require('../dist-electron/electron/image-source')
 const gif = execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=160x120:rate=5:duration=1','-f','gif','pipe:1'])
+const webp = execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=160x120:rate=5:duration=1','-f','webp','pipe:1'])
 function landscape(seed, width = 300) {
   const height = 180, bitmap = Buffer.alloc(width * height * 4)
   for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
@@ -53,7 +56,7 @@ function landscape(seed, width = 300) {
   }
   return nativeImage.createFromBitmap(bitmap, {width,height}).toPNG()
 }
-const files = { 'ondas.gif': gif, 'serra.png': landscape(1), 'nuvens.png': landscape(2), 'panorama.png': landscape(3, 601),
+const files = { 'ondas.gif': gif, 'ondas.webp':webp, 'serra.png': landscape(1), 'nuvens.png': landscape(2), 'panorama.png': landscape(3, 601),
   'noite.png': landscape(4), 'invalida.png': Buffer.from('89504e470d0a1a0a', 'hex') }
 const base = 'https://imagens.example/'
 const connect = async (url, signal) => {
@@ -63,29 +66,40 @@ const connect = async (url, signal) => {
   return Object.assign(Readable.from([bytes]), { statusCode: 200, headers: {'content-length': bytes.length} })
 }
 const fetchImage = source.fetchImage
-source.fetchImage = (url, signal, progress) => fetchImage(url, signal, progress, connect)
-source.publicHost = async host => assert(['www.google.com','duckduckgo.com','www.bing.com','imagens.example'].includes(host))
+if (!live) source.fetchImage = (url, signal, progress) => fetchImage(url, signal, progress, connect)
+if (!live) source.publicHost = async host => assert(['www.google.com','duckduckgo.com','www.bing.com','imagens.example'].includes(host))
 require('../dist-electron/electron/main')
 
 app.whenReady().then(async () => {
   const win = BrowserWindow.getAllWindows()[0], wc = win.webContents
+  wc.on("console-message",details=>{ if(details.level==="error") console.error(details.message.slice(0,160)) })
   for (const s of [session.defaultSession, session.fromPartition('persist:1500chan'), session.fromPartition('youtube-covers')])
     s.webRequest.onBeforeRequest({ urls: ['http://*/*','https://*/*'] }, (_, done) => done({ cancel: true }))
   for (const name of ['publish','review','delete-own','open-site','form-options']) ipcMain.removeHandler('chan:'+name)
-  ipcMain.handle('chan:form-options', () => ({ ok: true, value: { files: 4, formats: ['gif','png','jpg'], maxWidth: 600, email: [], flags: [], spoiler: true } }))
+  ipcMain.handle('chan:form-options', () => ({ ok: true, value: { subject:true, password:true, files: live?12:4, formats: ['gif','png','jpg','webp','avif'], maxWidth: live?16000:600,
+    maxBytes: 12*1024**2, email: ['sage','noko'], flags: [], spoiler: true, embed:true } }))
   const isolated = session.fromPartition('internet-images', { cache: false })
-  isolated.protocol.handle('https', request => {
+  if (!live) isolated.protocol.handle('https', request => {
     const url = new URL(request.url)
     if (url.hostname === 'imagens.example') return new Response(files[url.pathname.slice(1)], {
       headers: {'content-type': url.pathname.endsWith('gif') ? 'image/gif' : 'image/png'},
     })
+    if (picker && url.hostname==='www.bing.com') {
+      const thumbs = Array.from({length:6},(_,i)=>landscape(i).toString('base64'))
+      const cards = Array.from({length:65},(_,i)=>{
+        const name = i===5 ? 'ondas.webp' : ['serra.png','ondas.gif','nuvens.png','panorama.png'][i%4]
+        const original = i===4 ? '' : encodeURIComponent(base+name+'?id='+i)
+        return '<a href="https://www.bing.com/images/search?view=detail&amp;mediaurl='+original+'&amp;expw=300&amp;exph=180&amp;rurl=https%3A%2F%2Fimagens.example%2Forigem"><img alt="Serra ao entardecer" src="data:image/png;base64,'+thumbs[i%6]+'"></a>'
+      }).join('')
+      return new Response('<style>body{margin:0}img{width:180px;height:130px}</style>'+cards, {headers:{'content-type':'text/html'}})
+    }
     return new Response('<style>body{margin:0}img{width:180px;height:120px}</style>' +
       '<a href="'+base+'ondas.gif"><img src="'+base+'noite.png"></a><img src="'+base+'serra.png"><img src="'+base+'nuvens.png">',
       { headers: {'content-type':'text/html'} })
   })
-  let menu, warning
+  let menu, warning, choice=0
   Menu.prototype.popup = function () { menu = this }
-  dialog.showMessageBox = async (_, options) => { warning = options; return { response: 0 } }
+  dialog.showMessageBox = async (_, options) => { warning = options; return { response: choice } }
   dialog.showSaveDialog = async () => ({ filePath: join(home, 'copia.gif'), canceled: false })
   const js = (expr, page = wc) => page.executeJavaScript(`(() => {
     const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)],
@@ -107,6 +121,7 @@ app.whenReady().then(async () => {
     await wait(80)
   }
   async function set(selector, value, page = wc) {
+    await until("$("+JSON.stringify(selector)+")",page)
     await js(`(() => {const el=$('${selector}')
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,'${value}')
       el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))})()`, page)
@@ -127,13 +142,19 @@ app.whenReady().then(async () => {
   win.setSize(1250,800)
   await until("$('.catalog-pane .card')")
   if (!restart) {
-    const seed = { tabs:[{board:'b'},{board:'b',threadId:100}], active:'b:100', interval:0, 'catalog-interval':0 }
+    const seed = { 'image-engine': picker ? 'bing':'google', tabs:[{board:'b'},{board:'b',threadId:100}], active:'b:100', interval:0, 'catalog-interval':0 }
     await js(`Object.entries(${JSON.stringify(seed)}).forEach(([k,v])=>localStorage.setItem('chan.v2.'+k,JSON.stringify(v)))`)
     wc.reload()
   }
   await until("$('#post-100') && $('.composer-inline .compose-text')")
   const button = '[aria-label="Buscar na internet"]'
   const area = '.composer-inline .compose-text'
+  if (picker) {
+    const flow = live ? require('./images-public.cjs') : require('./images-picker.cjs')
+    await flow({win,wc,js,set,click,until,shot,wait,folder,profile,files,isolated,area,landscape,
+      choice:n=>{choice=n}, warning:()=>warning,menu:()=>menu})
+    return win.close()
+  }
   if (!restart) {
     await set(area,'Separei estas imagens para o fio.')
     assert(await send(area, 'paste', 'noite.png'))
@@ -146,6 +167,7 @@ app.whenReady().then(async () => {
     await until("document.body.innerText.includes('Download cancelado')")
   }
   await click('.composer-inline '+button)
+  await click('.advanced-link')
   const search = BrowserWindow.getAllWindows().find(w => w !== win)
   const bar = search.webContents, web = search.contentView.children[0].webContents
   await until("$('.image-browser strong')?.innerText.includes('#100')", bar)
@@ -157,6 +179,7 @@ app.whenReady().then(async () => {
     assert.equal(await js("$('select').value", bar),'duckduckgo')
     assert.equal(await js("$('input').value", bar),'')
     assert.equal(web.getURL(),'')
+    assert.equal(await js('draft.subject'),'Rascunho guardado')
     assert.equal(await js('draft.body'),'Separei estas imagens para o fio.')
     assert.equal(await js('draft.files.length'),4)
     await until("$('.draft-thumbnail img')?.naturalWidth")
@@ -221,10 +244,12 @@ app.whenReady().then(async () => {
   await click('.search-status .text-link',bar)
   await until('draft.files.length===4')
   await until(() => search.isDestroyed())
+  await click('.composer-inline [aria-label="Voltar aos anexos"]')
   assert.equal(await js('draft.body'),'Separei estas imagens para o fio.')
   assert.deepEqual(await js('draft.files.map(f=>f.original)'),['noite.png','ondas.gif','serra.png','nuvens.png'])
   await js("$('.composer-inline .draft-file:last-child').scrollIntoView({block:'end'})")
   await shot('rascunho')
+  await set('.composer-inline .subject-field input','Rascunho guardado')
   const frame = async () => {
     const rect = await js(`(() => {
       const {x,y,width,height}=$('[aria-label="Inspecionar ondas.gif"] img').getBoundingClientRect()
@@ -237,7 +262,8 @@ app.whenReady().then(async () => {
   assert(first.length && !first.equals(await frame()), 'GIF alterna quadros na prévia')
   console.log('OK URL, cancelamento, imagem corrompida, GIF intacto, seleção e anexos')
   await click('.panel:not([hidden]) .composer-inline .composer-heading button')
-  await click('.quick-reply '+button)
+  if (!await js("!!$('.quick-reply .advanced-link')")) await click('.quick-reply '+button)
+  await click('.quick-reply .advanced-link')
   const quick = BrowserWindow.getAllWindows().find(w => w !== win)
   await until("$('.image-browser strong')?.innerText.includes('#100')",quick.webContents)
   const quickView = quick.contentView.children[0].webContents

@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { createPortal } from 'react-dom'
 
 const railPaths: Record<string, string> = {
+  link: 'm9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2',
+  clip: 'm19 11-8 8a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 1 1-3-3l8-8',
   cut: 'M8 8 21 21M8 16 21 3M9 6a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM9 18a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
   internet: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.3 5.7L22 22',
   'rail-archive': 'M3 4h18v4H3zM5 8v12h14V8M9 12h6',
@@ -59,19 +61,20 @@ export function Menu({ label, icon = 'more', text, className, badge, popupClass,
     popup.querySelector<HTMLElement>('button:not(:disabled), input, select, textarea')?.focus({ preventScroll: true })
     const observer = new ResizeObserver(position)
     observer.observe(popup)
-    function outside(event: PointerEvent) {
+    function outside(event: MouseEvent) {
       const target = event.target as Node
       if (!popup?.contains(target) && !anchor?.contains(target)) {
         setOpen(false)
-        if (popup?.contains(document.activeElement)) anchor?.focus({ preventScroll: true })
       }
     }
-    window.addEventListener('pointerdown', outside)
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('click', outside, true)
     window.addEventListener('resize', position)
     window.addEventListener('scroll', position, true)
     return () => {
       observer.disconnect()
-      window.removeEventListener('pointerdown', outside)
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('click', outside, true)
       window.removeEventListener('resize', position)
       window.removeEventListener('scroll', position, true)
     }

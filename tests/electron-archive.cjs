@@ -119,7 +119,7 @@ app.whenReady().then(async () => {
   for (const name of ['publish', 'review', 'delete-own', 'open-site', 'open-media', 'open-embed', 'form-options']) ipcMain.removeHandler('chan:' + name)
   ipcMain.handle('chan:form-options', (_, target) => {
     forms.push(target)
-    return { ok: true, value: { files: 4, formats: ['png'], flags: [], email: [], password: false } }
+    return { ok: true, value: { subject:true, files: 4, formats: ['png'], flags: [], email: [], password: false } }
   })
   wc.on('console-message', details => { if (details.level === 'error') console.error(details.message.slice(0, 250)) })
   const js = expr => wc.executeJavaScript(`(() => {
@@ -275,6 +275,10 @@ app.whenReady().then(async () => {
   await click('.overboard .board-view-switch button:first-child')
   await click('.overboard [data-board="pc"][data-thread="100"] .board-reply')
   await until("$('.composer-float .compose-text')?.dataset.draft==='pc:100'")
+  await js("$('.composer-float .subject-field input').focus()")
+  await wc.insertText('Título no Overboard')
+  await click('.composer-float .search-trigger')
+  await until("$('.internet-picker input')")
   await click('.composer-float [aria-label="Editar mídia"]')
   await until("$('.media-editor .me-empty')")
   await clipboard.write([new ClipboardItem({'image/png':new Blob([landscape(1)],{type:'image/png'})})])
@@ -285,6 +289,8 @@ app.whenReady().then(async () => {
   await js("all('.me-actions button').find(b=>b.innerText==='Anexar como novo').click()")
   await until("$('.overboard:not([hidden]) .composer-float .draft-file') && !$('.editor-tab')")
   assert.equal(await js("$('.composer-float .compose-text').dataset.draft"),'pc:100')
+  assert.equal(await js("$('.composer-float .subject-field input').value"),'Título no Overboard')
+  await click('.composer-float [aria-label="Voltar aos anexos"]')
   await menu('.composer-float .draft-file [aria-label^="Ações de"]','Remover do rascunho')
   await until("!stored('drafts')?.['pc:100']?.files?.length")
   console.log('OK aplicação na resposta rápida do Overboard após visitar Salvos')

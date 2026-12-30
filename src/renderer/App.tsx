@@ -78,7 +78,8 @@ function DownloadFolder() {
 }
 
 export function App() {
-  const composer = useComposer()
+  const [animateGif, setAnimateGif] = useLocal('animate-gif', true)
+  const composer = useComposer(animateGif)
   const draftError = useSyncExternalStore(composer.drafts.subscribeError, composer.drafts.failed)
   const [hiddenBoards, setHiddenBoards] = useLocal<Board[]>('hidden-boards', [])
   const [manualBoards, setManualBoards] = useLocal<Board[]>('manual-boards', [])
@@ -96,7 +97,6 @@ export function App() {
   const mediaHidden = useMemo(() => storedMedia.map(stableMediaKey), [storedMedia])
   const [hideImages, setHideImages] = useLocal('hide-images', false)
   const [youtubeCovers, setYoutubeCovers] = useLocal('youtube-covers', true, false)
-  const [animateGif, setAnimateGif] = useLocal('animate-gif', true)
   const [undoMedia, setUndoMedia] = useState<string[]>([])
   const [visitedLibrary, setVisitedLibrary] = useState(false)
   const [choosingDraft, chooseDraft] = useState(false)
@@ -439,6 +439,7 @@ export function App() {
     }
     setTabs(items => items.filter(item => tabKey(item) !== key))
     if (tab.editor) return
+    if (composer.picker?.key===key || key===shownActive && composer.picker?.key===auxKey) composer.setPicker(undefined)
     setPreload(items => items.filter(item => item !== key))
     setClosed(items => [tab, ...items.filter(item => tabKey(item) !== key)].slice(0, 12))
     consumeJump(key)
@@ -449,6 +450,9 @@ export function App() {
     const { remaining, closed: removed } = closeTabsBatch(ordered, referenceKey, mode, unread)
     if (!removed.length || !confirmCloseEditors(removed)) return
     const removedKeys = new Set(removed.map(tabKey))
+    if (composer.picker && (removedKeys.has(composer.picker.key) || removedKeys.has(shownActive) && composer.picker.key===auxKey)) {
+      composer.setPicker(undefined)
+    }
     if (removedKeys.has(shownActive)) {
       const keep = remaining.find(tab => tabKey(tab) === referenceKey) ?? remaining[0]
       setActive(keep ? tabKey(keep) : '')

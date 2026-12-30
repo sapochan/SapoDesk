@@ -104,7 +104,7 @@ function pump() {
   }
 }
 
-function Still({ src, failure }: { src: string; failure: () => void }) {
+export function Still({ src, failure, lazy }: { src: string; failure: () => void; lazy?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const node = canvas.current!
@@ -132,14 +132,18 @@ function Still({ src, failure }: { src: string; failure: () => void }) {
       img.onerror = () => { failure(); finish() }
       img.src = src
     }
-    waiting.add(decode)
-    pump()
-    return () => { waiting.delete(decode); finish() }
-  }, [src])
-  return <canvas aria-label="GIF pausado" ref={canvas} />
+    const queue = () => { waiting.add(decode); pump() }
+    const observer = lazy && new IntersectionObserver(([entry])=>{
+      if (entry.isIntersecting) { observer && observer.disconnect(); queue() }
+    }, {root: node.closest('.picker-grid'), rootMargin:'120px'})
+    if (observer) observer.observe(node)
+    else queue()
+    return () => { if (observer) observer.disconnect(); waiting.delete(decode); finish() }
+  }, [src,lazy])
+  return <canvas aria-label={lazy ? 'Miniatura' : 'GIF pausado'} ref={canvas} />
 }
 
-function Thumbnail({ row, animate }: { row: Entry; animate: boolean }) {
+export function Thumbnail({ row, animate }: { row: Entry; animate: boolean }) {
   const [invalid, fail] = useState(false)
   const kind = category(row)
   if (row.directory) return <Icon name="rail-media" />
