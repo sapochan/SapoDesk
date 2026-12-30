@@ -35,7 +35,7 @@ button { border: 0; border-radius: 5px; background: transparent; cursor: pointer
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .42; cursor: default; }
 :focus { outline: none; }
-:where(:root:not([data-pointer-focus])) :focus {
+:where(:root:not([data-pointer-focus])) :focus-visible {
   outline: 2px solid light-dark(#626872, #a2a8b1);
   outline-offset: -2px;
 }
