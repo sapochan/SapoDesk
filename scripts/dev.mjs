@@ -2,9 +2,20 @@ import { spawn } from 'node:child_process'
 import electron from 'electron'
 import { createServer } from 'vite'
 
-const server = await createServer()
+const benchmark = process.argv.includes('--benchmark')
+const server = await createServer(benchmark ? {
+  plugins: [{
+    name: 'benchmark-react',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.includes('/src/renderer/') || !id.endsWith('.tsx')) return
+      return source.replace(/function (App|Catalog|ThreadPosts|Media|Comment)\([\s\S]*?\) \{/g,
+        (match, name) => match + ' window.countRender?.("' + name + '");')
+    },
+  }],
+} : undefined)
 await server.listen()
-const child = spawn(electron, ['.', '--vite-dev', '--vite-port=' + server.config.server.port], { stdio: 'inherit' })
+const child = spawn(electron, [benchmark ? 'tests/electron-perf.cjs' : '.', '--vite-dev', '--vite-port=' + server.config.server.port], { stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => child.kill(signal))
 }

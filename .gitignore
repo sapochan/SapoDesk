@@ -16,3 +16,12 @@
 /temp/
 /sessions/
 /user-data/
+
+# Private presentation, recordings and handoff notes
+/scripts/demo/
+/tests/demo-controls.cjs
+/tests/images-gallery.cjs
+/docs/local/
+/docs/transferencia/AGENTS.md
+/docs/transferencia/IMPORTACAO.md
+/docs/transferencia/README.md

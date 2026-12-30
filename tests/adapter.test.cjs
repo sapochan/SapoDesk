@@ -30,7 +30,8 @@ test('tópico com OP separado, respostas ordenadas e citações seguras', () => 
   assert.equal(result.op.attachments.length, 2)
   assert.deepEqual(result.replies.map(post => post.id), [102, 103])
   assert.equal(result.op.comment.map(part => part.text).join(''), 'Olá\n>>102')
-  assert.deepEqual(result.op.comment.find(part => part.quote)?.quote, { board: 'pc', threadId: 100, postId: 102 })
+  assert.equal(result.op.comment.some(part => part.quote), false)
+  assert.deepEqual(result.replies[0].comment[0].quote, { board: 'pc', threadId: 100, postId: 100 })
   assert.deepEqual(result.replies[1].comment[0].quote, { board: 'clô', threadId: 40, postId: 42 })
   assert.equal(result.replies[1].comment.at(-1).quote, undefined)
 })
@@ -129,7 +130,7 @@ test('respeita Retry-After em todas as leituras após limite do servidor', async
 
 test('conserva formatação nativa sem transportar HTML ou atributos ativos', () => {
   const { commentParts } = require('../dist-electron/electron/html.js')
-  const result = commentParts('<b onclick="alert(1)">negrito <em>e itálico</em></b><br><span class="spoiler">segredo</span><svg><script>alert(1)</script></svg>', 'https://1500chan.org/pc/res/1.html', { board: 'pc', threadId: 1 })
+  const result = commentParts('<b onclick="alert(1)">negrito <em>e itálico</em></b><br><span class="spoiler">segredo</span><svg><script>alert(1)</script></svg>', 'https://1500chan.org/pc/res/1.html')
   assert.deepEqual(result, [
     { text: 'negrito ', styles: ['bold'] },
     { text: 'e itálico', styles: ['bold', 'italic'] },
@@ -445,7 +446,7 @@ test('confirma restauração via mídia real do catálogo quando o bloqueio inic
     async openVerificationWindow() {
       return { isOpen: () => true, focus() {}, close() {} }
     },
-    onRestored() { media.resetVerification(); adapter.resetCooldown() },
+    onRestored() { media.resetVerification() },
     onEvent() {},
   })
 
@@ -686,7 +687,7 @@ const pageJson = {
   threads: [
     { posts: [
       { no: 200, resto: 0, sub: 'Primeiro', com: '<b>OP</b> completo', time: 1710000000, tim: '17100000001', ext: '.png', filename: 'a', fsize: 10, w: 10, h: 10, tn_w: 5, tn_h: 5, omitted_posts: 7, omitted_images: 1 },
-      { no: 205, resto: 200, com: '&gt;&gt;200 recente', time: 1710000100 },
+      { no: 205, resto: 200, com: '<a href="/pc/res/200.html#200">&gt;&gt;200</a> recente', time: 1710000100 },
       { no: 206, resto: 200, com: 'outra', time: 1710000200, tim: '17100002', ext: '.jpg', filename: 'b' },
     ] },
     { posts: [{ no: 150, resto: 0, com: 'sem omitidas informadas', time: 1709000000 }] },
@@ -701,6 +702,8 @@ test('página nativa da board: prévia real com OP, respostas recentes, omitidas
   assert.deepEqual(result.threads.map(item => item.thread.id), [200, 150])
   assert.deepEqual(result.threads[0].thread.replies.map(post => post.id), [205, 206])
   assert.equal(result.threads[0].totalReplies, 9) // 7 omitidas + 2 exibidas
+  assert.equal(result.threads[0].omittedImages, 1)
+  assert.equal(result.threads[1].omittedImages, undefined)
   assert.equal(result.threads[1].totalReplies, null) // nunca inferido
   assert.equal(result.threads[0].thread.op.attachments.length, 1)
   assert.equal(result.threads[0].thread.op.comment[0].styles[0], 'bold')
@@ -859,4 +862,16 @@ test('cores de IDs reproduzem as amostras oficiais do índice /pc/ e a exceção
     ['STAFF', undefined, '#fff'],
   ]
   for (const [id, backgroundColor, color] of examples) assert.deepEqual(authorIdColors(id), { backgroundColor, color })
+})
+
+test('a consulta do formulário separa nova publicação, resposta e board mesmo após redirecionamento', async () => {
+  const { createPosting } = require('../dist-electron/electron/posting.js')
+  const target = { board: 'teste', threadId: 5188 }
+  const form = '<form name="post" action="/post.php"><input type=hidden name=board value=teste>' +
+    '<input type=hidden name=thread value=5188><input type=checkbox name=sage></form>'
+  const posting = createPosting('', {}, async () => new Response(form), () => assert.fail('Janela inesperada'))
+  assert.deepEqual((await posting.options(target)).email, ['sage'])
+  await assert.rejects(posting.options({ board: 'teste' }), /destino/)
+  await assert.rejects(posting.options({ board: 'pc', threadId: 5188 }), /destino/)
+  await assert.rejects(posting.options({ board: 'teste', threadId: 9225 }), /destino/)
 })

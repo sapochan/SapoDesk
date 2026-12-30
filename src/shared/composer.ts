@@ -36,6 +36,8 @@ export interface Draft {
 export interface PostingTarget { board: string; threadId?: number }
 
 export interface FormOptions {
+  subject?: boolean
+  subjectLimit?: number
   email: string[]
   flags: { value: string; label: string }[]
   spoiler: boolean
@@ -98,6 +100,7 @@ export function draftWithFormOptions(draft: Draft, options?: FormOptions): Draft
   if (!options) return draft
   return {
     ...draft,
+    subject: options.subject === false ? '' : draft.subject,
     email: options.email.includes(draft.email) ? draft.email : '',
     flag: options.flags.some(flag => flag.value === draft.flag) ? draft.flag : '',
     noCountry: options.noCountry ? draft.noCountry : undefined,

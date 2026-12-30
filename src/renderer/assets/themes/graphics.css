@@ -1,0 +1,63 @@
+@scope (:root) to (:scope:not([data-entire]) :is(.catalog-pane, .toolbar, .composer-inline, .composer-float)) {
+/* Recursos locais de cada folha. A imagem só é usada pelo tema ativo. */
+:scope[data-theme=yot] { --wall: url(./fade-blue.png) repeat-x center top; }
+:scope[data-theme=yotsuba] { --wall: url(./fade-yotsuba.png) repeat-x center top; }
+:scope[data-theme=miku] { --wall: url(./fade-miku.png) repeat-x center top; }
+:scope[data-theme=cafe_natalino] {
+  --wall: url(./vinheta.png) right top no-repeat, url(./fundo_natal.png);
+  --post-shadow: inset 0 1px #d2d8bb, 0 0 5px #0002;
+  --op-opacity: 78%;
+}
+:scope[data-theme=cafe_natalino] .post:not(.original-post, .author-highlight) { background: rgba(149,177,149,.5); }
+:scope[data-theme=cafe_natalino] .quote-preview { --texture: linear-gradient(#95b19580, #95b19580), url(./cafe-0.jpg); }
+:scope[data-theme=cafe_natalino] :is(.media-button:has(> img:not(.original-image)), .catalog-media:has(img), .youtube-post:has(img))::before {
+  content: ""; position: absolute; pointer-events: none; z-index: 1; inset: 0 auto auto 0;
+  width: min(27%, 53px); aspect-ratio: 66/69; background: url(./gorro.png) left top / contain no-repeat;
+}
+:scope[data-theme=cloaca] { --wall: url(./top.png) repeat-x center top; --texture: url(./reply.png); --op-opacity: 65%; }
+:scope[data-theme=dogola] { --wall: url(./fundo_dogola.jpg); --post-shadow: 0 0 10px black; --op-opacity: 75%; }
+:scope[data-theme=favela] { --wall: url(./favela.jpg); }
+:scope[data-theme=jungle] {
+  --wall: url(./jungle_bg1.png) repeat-x, url(./jungle_bg.png);
+  --texture: url(./jungle_td.png); --op-opacity: 78%;
+}
+:scope[data-theme=jungle] .post.author-highlight { background-image: url(./jungle_td2.png); }
+:scope[data-theme="27chan"] { --wall: url(./27chan_fundo1.gif) top center repeat-x, url(./27chan_fundo2.gif) top center; }
+:scope[data-theme=magali] { --wall: url(./melancia.png) center top; --op-opacity: 75%; }
+:scope:is([data-theme=vhs], [data-theme=vhs_sem_glitch]) { --wall: url(./fundo_vhs.png); --op-opacity: 85%; }
+:scope[data-theme=vhs] :is(.post, .card, .quote-preview) {
+  --texture: url(./scanline.png);
+  text-shadow: .65px 0 #ff405e99, -.65px 0 #50eeff99;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :scope[data-theme=vhs] :is(.panel:not([hidden]), .catalog-pane-scroll, .quote-preview) {
+    --wall: url(./scanline.png), url(./fundo_vhs.png);
+    animation: scanlines 2s linear infinite;
+  }
+}
+@keyframes scanlines { to { background-position: -32px -32px, 0 0; } }
+:scope[data-theme=realchan_escuro] { --wall: url(./realchan.png) center top; --post-shadow: 12px 12px 20px #0007; --op-opacity: 85%; }
+:scope[data-theme=patriota] { --wall: url(./bandeira.png) center no-repeat, url(./fundo.png) center; --op-opacity: 85%; }
+:scope:is([data-theme=patriota], [data-theme=jungle], [data-theme="27chan"], [data-theme^=vhs]) { --post-shadow: 0 2px 3px #0006; }
+:scope[data-theme=tchan2] {
+  --wall: url(./fundo_tchan.png); --texture: url(./tchan_star.png) no-repeat 99% 2%;
+  --post-shadow: 2px 2px 1px #120c0d;
+}
+:scope[data-theme="77chan"] { --wall: url(./77chan_bg2.jpg); --texture: url(./77chan_bg3.jpg); }
+:scope[data-theme="55chan"] .post:not(.original-post) .post-meta::before { content: ">>"; color: var(--muted); }
+:scope[data-theme=dragonite] { --wall: url(./dragonite_bg.gif) right 12% center / 200px no-repeat; --op-opacity: 75%; }
+:scope[data-theme=tropicalchan] { --wall: url(./tropical_bg.png); }
+:scope[data-theme=steam_neon] { --wall: url(./steam_neon_fundo.png) center top no-repeat; --op-opacity: 80%; }
+:scope[data-theme=confraria] {
+  --wall: url(./confraria_hatstand.png) 75% bottom no-repeat, url(./confraria_foot.png) center bottom repeat-x, url(./confraria_bg.png);
+  --op-opacity: 85%;
+}
+:scope[data-theme=terminal2] :is(.post, .quote-preview, .card) { border-style: dashed; }
+:scope[data-theme=terminal2] .card { border-width: 1px; }
+:scope[data-theme=terminal2] :is(.post, .quote-preview, .card) .text-link { text-decoration: underline; }
+:scope[data-theme=dark_roach] { --wall: url(./dark_roach_top.png) top repeat-x, url(./dark_roach_bg.png) right bottom no-repeat; }
+:scope[data-theme=ferus] .post:not(.original-post) { border-width: 2px; }
+:scope[data-theme=gentoochan] { --wall: url(./gentoo.gif); }
+:scope[data-theme=ricechan] { --post-shadow: 0 0 6px #0008; }
+
+}

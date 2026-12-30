@@ -5,10 +5,10 @@ Revisão de transferência v1 · 11/12/2026. Os IDs abaixo são estáveis (não 
 ## F-SES — Sessão e verificação legítima (adição posterior à rev. 3)
 
 - Uma única sessão persistente `persist:1500chan` para descoberta, catálogos, fios, miniaturas, originais, formulários e janela oficial. A raiz pode permitir navegação limitada sem sessão liberada; o acesso direto a uma board pode apresentar a máscara. **Sucesso de leitura ou HTTP 200 não comprova acesso pleno a mídias.** Distinguir arquivo válido de HTML de verificação mesmo com 200; separar 404 genuíno, falha de rede e restrição.
-- O usuário quer que o app cuide do ciclo de sessão desde a inicialização e durante a navegação, inclusive instalação limpa, cookies apagados e expiração. Reutilizar a sessão válida, detectar restrição e apresentar automaticamente uma única janela oficial quando necessário. O usuário responde ao desafio oficial; não automatizar suas respostas, não contornar controles, não importar/injetar cookies nem simular conclusão. Não exigir que o usuário descubra o fluxo clicando em uma imagem quebrada.
+- O usuário quer que o app cuide do ciclo de sessão desde a inicialização e durante a navegação, inclusive instalação limpa, cookies apagados e expiração. Reutilizar a sessão válida, detectar restrição e apresentar automaticamente uma única janela oficial quando necessário. O usuário conclui as etapas que o site exigir; não automatizar suas respostas, não contornar controles, não importar/injetar cookies nem simular conclusão. Não exigir que o usuário descubra o fluxo clicando em uma imagem quebrada.
 - Reconhecer liberação legítima pela mudança observável de acesso e revalidar os recursos bloqueados; recuperar miniaturas e originais automaticamente, sem perder estado de leitura ou rascunhos. Cookie alterado é um sinal, não prova suficiente isoladamente. Evitar janelas duplicadas, loops, retries em massa e reabertura imediata se o usuário cancelar; permitir retomada deliberada.
 - Sessão ainda válida: acesso direto, inclusive após reinício. Máscara desativada pelo site: nenhuma verificação artificial. Se voltar a ser exigida, apresentar o fluxo oficial novamente. Não repetir o desafio a cada inicialização sem necessidade. Manter fallback de verificação manual e preservar isolamento de rede e segurança.
-- Máscara específica do 1500chan: falsa página `Not Found` com formulário de verificação, questão aritmética e campo de texto; não confundir com CAPTCHA de imagem genérico. Usar a página oficial, sem reconstruir ou resolver o desafio. A implementação centralizada continua pendente (S-SES em STATUS).
+- Máscara específica do 1500chan: falsa página `Not Found` com formulário de verificação, questão aritmética e campo de texto; não confundir com CAPTCHA de imagem genérico. Usar a página oficial, sem reconstruir ou resolver o desafio. S-SES em STATUS registra a implementação centralizada. Segundo o usuário, a equação pode aparecer sem exigir resolução. Confirmar a liberação observável da mídia.
 
 ## F-NAV — Navegação, catálogo e identidade das boards
 
@@ -18,8 +18,12 @@ Catálogo: busca por título e texto, ordenação por atividade/respostas/mídia
 
 Abas internas de board/fio: abrir, fechar, fixar, reordenar, reabrir fechada, restaurar sessão, persistir scroll e leitura, detectar fio já aberto por identidade chan/board/fio e focá-lo; menu fechar outras/à direita/lidas/não fixadas, preservar fixadas salvo ação explícita. Split view de dois fios, favoritos de boards/fios/posts, histórico de visita e atalhos configuráveis permanecem no escopo. A abertura de outra board no catálogo lateral não deve substituir o fio principal. Ver F-UI e F-OVR.
 
-No R-042B, a rail e **Todas** abrem a board no leitor principal. O seletor contextual **Board / Catálogo** alterna entre a página tradicional, com OPs completos, respostas recentes e paginação nativa, e o catálogo principal em grade ou lista. Cada board mantém a visualização e a posição de leitura por página ou catálogo. O catálogo lateral tem seleção, apresentação e rolagem próprias, com requisições e cache de catálogo compartilhados por board.
+Na revisão do R-042B, a rail e **Explorar boards** abrem a board no leitor principal. O seletor contextual **Board / Catálogo** alterna entre a página tradicional, com OPs completos, respostas recentes e paginação nativa, e o catálogo principal em grade ou lista. Cada board mantém a visualização e a posição de leitura por página ou catálogo. O catálogo lateral tem seleção, apresentação e rolagem próprias, com requisições e cache de catálogo compartilhados por board.
 
+
+Na Board, o OP oferece [Responder]. A área de omitidas permite expandir, recolher, alternar Últimos 50 e Todas e abrir o fio em aba. Cada fio mantém seu recorte. Uma referência visível salta localmente. As demais levam ao leitor na posição indicada. O recorte não consome pendências do leitor.
+
+Em D.4, “Ver fio completo” é o acesso único abaixo do OP. Oferecer Últimos 50 apenas se houver mais de 50 respostas ou se o total for incerto. A expansão e o recorte aproveitam as miniaturas proporcionais do leitor até 255 px e texto ao lado quando couber. A apresentação compacta e as prévias mantêm seus limites.
 
 ## F-PUB — Publicação direta e histórico próprio
 
@@ -28,6 +32,7 @@ No R-042B, a rail e **Todas** abrem a board no leitor principal. O seletor conte
 - Manter a revisão oficial existente como fallback caso a publicação direta legítima não seja viável. Não prometer sucesso se o servidor não confirmar.
 - Evitar envios duplicados; bloquear ações concorrentes da mesma submissão e não repetir automaticamente um resultado incerto.
 - Limpar o rascunho apenas após confirmação inequívoca, registrar o post próprio, atualizar o fio e navegar à publicação. Em falhas, preservar texto, opções e anexos.
+- Exceção da Board em R-042D.3. Resposta confirmada atualiza a leitura sem abrir o fio ou trocar a aba atual. Na falta do fio na página, indicar a ausência e preservar o rascunho sem inferir exclusão.
 - Preservar criação de fios e respostas, com regras e limites específicos de cada board. Não fixar universalmente números ou formatos de anexos; consultar as capacidades do formulário oficial.
 
 Histórico pessoal: registrar somente publicações confirmadas (criação/resposta, IDs distintos de fio e post, data e trecho), marcador “Você”, destacar quotes próprios, busca e navegação ao post. Histórico de texto pessoal separado do histórico de visitas; falha/incerteza não vira sucesso. Exibir erros reais do servidor e progresso quando disponível.
@@ -46,11 +51,15 @@ Centralizar o compositor fixo na área de conteúdo, com largura máxima confort
 
 O compositor flutuante (Resposta rápida) é contextual, não um painel sempre aberto. **Não abrir automaticamente uma janela vazia** ao navegar ou rolar. A ação explícita Responder pode abrir um compositor vazio para começar a escrever; quotar, digitar ou anexar são interações que justificam a resposta rápida. Quando o formulário principal estiver visível, ocultar o flutuante; ao sair da região, restaurá-lo apenas se houver conteúdo no rascunho e ele não tiver sido minimizado/fechado deliberadamente. Ocultar após publicação confirmada ou esvaziamento; fechar/minimizar não apaga o rascunho. As duas apresentações compartilham exatamente o mesmo estado.
 
+Na Board, usar o mesmo rascunho do leitor por board e fio. Manter separados texto, anexos e opções de outras respostas e da criação. Cada editor acompanha somente o seu destino.
+
+Em painel estreito, reservar a parte inferior para a resposta e manter as setas de navegação livres. Ao ampliar, recuperar a geometria flutuante escolhida. Com dois anexos, aproveitar o espaço disponível quando a altura ainda for automática. Cada ação deliberada de citação insere sua própria referência.
+
 Memorizar posição **e largura/altura** escolhidas ao arrastar/redimensionar, inclusive entre fios, boards e reinícios. Não restaurar dimensões padrão em cada abertura. Ajustar apenas quando a área disponível mudar e a janela ficaria inacessível (monitor, escala, painéis, janela estreita). Aproximadamente 340 × 320 px foi a referência inicial da captura redimensionada pelo usuário, não uma imposição sobre sua preferência persistida.
 
 Preservar rascunhos independentes por fio e por criação de fio, opções de publicação, anexos, nomes de arquivos, histórico de textos próprios, snippets/copypastas, atalhos customizáveis, inserção na posição do cursor, seleção de arquivos, arrastar/soltar, colagem e verificação ortográfica opcional.
 
-Preservar criação de fio recolhível no topo do catálogo e resposta embutida no topo do fio, conforme fase 04; adaptar ao layout aprovado sem duplicar estado. Assunto e comentário de acordo com formulário da board. Rascunhos persistentes com autosave, inclusive texto, assunto, quotes, opções, anexos e nomes entre abas e reinícios. Biblioteca pesquisável de copypastas (criar/editar/excluir/inserir), snippets, expansão de abreviações. Contador de caracteres pertence ao pacote 04; confirmar implementação. Opções secundárias em reticências.
+Preservar criação de fio recolhível no topo do catálogo e resposta embutida no topo do fio, conforme fase 04; adaptar ao layout aprovado sem duplicar estado. Título opcional sobre a barra de formatação, conforme o controle de assunto da board. Rascunhos persistentes com autosave, inclusive texto, assunto, quotes, opções, anexos e nomes entre abas e reinícios. Biblioteca pesquisável de copypastas (criar/editar/excluir/inserir), snippets, expansão de abreviações. Contador de caracteres pertence ao pacote 04; confirmar implementação. Em R-042H.1 os ajustes do post incluem a senha de exclusão. URL direta integra a barra de anexos.
 
 
 ## F-OPT — Sage, spoiler e Estadobolas
@@ -75,7 +84,11 @@ Regras de formatação personalizadas incluem prefixo, sufixo, comportamento mul
 
 ## F-QUO — Citação e greentext (interação nativa)
 
+Extensão de leitura em R-042D.4.1. Uma âncora HTTP(S) externa legítima abre no navegador padrão somente por gesto explícito. Manter rótulo, destino consultável e seleção. Citações internas continuam na aplicação. Não inferir links de sequências numéricas.
+
 Clicar no número do post deve inserir a citação no compositor, sem botão extra. Se houver seleção de texto pertencente ao post clicado, acrescentar o trecho como greentext, com um `>` por linha.
+
+No HTML recebido, preservar texto sem âncora, inclusive `>>123` verde. A árvore, os backlinks, as prévias e os avisos usam o destino do link oficial. A apresentação parcial ou a ocultação de um post não desfazem a relação. A prévia de escrita pode interpretar as marcações digitadas.
 
 Sem seleção:
 
@@ -112,6 +125,8 @@ Contrato observado no relatório 04.2 e teste de fixture: maior referência ante
 
 ## F-MEDIA — Mídias reais e miniaturas (prioridade crítica)
 
+Em R-042D.4.1, a caixa da miniatura na leitura acompanha o botão até 255 px. No fluxo lateral, deixar de 12 a 16 px até o comentário. Com largura insuficiente, posicionar o texto abaixo. Preservar legenda, menu e download.
+
 Problemas observados anteriormente (ver S-TRANS e S-SES em STATUS): miniaturas ausentes em posts e catálogos; originais não expandem; mensagem “Original indisponível”. Investigar causa real, não apenas trocar a mensagem.
 
 - Conferir JSON/HTML e anexos principais/`extra_files`, URLs oficiais, sufixos de arquivos múltiplos, extensões, codificação, formatos, spoilers, embeds, arquivos removidos e consistência de cache.
@@ -121,14 +136,18 @@ Problemas observados anteriormente (ver S-TRANS e S-SES em STATUS): miniaturas a
 - Clicar na miniatura expande inline; clicar na imagem expandida recolhe. Permitir várias imagens expandidas simultaneamente, sem perder posição de leitura, respeitando proporção e largura disponível. Carregar originais sob demanda; não exigir botão de expansão separado quando há miniatura.
 - Corrigir miniaturas do catálogo, preservar ordenação, filtros, tamanhos e navegação. Ajustar espaços vazios sem alterar a ordem do usuário.
 
-Complementos: chave de animação automática de GIFs (manter reprodução manual); não iniciar vídeo automaticamente, respeitar mídia ocultada. Suportar seeking e Range em vídeos quando servidor oferece, não manter vários players ativos sem necessidade. Consultar F-SES antes de modificar transporte.
+Complementos de R-042D. A chave de animação de GIFs preserva a reprodução manual. Um clique na miniatura do vídeo nativo deve expandir e iniciar a reprodução, inclusive MP4 e WebM. Manter volume, silêncio, pausa, busca temporal, tela cheia e controles nativos. Recolher interrompe vídeo e áudio. Se o início for recusado, permitir reprodução manual. Leitura, rolagem, hover, atualização ou retorno de acesso não disparam reprodução. O player já aberto conserva posição e estado durante atualizações do fio. Respeitar mídia ocultada e manter F-EMB separado. Suportar seeking e Range em vídeos quando servidor oferece, não manter vários players ativos sem necessidade. Consultar F-SES antes de modificar transporte.
 
 
 ## F-ATT — Informações e ações dos anexos
 
 Mostrar, quando disponíveis, nome original completo, nome armazenado no servidor, tamanho, dimensões originais, extensão/formato, duração de áudio/vídeo, hash disponível e spoiler. Não inventar metadados. Nome, tamanho e dimensões ficam diretamente acessíveis; dados secundários podem ficar em detalhes contextuais.
 
+Em D.1, mostrar Arquivo, esconder, nome no servidor e metadados com nome original quando distinto. Usar a largura do post para um anexo, manter acesso ao nome completo e separar o clique de download no nome da expansão na miniatura. As reticências mantêm Salvar como e as demais ações.
+
 Ações por anexo: copiar nome e URL, abrir original, salvar com nome original, salvar na `/b/ folder` quando configurada (ações comuns de download seguem F-DOWN), reutilizar no compositor, ocultar/restaurar individualmente, ocultar todos os anexos do post, pesquisa reversa nativa quando disponível. Não transmitir mídia a terceiros automaticamente. Anexos múltiplos devem permanecer organizados e individualmente identificáveis.
+
+Em R-042H.1 as reticências do anexo ficam após o nome de saída. Duplo clique renomeia e a dica exibe o nome completo. Dados abaixo do nome, seleção e renomeação em lote, arraste entre arquivos para formulários compatíveis e editor em aba própria.
 
 Anexos de saída: múltiplos até o limite da board, seletor nativo, arrastar/soltar, colar imagem, importar URL, reutilizar, reordenar, excluir individualmente, validar formatos/tamanhos; áudio/documentos quando permitidos. Mostrar formatos suportados e limites reais do formulário.
 
@@ -142,11 +161,13 @@ A prévia deve mostrar **a cópia efetivamente destinada à publicação**, incl
 
 ## F-LIB — Pasta de mídia (`/b/ folder`)
 
-**Decisão mais recente: seletor nativo por padrão; `/b/ folder` opcional.** Não transformar a seção em um explorador universal. Em Configurações → Anexos e mídias, permitir escolher “Explorador nativo do sistema” ou “/b/ folder integrada”; no segundo caso, selecionar um diretório existente. Separar pasta configurada da preferência de abertura, de modo que o usuário possa manter a pasta e preferir o seletor nativo. O botão Anexar usa o modo escolhido. Com a pasta integrada, oferecer acesso alternativo ao seletor nativo no menu contextual. Sem pasta configurada, ocultar seu atalho na navbar e ações específicas sem destino válido; anexar/salvar por diálogos nativos continua disponível. Não criar automaticamente `/b/ folder`, nem cadastrar Downloads, Imagens, Vídeos, Documentos, Área de trabalho ou pasta pessoal. Não mover arquivos para uma biblioteca obrigatória. Não indexar todos os diretórios do usuário.
+Atualização R-042E.1 em [04.2-auditoria-folder](../04.2-auditoria-folder.md). No gerenciador, a seleção do painel ativo governa os comandos. Arquivos externos só entram por cópia. Um resultado incerto pede conferência antes de repetir. O diário só reconcilia referências na raiz identificada. A recuperação não repete mutações de disco.
+
+**Decisão mais recente: seletor nativo por padrão; `/b/ folder` opcional.** Não transformar a seção em um explorador universal. Em Configurações → Anexos e mídias, permitir escolher “Explorador nativo do sistema” ou “/b/ folder integrada”; no segundo caso, selecionar um diretório existente. Separar pasta configurada da preferência de abertura, de modo que o usuário possa manter a pasta e preferir o seletor nativo. O botão Anexar usa o modo escolhido. Em R-042H.1, a ação adjacente oferece a outra origem. O seletor compacto lembra a subpasta, filtra por nome e permite seleção múltipla, edição e abertura do gerenciador. Sem pasta, o seletor oferece configurar uma raiz. O atalho da navbar permanece oculto até a configuração, e anexar/salvar por diálogos nativos continua disponível. Não criar automaticamente `/b/ folder`, nem cadastrar Downloads, Imagens, Vídeos, Documentos, Área de trabalho ou pasta pessoal. Não mover arquivos para uma biblioteca obrigatória. Não indexar todos os diretórios do usuário.
 
 **Galeria da pasta configurada:** botões discretos `−` e `+` para miniaturas, pesquisa, ordenação e filtros convencionais de explorador (tipo/formato, nome, tamanho, datas; resolução quando disponível). Preservar o tamanho escolhido, ordem, filtros/modo de visualização e pasta aberta. Navegação por subpastas e seleção múltipla; prévia com Espaço é complemento de usabilidade proposto e compatível com o escopo, não condição para anexar. Evitar grades de controles permanentes. As funcionalidades anteriormente aprovadas de tags, uso recente/frequência e similaridade continuam limitadas à pasta configurada. Coleções virtuais, múltiplas raízes indexadas e clonagem de um gerenciador de arquivos não entram automaticamente.
 
-Ajustar o seletor e a visibilidade da navbar na 04.2; completar ferramentas avançadas da galeria na 07.
+**R-042E na 04.2.** O usuário autorizou um gerenciador clássico dentro da única raiz escolhida. Incluir árvore, dois painéis quando couberem, modos de miniaturas e detalhes, seleção múltipla, busca recursiva sob demanda, operações em lote com conflitos, cancelamento e histórico reversível. Delete depende da lixeira do sistema. Importar por cópia a partir do seletor ou gesto nativo e anexar uma cópia ao rascunho identificado. Preservar a organização e os originais em caso de dúvida. A [matriz da entrega](../04.2-folder.md) delimita as comprovações e os complementos que permanecem na 07.
 
 Permitir clicar nas miniaturas locais para visualizar imagem inteira, GIF ou vídeo, com zoom, ajuste à janela, navegação por setas, Escape, nome completo e metadados. Inspeção não deve anexar involuntariamente o arquivo: ação explícita de anexar ou selecionar em lote. Preservar diretório, seleção e scroll ao fechar o visualizador. Reutilizar componentes de mídia quando possível.
 
@@ -156,6 +177,8 @@ A biblioteca é totalmente opcional; explicar no primeiro uso/configurações qu
 
 
 ## F-EMB — Embeds nativos — novo requisito
+
+Em R-042D.4.1, carregar automaticamente a capa de vídeo YouTube reconhecido perto da área visível nas superfícies de leitura, catálogos e contextos com miniatura. Respeitar ocultação, spoiler e desativação salva. Na ausência da chave, habilitar. A capa não carrega o player. Ver [evidências e privacidade](../04.2-capas-d41.md).
 
 No compositor, usar o seletor simples **Arquivo / Embutir**. No modo Embutir, apresentar somente um campo para colar o link. Sem ícones de YouTube/Vocaroo, seletor de provedor ou painel adicional. Reconhecer automaticamente os formatos aceitos pelo site, incluindo YouTube e Vocaroo, e consultar outros provedores apenas se confirmados.
 
@@ -178,6 +201,8 @@ Controle visível e compacto na barra correspondente, com ativação/desativaç�
 
 Catálogos: atualizar entradas, contagens de respostas/anexos, ordem de bump conforme modo de ordenação, destacar novos fios. Fios: inserir posts incrementalmente, atualizar contadores e árvore sem refresh completo. Em abas de fundo, indicar novidades e respeitar política conservadora de atualização. Preservar scroll, rascunhos, mídias expandidas, filtros, abas e leitura.
 
+Em D.1, fixar a retomada no ID da primeira resposta pendente antes de atualizar a visibilidade. Sinalizar com uma linha acessível de 1 px na cor do contador, no espaço acima da resposta. O contador e o salto continuam avançando. Na primeira visita, só criar a referência após colocar o fio em dia e receber novidade. Retirar ao zerar ou marcar o fio como lido. Recalcular ao reabrir. Não mover a linha para um vizinho quando o destino desaparece nem expor posts ocultos ou ramos recolhidos. Evitar divisórias em árvores que misturem as duas partes da cronologia.
+
 Centralizar as requisições de atualização para evitar concorrência duplicada com Watchlist/notificações/arquivamento. Respeitar `Retry-After`, backoff e falhas transitórias; não deduzir exclusão de uma requisição incompleta ou malsucedida.
 
 
@@ -192,12 +217,14 @@ Substituir por toast discreto no canto inferior direito, sem deslocar conteúdo,
 
 ## F-NOT — Central de Notificações
 
-Página própria na barra lateral, com indicador discreto de não lidas. Objetivo: interações e novidades relevantes, não log de todas as ações do aplicativo.
+R-042D.1 substitui o atalho da rail e os sinos locais por um único sino global na barra de abas. Mostrar contagem de não lidas e painel ancorado de eventos recentes com Todas, Não lidas, Marcar todas como lidas e Ver todas. Abrir preserva pendências. Clicar em evento abre o post exato. Tab permite navegar e Esc fecha com retorno de foco. Fechar também por clique fora. A central completa mantém filtros, detalhes, contexto e ações.
+
+Uma única opção marcada ou desmarcada no rodapé do painel controla os avisos sobre a board ou o fio da aba principal ativa, independentemente do catálogo lateral. Ocultar nas telas sem destino válido.
 
 Tipos:
 
 1. **Quotes aos posts próprios — automático, comportamento fixo.** Não depende de favoritar, ativar sino ou acompanhar manualmente. Identificar posts próprios confirmados pelo histórico do cliente; acompanhar seus fios em segundo plano mesmo após fechar a aba. Citações reconhecíveis em outros fios também podem ser detectadas se esses fios forem efetivamente recebidos pelo cliente, sem prometer busca global.
-2. **Novos posts em fio acompanhado — opcional por fio.** Sino simples na barra do fio/Watchlist. Ativar o sino pode adicionar o fio à Watchlist automaticamente. Desligá-lo silencia notificações de atividade geral, mas não os quotes aos próprios posts.
+2. **Novos posts em fio acompanhado — opcional por fio.** Usar o rodapé do sino global na 04.2. A integração com a Watchlist fica para a fase 08. Desligá-lo silencia notificações de atividade geral, mas não os quotes aos próprios posts.
 3. **Novos fios em board acompanhada — opcional por board**, integrado ao acompanhamento das boards.
 
 Notificação de quote detalhada: board, fio (título ou trecho do OP), horário, número e trecho do post próprio, número e trecho do post que o quotou, miniaturas quando disponíveis (respeitando spoilers e filtros), ação para abrir exatamente a resposta. Se a origem não estiver mais disponível, oferecer cópia capturada quando houver e indicar a indisponibilidade.
@@ -220,10 +247,15 @@ A reversão é aproximada: o servidor envia o resultado da substituição, não 
 
 ## F-UI — Redesenho visual aprovado — referência normativa para 04.2
 
+**Leitura antecipada para 04.2 (D-READ-042D).** Aproximar densidade e familiaridade do vanilla preservando o tema escuro, a estrutura e os controles do SapoDesk. Corpo regular próximo de 14/18 px em Arial ou equivalente, posts ajustados ao conteúdo e limitados para leitura, OP reconhecível, bordas discretas. Distinguir Anônimo, nome, tripcode, data e hora completas com tempo relativo secundário, cápsula de ID nativa, número clicável, quotes, cores de linha e backlinks no cabeçalho com expansão compacta.
+
+Em fios, respeitar o tamanho natural da miniatura, com cerca de 255 px no maior eixo. Ajustar a área clicável ao conteúdo. Posicionar nome e detalhes acima, manter ações no menu e o comentário à direita de uma miniatura quando couber, continuando abaixo. Refluir com o tamanho do painel, árvore, vários anexos e expansão. Preservar escalas compactas das demais visualizações. A personalização de temas continua na fase 09.
+
 O arquivo `docs/referencias-visuais/referencia-original.svg` (também conhecido como `sapodesk-interface-referencia.svg`) contém o mockup aprovado pelo usuário. É referência visual, não captura do aplicativo existente nem código da interface. Reproduzir proporções, densidade, paleta, hierarquia, alinhamento e estilo com fidelidade, adaptando responsivamente às dimensões da janela. **O footer do fio não é fixo.** A decisão posterior da navbar em F-NAV também prevalece sobre o mockup. Não deixar o Codex reinventar a interface, adicionar indicadores permanentes ou trocar a identidade visual por um dashboard. Conteúdo de exemplo do SVG não deve ser hardcoded.
 
 - Três áreas: rail vertical compacta de aproximadamente 64 px; catálogo lateral de aproximadamente 246 px na referência de 1000 px; leitor principal ocupando o restante. Rail e catálogo recolhíveis independentemente; catálogo redimensionável, com preferências e scroll persistidos. Chance é referência de organização, não de cópia integral.
-- Rail: boards fixadas no topo (todas não ocultadas por padrão), código curto `/b/`, imagens/ícones opcionais e indicadores discretos; board ativa evidente, arrastar para ordenar, menu fixar/desafixar/ocultar, botão permanente Todas para acesso a qualquer board não ocultada; seletor do catálogo alternativo. Rolagem independente da lista de boards. Ferramentas no rodapé da rail (favoritos, notificações, acompanhamento, arquivo, mídias quando configuradas, histórico e configurações conforme necessidade), sem duplicar a barra de ações do leitor. O footer não fixo referido pelo usuário é o **do fio**, não a rail.
+- Rail: boards fixadas no topo (seleção inicial conforme D-NAV), código curto `/b/`, imagens/ícones opcionais e indicadores discretos; board ativa evidente, arrastar para ordenar, menu fixar/desafixar/ocultar, grade permanente Explorar boards para acesso a qualquer board não ocultada; seletor do catálogo alternativo. Rolagem independente da lista de boards. Ferramentas com ícones e legendas curtas no rodapé da rail (favoritos, acompanhamento, arquivo, mídias quando configuradas, histórico e configurações conforme necessidade), sem duplicar a barra de ações do leitor. O footer não fixo referido pelo usuário é o **do fio**, não a rail.
+- Em D.1, empilhar a lista com alturas naturais e intervalo constante. Restringir o cálculo de linhas à grade. Na grade principal, mostrar o controle de tamanho junto aos modos quando couber e mantê-lo no menu em painéis estreitos. Preservar ordenação legível, número único por cartão e ações distintas para contador e atualização manual.
 - Catálogo lateral: seletor pesquisável de boards, busca, ordenação e atualização, cards ou lista compacta com miniatura e texto, fio ativo destacado, clique normal e botão do meio conforme convenção de abas, Shift+clique oculta. Selecionar outra board no catálogo não fecha nem substitui o fio atual. Compartilhar dados e requisições entre catálogo/abas.
 - Barra superior: abas internas com título/identificação, seleção, não lidos, fechamento, fixação e reordenação. Um único botão global **Abrir no site**, no canto direito, com destino derivado da página ativa (catálogo, board, fio; arquivo usa URL original se conhecida). Indisponível nas telas sem equivalente remoto. Remover duplicações de “Abrir página oficial” nas barras de páginas; ações específicas de abrir um anexo ou link externo são diferentes e permanecem.
 - Cabeçalho do fio: retorno compacto visível “‹ /board/” à visualização escolhida para a board de origem, separador, título/número; um checkbox rotulado Modo árvore, favorito, atualizar e ação primária Responder. Sem esconder retorno em menu de três pontos; remover o menu se vazio. Ícones convencionais com tooltips. Controles de acompanhamento/autoatualização já aprovados devem permanecer discretos e coerentes, sem duplicar ações.
@@ -235,6 +267,8 @@ O arquivo `docs/referencias-visuais/referencia-original.svg` (também conhecido 
 Paleta de referência: fundo #181b21, rail #12151a, catálogo #1e2229, superfícies #23272f, acento #e9bc77, secundário #929caa. SVG de 1000×610, rail 0–64, catálogo 64–310, barra de abas ~43 px e cabeçalho ~48 px; proporções de referência, não breakpoints fixos. Imagem/ícone de board personalizável conforme modelagem; manter controles mínimos.
 
 
+O botão SapoDesk da rail usa o JPEG fornecido em 36 × 36 px, com corte proporcional e sem movimento. Recolher a barra também oculta o botão.
+
 ## F-PREV — Complementos de abas e prévias recursivas
 
 - Detectar fio já aberto pela identidade do chan/board/fio e focar aba existente em vez de duplicar. Preservar abertura explícita de novas abas quando não houver duplicata. Ações de abas em menu contextual: fechar outras, à direita, lidas, não fixadas; preservar fixadas salvo comando explicitamente direcionado.
@@ -243,6 +277,10 @@ Paleta de referência: fundo #181b21, rail #12151a, catálogo #1e2229, superfíc
 
 
 ## F-ARC — Persistência de posts excluídos
+
+**30/12/2026 · Implementado na 04.2.** A leitura aberta mantém em memória respostas ausentes, com a marca **Apagado** após confirmação integral, horário de detecção, citações e opção de salvar. A marca desaparece no retorno. A retenção após fechar continua restrita às cópias em Salvos.
+
+### Escopo original e possibilidades futuras
 
 Manter cópias locais dos posts efetivamente recebidos e comparar atualizações completas e válidas do fio. Se um post anteriormente conhecido deixar de aparecer de forma confirmada, exibir sua versão local na posição original com indicação discreta “Excluído” e horário em que a ausência foi detectada. Isso não significa saber quem excluiu, por que ou a hora exata. Em lista em árvore, preservar referências e cadeias; posts indisponíveis não devem parecer conteúdo ainda publicado.
 
@@ -278,12 +316,18 @@ Arquivar fio inteiro, post individual, somente texto ou texto e mídias. Atualiz
 
 ## F-SEARCH — Pesquisa integrada de imagens e GIFs
 
+**[R-042H.1](../04.2-ajustes-funcionais.md#r-042h1) · 29/12/2026.** Internet abre no compositor e na resposta rápida. A pesquisa ocorre por Enter ou Buscar. Bing oferece grade local quando possível. As páginas dos mecanismos permanecem acessíveis no navegador isolado. A janela de [R-042H](../04.2-ajustes-funcionais.md#r-042h) é a pesquisa avançada e continua disponível pelas ações da biblioteca. O aplicativo lembra o mecanismo. Consulta e rolagem são temporárias durante a edição em abas. O original é preferido e o uso de miniatura exige confirmação. Os parágrafos seguintes registram o escopo histórico mais amplo.
+
 Pesquisa por texto, seleção de provedores, alternância Imagens/GIFs, histórico, prévia, importação por URL, busca reversa deliberada, seleção múltipla, tamanho de miniaturas, editor e reutilização de mídia de outros posts. Anexar ao rascunho de origem; salvar na /b/ folder quando configurada ou em destino escolhido. **Sem filtros avançados nem ordenação customizada**. Verificar compatibilidade no momento de anexar; oferecer ajuste no editor. Mostrar origem e falhas. Provedores do HTML são ilustrativos: verificar limites, autenticação, custos e uso autorizado. Validar URLs, restringir acesso local involuntário e downloads/tamanhos, nunca enviar arquivos a terceiros sem ação explícita. Carregar originais sob demanda.
 
 Aba interna, possibilidade de destacar em janela, prévia lateral sob demanda, seleção de Imagens/GIFs e provedor, histórico, URL e tamanho de miniaturas. Não confundir com filtros convencionais da biblioteca local. Opções de Google/Bing/DDG/GIPHY/Tenor dos exemplos não são integrações aprovadas/contratadas; preferir alternativas de uso autorizado sem obrigatoriedade de pagamento.
 
 
 ## F-EDIT — Fluxo compartilhado dos editores
+
+**[R-042I.1](../04.2-ajustes-funcionais.md#r-042i1) · 29/12/2026.** F-EDIT mantém as abas independentes aprovadas. Os três editores compartilham comparação, perfis, validação do arquivo e opções de destino. F-IMG acrescenta memes e montagem com camadas. F-VID captura em resolução nativa e converte a seleção diretamente em GIF. F-GIF recebe vídeos, animações ou fotos de tamanhos diferentes, com seleção múltipla, arraste, duplicação e tempos por quadro. A lista histórica abaixo inclui propostas de fases posteriores. O relatório registra o escopo entregue.
+
+**[R-042I](../04.2-ajustes-funcionais.md#r-042i) · 29/12/2026.** F-EDIT, F-IMG, F-VID e F-GIF antecipados na 04.2. Cada edição ocupa uma aba independente da janela principal. A exportação continua em segundo plano e a prévia pausa ao sair da aba. O relatório descreve atalhos, compressão, destinos e limites testados. Os parágrafos seguintes mantêm a modelagem histórica mais ampla.
 
 Aba interna padrão; destacar em janela independente mantendo estado e opção de preferência. Atalho global abre editor vazio. Tesoura no compositor: nenhum anexo abre editor vazio; um abre diretamente; vários abrem popover com miniaturas, nomes, dimensões e tamanho, mais Editar uma nova mídia. Aplicar ao anexo substitui só a cópia de trabalho, mantém ordem e retorna ao rascunho/fio correto preservando texto e demais anexos. Cancelar não altera originais. Se alvo removido, oferecer salvar ou selecionar destino explicitamente; não anexar a outro fio silenciosamente. Editor global salva como, com /b/ folder somente se configurada. Receita não destrutiva, prévia leve e renderização final ao aplicar/exportar. Ferramentas e visual em HTML 02–04; OCR removido do escopo.
 
@@ -301,6 +345,8 @@ Conversão de formato explícita, presets, compressão e comparação; controles
 
 
 ## F-VID — Vídeos e áudio
+
+**30/12/2026 · 04.2.** Estimativa aproximada pelo orçamento de codificação, pela taxa da origem ou pela média proporcional no corte direto. A medida final vem do arquivo exportado. O corte sem recodificação depende de compatibilidade, quadros-chave e validação da duração.
 
 Corte temporal, recorte espacial, resolução, rotação/espelhamento, FPS, velocidade, conversão de formatos, remoção/extração de áudio, extração de quadros, vídeo para GIF, metadados técnicos, prévia, compressão para o limite da board, presets, texto sobreposto e remoção de metadados. Processamento local e limitado; não reter vídeos completos em RAM quando streaming/arquivos temporários são adequados.
 
@@ -384,6 +430,8 @@ Overboard de boards selecionadas, respeitando boards ocultas, filtros, ordenaç�
 
 ## F-THEME — Temas originais e busca nas configurações (aprovados)
 
+**[R-042J](../04.2-ajustes-funcionais.md#r-042j) · 29/12/2026.** A engrenagem global oferece tema com prévia, fonte de 12 a 22 px, animação de GIFs, ocultação de imagens e spoilers, capas do YouTube, atualização independente de fios e catálogos e modo compacto. Aparência compartilha os controles visuais e escolhe a abrangência. Os 32 temas alternativos somam-se ao SapoDesk Dark. Os fundos, as texturas e o mascote estão incluídos no build. A permissão de redistribuição continua pendente de confirmação. A lista histórica abaixo registra a investigação anterior.
+
 Incorporar os estilos clássicos do 1500chan em Aparência, adaptando sua identidade ao DOM React sem executar scripts do vanilla. Preservar o tema padrão escuro do SVG aprovado. O mapa de estilos investigado em `references/1500chan-main.js` contém Yotsuba B (base), mais 31 entradas CSS; o HTML também mostrou estilo sazonal. Arquivos a conferir: `yot.css`, `yotsuba.css`, `caffe3.css`, `cloaca.css`, `dogola.css`, `xchan.css`, `favela.css`, `jungle.css`, `27chan.css`, `magali.css`, `vhs.css`, `vhs_sem_glitch.css`, `realchan_escuro.css`, `patriota.css`, `futaba.css`, `tchan2.css`, `77chan.css`, `55chan.css`, `dragonite.css`, `tropicalchan.css`, `steam_neon.css`, `nigrachan.css`, `confraria.css`, `terminal2.css`, `dark.css`, `dark_roach.css`, `ferus.css`, `gentoochan.css`, `greendark.css`, `photon.css`, `ricechan.css`, `miku.css`, `cafe_natalino.css`. Houve sugestão de baixar para `references/stylesheets/`, sem confirmação de execução. Verificar arquivos disponíveis, licenças e recursos externos antes de uso público. CSS personalizado permanece opção de usuário.
 
 Adicionar busca nas Configurações que encontre preferências por nome/termos relevantes e permita chegar diretamente à seção correspondente, sem criar uma segunda interface de configurações.
@@ -408,6 +456,8 @@ Agendar criação de fio ou resposta por data/hora/temporizador, com conteúdo p
 
 
 ## F-DOWN — Downloads
+
+Na 04.2, clicar em qualquer nome do anexo baixa o original uma vez, sem diálogo. Usar Downloads do sistema até escolher outra pasta. Preferir o nome original seguro, usar o nome do servidor na falta dele, numerar colisões e informar falhas. Salvar como no menu permite escolher destino e cancelar. O gerenciador e os lotes completos permanecem posteriores.
 
 Configurações → Anexos e mídias: escolher pasta padrão ou perguntar onde salvar via explorador nativo. Lote solicita pasta uma vez; independente da /b/ folder. Destino padrão válido salva diretamente; se inválido, informar e pedir outro. Não abrir diálogo extra por mídia quando já há destino. Gerenciador com estado, progresso, falha, abrir pasta após concluir; ações de pausa/retry/limpar concluídos conforme modelagem e suporte real (não apagar arquivos baixados ao limpar lista). Operações explícitas, validar nome/destino, nunca sobrescrever acidentalmente.
 

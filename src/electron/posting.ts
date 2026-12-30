@@ -17,11 +17,17 @@ function text(node: Tree.Node): string {
   return 'value' in node ? node.value : 'childNodes' in node ? node.childNodes.map(text).join(' ') : ''
 }
 
-export function parseFormOptions(html: string): FormOptions {
+export function parseFormOptions(html: string, target?: PostingTarget): FormOptions {
   const form = elements(parse(html)).find(element => element.tagName === 'form' && attr(element, 'name') === 'post'
     && attr(element, 'action') === '/post.php')
   if (!form) throw new Error('O formulário oficial não está disponível. Confira se o site pede verificação.')
   const nodes = elements(form)
+  if (target) {
+    const value = (name: string) => attr(nodes.find(node => attr(node, 'name') === name) ?? form, 'value') ?? ''
+    if (value('board') !== target.board || value('thread') !== String(target.threadId ?? '')) {
+      throw new Error('O formulário oficial não corresponde ao destino do rascunho.')
+    }
+  }
   const control = (name: string) => nodes.find(node => attr(node, 'name') === name && attr(node, 'type') !== 'hidden' && attr(node, 'disabled') === undefined)
   const options = (select?: Tree.Element) => select ? elements(select).filter(node => node.tagName === 'option')
     .map(node => ({ value: attr(node, 'value') ?? text(node).trim(), label: text(node).trim() })) : []
@@ -30,10 +36,15 @@ export function parseFormOptions(html: string): FormOptions {
   const size = /(?:Maximum size per file|Tamanho m[aá]ximo por arquivo)\s*:\s*([\d.,]+)\s*(Ki?B|Mi?B|Gi?B)(?:[^\d]+(\d+)\s*x\s*(\d+))?/i.exec(visible)
   const fileSelectors = nodes.filter(node => attr(node, 'type') === 'file')
   const count = /init_file_selector\(\s*(\d+)\s*\)/.exec(visible)
+  const title = control('subject')
+  const subject = title?.tagName === 'input' && (attr(title, 'type') || 'text').toLowerCase() === 'text'
+    && attr(title, 'readonly') === undefined && attr(title, 'hidden') === undefined
+  const limit = Number(title && attr(title, 'maxlength'))
   const email = control('email')
   const noCountry = control('no_country')
   const flag = nodes.find(node => node.tagName === 'select' && flavor.test(attr(node, 'name') ?? ''))
   return {
+    subject, subjectLimit: subject && Number.isInteger(limit) && limit >= 0 ? Math.min(limit, 100) : undefined,
     email: [...new Set([
       ...(email?.tagName === 'input' && ['text', undefined].includes(attr(email, 'type')) ? ['sage', 'nonoko', 'noko'] : []),
       ...options(email).map(option => option.value).filter(value => /^(?:sage|nonoko|noko)$/.test(value)),
@@ -199,7 +210,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
         onVerification?.(target.board)
         throw new Error('Confira a verificação no site oficial.')
       }
-      return parseFormOptions(html)
+      return parseFormOptions(html, target)
     },
     async review(input: unknown, value: unknown, pass: unknown, remember: unknown, direct = false) {
       const target = verifiedTarget(input)
@@ -262,6 +273,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
                 || (form.elements.namedItem('thread')?.value || '') !== p.thread) return 'formulario'
             const set = (name, value) => {
               const field = form.elements.namedItem(name)
+              if (name === 'subject' && (field?.type !== 'text' || field.readOnly || field.hidden || field.matches(':disabled'))) return !value
               if (!field || field.disabled || field.type === 'hidden' || (field.maxLength >= 0 && typeof value === 'string' && value.length > field.maxLength)) return !value
               if (field.type === 'checkbox') field.checked = !!value
               else {
@@ -341,11 +353,12 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
         if (direct) {
           try {
             const launched = await window.webContents.executeJavaScript(`
-              ((origin, path) => {
+              ((origin, path, board, thread) => {
                 if (location.origin !== origin || location.pathname !== path) return false
                 const form = document.querySelector('form[name=post]')
                 if (!form || !window.jQuery || form.method !== 'post' || new URL(form.action).origin !== origin
-                    || new URL(form.action).pathname !== '/post.php') return false
+                    || new URL(form.action).pathname !== '/post.php' || form.elements.namedItem('board')?.value !== board
+                    || (form.elements.namedItem('thread')?.value || '') !== thread) return false
                 const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
                 if ([...form.querySelectorAll('input[name*="captcha" i], iframe[src*="captcha" i], [class*="captcha" i]')]
                     .some(visible) || !form.checkValidity()) return false
@@ -353,7 +366,7 @@ export function createPosting(dataPath: string, session: Session, fetch: Fetch,
                 if (!submit || !visible(submit)) return false
                 form.requestSubmit(submit)
                 return true
-              })(${JSON.stringify(current.origin)}, ${JSON.stringify(current.pathname)})
+              })(${JSON.stringify(current.origin)}, ${JSON.stringify(current.pathname)}, ${JSON.stringify(payload.board)}, ${JSON.stringify(payload.thread)})
             `, true)
             if (!launched) {
               window.show()

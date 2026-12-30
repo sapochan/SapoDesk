@@ -1,7 +1,8 @@
-import { parseEmbed } from '../shared/embed'
+import { parseEmbed, youtubeId } from '../shared/embed'
 import { parse, parseFragment, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import type { Board, CommentPart, CommentStyle, Quote } from '../shared/domain'
 import { boardCode, postNumber, siteUrl } from '../shared/site'
+import { commentLink } from './comment-links'
 
 const ignoredTags = new Set(['script', 'style', 'iframe', 'template', 'object', 'svg', 'math', 'noscript'])
 
@@ -92,38 +93,36 @@ const nativeTags: Partial<Record<string, CommentStyle>> = {
   strike: 'strike', u: 'underline', code: 'code', pre: 'code', h1: 'heading', h2: 'heading', h3: 'heading',
 }
 const nativeClasses: Partial<Record<string, CommentStyle>> = {
-  spoiler: 'spoiler', quote: 'greentext', unkfunc: 'greentext', heading: 'heading', underline: 'underline',
+  spoiler: 'spoiler', quote: 'greentext', unkfunc: 'greentext', redtext: 'redtext', bluetext: 'bluetext',
+  heading: 'heading', underline: 'underline',
 }
 
-function safeColor(value: string | undefined) {
+export function safeColor(value: string | undefined) {
   const color = value?.trim()
   return color && /^(?:#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|rgb(?:a)?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|black|white|purple|orange|yellow|blue|navy|red|lime|green|aqua|cyan|magenta|pink|teal|fuchsia|gray|grey|silver|maroon|olive)$/i.test(color) ? color : undefined
-}
-
-function safeLink(value: string | undefined, base: string) {
-  if (!value) return
-  try {
-    const url = new URL(value, base)
-    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href
-  } catch { /* Endereço inválido. */ }
 }
 
 export function embeddedMedia(value: string) {
   const direct = parseEmbed(value, true)
   if (direct) return direct
   // O vanilla também usa um contêiner com data-video para o player do YouTube.
-  function read(node: Tree.Node): ReturnType<typeof parseEmbed> {
+  function read(node: Tree.Node, spoiler = false): ReturnType<typeof parseEmbed> {
     if ('tagName' in node) {
-      if (node.tagName === 'iframe') return parseEmbed(attribute(node, 'src') ?? '', true)
+      const classes = (attribute(node, 'class') ?? '').split(/\s+/)
+      spoiler ||= classes.includes('spoiler')
+      if (node.tagName === 'iframe') {
+        const embed = parseEmbed(attribute(node, 'src') ?? '', true)
+        return embed && spoiler ? { ...embed, spoiler } : embed
+      }
       if (ignoredTags.has(node.tagName)) return
-      if ((attribute(node, 'class') ?? '').split(/\s+/).includes('video-container')) {
+      if (classes.includes('video-container')) {
         const id = attribute(node, 'data-video') ?? ''
-        if (/^[\w-]{11}$/.test(id)) return { provider: 'youtube', id }
+        if (youtubeId(id)) return { provider: 'youtube', id, ...(spoiler ? { spoiler } : {}) }
       }
     }
     if ('childNodes' in node) {
       for (const child of node.childNodes) {
-        const embed = read(child)
+        const embed = read(child, spoiler)
         if (embed) return embed
       }
     }
@@ -131,26 +130,13 @@ export function embeddedMedia(value: string) {
   return value.includes('<') ? read(parseFragment(value)) : undefined
 }
 
-export function commentParts(html: string, base: string, local: Omit<Quote, 'postId'>): CommentPart[] {
+// "com" é HTML, inclusive quando contém somente texto. Uma sequência >>123
+// sem âncora não indica uma relação entre posts (nem mesmo em greentext).
+export function commentParts(html: string, base: string): CommentPart[] {
   const parts: CommentPart[] = []
-  type Appearance = Pick<CommentPart, 'color' | 'backgroundColor' | 'href'>
+  type Appearance = Pick<CommentPart, 'color' | 'backgroundColor' | 'href' | 'linkProof' | 'unavailableQuote'>
   function pushText(text: string, styles: CommentStyle[], link?: Quote, appearance: Appearance = {}) {
-    const formatting = { ...(styles.length ? { styles } : {}), ...appearance }
-    if (link) {
-      parts.push({ text, quote: link, ...formatting })
-      return
-    }
-    const pattern = />>(\d+)\b/g
-    let position = 0
-    for (const match of text.matchAll(pattern)) {
-      const index = match.index
-      const postId = Number(match[1])
-      if (!Number.isSafeInteger(postId) || postId <= 0) continue
-      if (position < index) parts.push({ text: text.slice(position, index), ...formatting })
-      parts.push({ text: match[0], quote: { ...local, postId }, ...formatting })
-      position = index + match[0].length
-    }
-    if (position < text.length) parts.push({ text: text.slice(position), ...formatting })
+    if (text) parts.push({ text, ...(link ? { quote: link } : {}), ...(styles.length ? { styles } : {}), ...appearance })
   }
   function read(node: Tree.Node, styles: CommentStyle[], link?: Quote, appearance: Appearance = {}) {
     if ('value' in node) return pushText(node.value, styles, link, appearance)
@@ -158,18 +144,26 @@ export function commentParts(html: string, base: string, local: Omit<Quote, 'pos
       if (ignoredTags.has(node.tagName)) return
       if (node.tagName === 'br') return pushText('\n', styles)
       const tagStyle = Object.hasOwn(nativeTags, node.tagName) ? nativeTags[node.tagName] : undefined
-      const classStyles = (attribute(node, 'class') ?? '').split(/\s+/).flatMap(name =>
+      const classes = (attribute(node, 'class') ?? '').split(/\s+/)
+      const classStyles = classes.flatMap(name =>
         Object.hasOwn(nativeClasses, name) ? nativeClasses[name]! : [])
       styles = [...new Set([...styles, ...(tagStyle ? [tagStyle] : []), ...classStyles])]
       const inline = attribute(node, 'style') ?? ''
       const color = safeColor(/(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(inline)?.[1] ?? (node.tagName === 'font' ? attribute(node, 'color') : undefined))
       const backgroundColor = safeColor(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i.exec(inline)?.[1])
       if (color || backgroundColor) appearance = { ...appearance, ...(color ? { color } : {}), ...(backgroundColor ? { backgroundColor } : {}) }
-      if (node.tagName === 'a') {
+      if (!link && !appearance.href && classes.includes('deadlink')) {
+        // O destino morto serve só para procurar uma cópia. Sem href, aceitar
+        // apenas o marcador local explícito, nunca números soltos no comentário.
+        const text = textOf(node).trim()
+        const href = attribute(node, 'href') ?? (/^>>\d+$/.test(text) ? '#' + text.slice(2) : '')
+        const unavailableQuote = href && text.startsWith('>>') && linkedQuote(href, base)
+        if (unavailableQuote) appearance = { ...appearance, unavailableQuote }
+      } else if (node.tagName === 'a' && !classes.includes('deadlink')) {
         const href = attribute(node, 'href')
         if (href && /^>>/.test(textOf(node).trim())) link = linkedQuote(href, base)
-        const targetLink = !link && safeLink(href, base)
-        if (targetLink) appearance = { ...appearance, href: targetLink }
+        const targetLink = !link && commentLink(href, base)
+        if (targetLink) appearance = { ...appearance, ...targetLink }
       }
     }
     if ('childNodes' in node) node.childNodes.forEach(child => read(child, styles, link, appearance))

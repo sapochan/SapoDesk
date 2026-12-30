@@ -1,0 +1,53 @@
+.archive-rail { position: relative; }
+.archive-rail progress { position: absolute; bottom: 0; width: 40px; height: 4px; }
+.archive-dialog {
+  width: min(390px, 92vw); border: 1px solid var(--line); padding: 18px;
+  background: var(--nav); color: var(--text); border-radius: 8px;
+}
+.archive-dialog::backdrop { background: #090b10a8; }
+.archive-dialog p { margin: 10px 0; }
+.archive-dialog button { margin: 3px 5px 0 0; }
+.archive-filters, .archive-selection, .archive-details, .archive-links, .archive-auto {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+}
+.archive-filters { flex-basis: 100%; }
+.archive-filters input { flex: 1 1 160px; }
+.archive-filters select { flex: 0 1 auto; }
+.archive-selection { min-height: 24px; color: var(--secondary); font-size: 12px; }
+.archive-selection label { display: flex; gap: 6px; align-items: center; }
+.archive-auto { padding: 5px 8px; flex-wrap: nowrap; cursor: pointer; }
+.archive-empty { padding: 16px; }
+.archive-row {
+  display: flex; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line);
+  align-items: flex-start; content-visibility: auto; contain-intrinsic-size: auto 105px;
+}
+.archive-row:hover { background: var(--nav); }
+.archive-thumb {
+  width: 80px; height: 74px; padding: 0; background: var(--app); color: var(--muted);
+  overflow: hidden; align-self: center; flex: none;
+}
+.archive-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.archive-summary { flex: 1; min-width: 0; }
+.archive-summary p, .archive-title {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; text-align: left; padding: 0;
+}
+.archive-summary p { color: var(--secondary); font-size: 12px; }
+.archive-title strong { color: var(--accent); margin-right: 5px; }
+.archive-details { font-size: 11px; color: var(--muted); margin: 4px 0 2px; }
+.archive-details small, .archive-header small { overflow-wrap: anywhere; }
+.archive-complete { color: var(--green); }
+.archive-links button { padding: 0; font-size: 12px; }
+.archive-row progress, .archive-header progress { width: 72px; height: 7px; }
+.archive-header .muted { font-size: 11px; }
+.archive-center progress, .archive-header progress, .archive-rail progress { accent-color: var(--accent); }
+@container pane (max-width: 540px) {
+  .archive-row { padding: 10px 7px; gap: 6px; }
+  .archive-thumb { width: 52px; height: 55px; }
+  .archive-filters { gap: 5px; }
+  .archive-filters input { flex-basis: 100%; }
+}
+@media (max-height: 565px) {
+  .rail .rail-tools { gap: 1px; }
+  .rail .rail-tool { height: 34px; }
+}

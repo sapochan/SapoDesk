@@ -117,7 +117,7 @@ export function closeTabsBatch<T extends NavTab>(
       if (mode === 'unpinned') shouldClose = true
       else if (mode === 'others') shouldClose = key !== referenceKey
       else if (mode === 'right') shouldClose = referenceIndex >= 0 && index > referenceIndex
-      else if (mode === 'read') shouldClose = !(unreadByKey[key] > 0)
+      else if (mode === 'read') shouldClose = !('editor' in tab) && !(unreadByKey[key] > 0)
     }
     if (shouldClose) closed.push(tab)
     else remaining.push(tab)

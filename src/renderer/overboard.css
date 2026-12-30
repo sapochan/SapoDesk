@@ -1,0 +1,29 @@
+.overboard-picker { display: grid; gap: 10px; width: min(100%, 460px); margin: 16px auto; }
+.overboard-picker h2 { font-size: 14px; margin: 0; }
+.overboard-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  max-height: 46vh;
+  overflow-y: auto;
+  gap: 3px;
+}
+.overboard-choices label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 5px;
+  border-radius: 5px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.overboard-choices label:hover { background: var(--hover); }
+.overboard-choices label:has(:checked) { background: var(--selected); }
+.overboard-choices strong, .overboard .source-board { color: var(--accent); font-weight: 650; }
+.overboard-apply { justify-self: end; }
+.action-menu .overboard-picker { width: min(420px, 86vw); margin: 6px; }
+.action-menu.overboard-selection { width: auto; max-width: 95vw; }
+.overboard-destination strong { padding: 6px; }
+.overboard .overboard-create { background: var(--accent); color: var(--accent-text); font-weight: 670; }
+.overboard .overboard-create:hover:not(:disabled) { background: var(--ui-primary-hover, #f3ca8c); }
+.overboard .board-pagination { margin: 6px 0; }
+.overboard-errors { font-size: 12px; color: var(--muted); margin: 0 0 8px; }

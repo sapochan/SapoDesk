@@ -1,5 +1,9 @@
+import type { EditorClient } from './editor'
+import type { InternetClient } from './internet'
+import type { ArchiveClient } from './archive'
+import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
-import type { DeletionTarget, Draft, DraftFile, FormOptions, LocalListing, PostingEvent, PostingTarget } from './composer'
+import type { DeletionTarget, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
 
 export interface Board {
   code: string
@@ -13,6 +17,7 @@ export interface BoardDiscovery {
 }
 
 export interface Attachment {
+  originalUrl?: string
   name: string
   kind: 'image' | 'video' | 'audio' | 'document'
   url: string
@@ -39,17 +44,23 @@ export interface Quote {
 export interface CommentPart {
   text: string
   quote?: Quote
+  unavailableQuote?: Quote
   styles?: CommentStyle[]
   color?: string
   backgroundColor?: string
   href?: string
+  linkProof?: string
 }
 
-export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'heading'
+export type CommentStyle = 'bold' | 'italic' | 'strike' | 'underline' | 'code' | 'spoiler' | 'greentext' | 'redtext' | 'bluetext' | 'heading'
 
 export interface Post {
+  removedAt?: number
+  localCover?: string
   id: number
   author: string
+  tripcode?: string
+  removedFiles?: number
   authorId?: string
   subject: string
   embedded?: boolean
@@ -65,13 +76,16 @@ export interface ThreadSummary {
   op: Post
   replies: number | null
   activity: number | null
+  recentReplies?: Post[]
   attachmentCount: number
   locked?: boolean
 }
 
 export interface Thread {
+  countConfirmed?: boolean
   board: string
   id: number
+  locked?: boolean
   op: Post
   replies: Post[]
 }
@@ -81,10 +95,10 @@ export interface BoardPage {
   board: string
   page: number // zero-based, in native server order
   hasNext: boolean
-  threads: { thread: Thread; totalReplies: number | null }[]
+  threads: { thread: Thread; totalReplies: number | null; omittedImages?: number }[]
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; verificationRequired?: boolean }
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; retryAfterMs?: number; globalCooldown?: boolean; unavailable?: boolean; stopMonitoring?: boolean; verificationRequired?: boolean }
 
 export type SessionAccessState = 'ok' | 'verification-required' | 'verifying' | 'restored'
 
@@ -100,7 +114,7 @@ export interface LibraryStatus {
   name?: string
 }
 
-export interface ChanClient {
+export interface ChanClient extends FileClient, ArchiveClient, InternetClient, EditorClient {
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>
@@ -113,7 +127,8 @@ export interface ChanClient {
   copyMediaText(text: string): Promise<Result<void>>
   openEmbed(url: string): Promise<Result<void>>
   openMedia(url: string, reverse?: 'iqdb' | 'imgops'): Promise<Result<void>>
-  downloadMedia(url: string, name: string): Promise<Result<boolean>>
+  downloadMedia(url: string, name: string, quick?: boolean): Promise<Result<boolean>>
+  downloadFolder(action?: 'choose' | 'reset'): Promise<Result<string>>
   retryMedia(): Promise<Result<boolean>>
   mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
   formOptions(target: PostingTarget): Promise<Result<FormOptions>>
@@ -129,11 +144,8 @@ export interface ChanClient {
   chooseLibrary(): Promise<Result<string | undefined>>
   libraryStatus(): Promise<Result<LibraryStatus>>
   clearLibrary(): Promise<Result<void>>
-  listLibrary(relative: string, offset: number, search: string, sort: string, prioritized?: string[], tagged?: string[]): Promise<Result<LocalListing>>
   libraryDuplicates(relative: string): Promise<Result<string[][]>>
-  attachLibrary(relative: string[]): Promise<Result<DraftFile[]>>
-  saveLibrary(relative: string, url: string, name: string): Promise<Result<string>>
-  createFolder(relative: string, name: string): Promise<Result<void>>
-  renameLibrary(relative: string, name: string): Promise<Result<string>>
+  attachLibrary(relative: string[], token: string, versions: Record<string, string>): Promise<Result<DraftFile[]>>
+  saveLibrary(relative: string, url: string, name: string, token?: string, destinationVersion?: string): Promise<Result<string>>
   openLibrary(relative: string): Promise<Result<void>>
 }

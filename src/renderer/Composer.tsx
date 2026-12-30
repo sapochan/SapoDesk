@@ -1,4 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react'
+import { ImageSession, EngineSelector, useImageEngine } from './image-engine'
+import { Still } from './LibraryPane'
+import './picker.css'
+import { editMedia, editable } from './open-editor'
+import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
+import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
@@ -6,11 +11,15 @@ import { MediaViewer, formatBytes } from './MediaViewer'
 import { Icon, Menu, MenuAction } from './ui'
 import { request } from './Panel'
 import { defaultRules, importVanillaRules, insertText, previewPieces, quoteText, wrapText, type FormattingRule } from './composer-tools'
-import { MediaRecoveryContext, tabKey, useLocal, type Target } from './state'
+import { HideImagesContext, MediaRecoveryContext, tabKey, useDeferredMap, useLocal, type Target } from './state'
+
+const ImagePicker = lazy(()=>import('./ImagePicker.js').then(m=>({default:m.ImagePicker})))
+const FolderPicker = lazy(()=>import('./FolderPicker.js').then(m=>({default:m.FolderPicker})))
 
 type TextEntry = { id: string; title: string; text: string; abbreviation?: string }
 type Cursor = { start: number; end: number }
-type Layout = { x: number; y: number; width: number; height: number }
+type Layout = { x: number; y: number; width: number; height: number; manualHeight?: boolean }
+const defaultHeight = 325
 export type AttachSource = 'native' | 'library'
 type Settings = {
   spell: boolean
@@ -28,8 +37,47 @@ const defaults: Settings = {
   rename: { mode: 'original', length: 10 },
 }
 
-export function useComposer() {
-  const [drafts, setDrafts] = useLocal<Record<string, Draft>>('drafts', {})
+// O editor embutido e o flutuante observam somente o próprio destino.
+// A digitação não precisa passar por App nem pelas abas em segundo plano.
+function useDraftStore() {
+  const storage = useDeferredMap<Draft | undefined>('drafts')
+  const [store] = useState(() => {
+    const listeners = new Map<string, Set<() => void>>()
+    return {
+      get: (key: string) => storage.values[key] ?? emptyDraft,
+      subscribe(key: string, notify: () => void) {
+        const group = listeners.get(key) ?? new Set()
+        listeners.set(key, group)
+        group.add(notify)
+        return () => {
+          group.delete(notify)
+          if (!group.size) listeners.delete(key)
+        }
+      },
+      save(key: string, value?: Draft) {
+        storage.save(key, value)
+        listeners.get(key)?.forEach(notify => notify())
+      },
+      flush: storage.flush,
+      failed: storage.failed,
+      subscribeError: storage.subscribeError,
+    }
+  })
+  return store
+}
+
+function useDraft(store: ReturnType<typeof useDraftStore>, key: string) {
+  const subscribe = useCallback((notify: () => void) => store.subscribe(key, notify), [store, key])
+  return useSyncExternalStore(subscribe, () => store.get(key))
+}
+
+type Picker = { key:string; kind:'folder' | 'url' } | { key:string; kind:'internet'; session:ImageSession }
+
+export function useComposer(animateGif=true) {
+  const [picker,setPicker] = useState<Picker>()
+  useEffect(()=>()=>{ if (picker?.kind==='internet') picker.session.close() },[picker])
+
+  const drafts = useDraftStore()
   const [storedRules, storeRules] = useLocal('formatting', defaultRules)
   const withoutDefaultGreentext = (items: FormattingRule[]) => items.filter(rule =>
     !(rule.label === 'Greentext' && rule.prefix === '>' && !rule.suffix && rule.key === 'g'))
@@ -44,7 +92,7 @@ export function useComposer() {
   const [texts, setTexts] = useLocal<TextEntry[]>('saved-text', [])
   const [textHistory, setTextHistory] = useLocal<string[]>('text-history', [])
   const [layout, setLayout] = useLocal<Layout>('composer-layout', {
-    x: Math.max(72, window.innerWidth - 385), y: 68, width: 355, height: 325,
+    x: Math.max(72, window.innerWidth - 385), y: 68, width: 355, height: defaultHeight,
   })
   const [dismissedFloating, setDismissedFloating] = useState<Record<string, boolean>>({})
   const [explicitEmpty, setExplicitEmpty] = useState<Record<string, boolean>>({})
@@ -52,6 +100,8 @@ export function useComposer() {
   const [auxFloatingTarget, setAuxFloatingTarget] = useState<Target>()
   const [posts, setPosts] = useState<Record<string, PostingEvent>>({})
   const [options, setOptions] = useState<Record<string, FormOptions>>({})
+  const [optionErrors, setOptionErrors] = useState<Record<string, string>>({})
+  const boardSubmissions = useRef(new Set<string>())
   const [passwords, setPasswords] = useState<Record<string, string>>({})
   const [secure, setSecure] = useState(false)
   const cursor = useRef<Record<string, Cursor>>({})
@@ -72,16 +122,10 @@ export function useComposer() {
   }, [])
 
   function update(key: string, change: (draft: Draft) => Draft) {
-    setDrafts(value => {
-      const previous = value[key] ?? emptyDraft
-      const next = change(previous)
-      if (hasDraftContent(next)) {
-        setExplicitEmpty(flags => flags[key] ? { ...flags, [key]: false } : flags)
-      } else if (hasDraftContent(previous)) {
-        setExplicitEmpty(flags => flags[key] ? { ...flags, [key]: false } : flags)
-      }
-      return { ...value, [key]: next }
-    })
+    const previous = drafts.get(key)
+    const next = change(previous)
+    drafts.save(key, next)
+    if (explicitEmpty[key] && !hasDraftContent(next) && hasDraftContent(previous)) consumeInlineOpen(key)
   }
 
   function append(target: Target, files: DraftFile[]) {
@@ -96,6 +140,7 @@ export function useComposer() {
   function activate(target: Target, open = true, floatingOnly = false) {
     const key = tabKey(target)
     if (!open) {
+      setPicker(current=>current?.key===key ? undefined : current)
       setDismissedFloating(previous => ({ ...previous, [key]: true }))
       setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
@@ -104,7 +149,12 @@ export function useComposer() {
     setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
     setExplicitEmpty(previous => ({ ...previous, [key]: true }))
     setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
-    if (floatingOnly) setAuxFloatingTarget(target)
+    setAuxFloatingTarget(floatingOnly ? target : undefined)
+    if (floatingOnly && target.threadId !== undefined) {
+      // Ao fechar a resposta, não substituí-la pelo rascunho de criação.
+      const createKey = tabKey({ board: target.board })
+      setDismissedFloating(previous => previous[createKey] ? previous : { ...previous, [createKey]: true })
+    }
     focus.current[key] = true
   }
 
@@ -112,16 +162,19 @@ export function useComposer() {
     setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
   }
 
-  function quote(target: Target, id: number, selection?: string) {
+  function quote(target: Target, id: number, selection?: string, floatingOnly = false) {
     const key = tabKey(target)
-    setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
-    setOpenRequests(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
-    focus.current[key] = true
+    activate(target, true, floatingOnly)
     update(key, draft => {
-      const start = Math.min(cursor.current[key]?.start ?? draft.body.length, draft.body.length)
+      // Um clique no número preserva o foco. O evento select pode ainda não
+      // ter chegado ou o cursor pode ter mudado sem selecionar caracteres.
+      const active = document.activeElement
+      const position = !selection && active instanceof HTMLTextAreaElement && active.dataset.draft === key
+        ? active.selectionStart : cursor.current[key]?.start
+      const start = Math.min(position ?? draft.body.length, draft.body.length)
       const separator = start && draft.body[start - 1] !== '\n' ? '\n' : ''
       const result = insertText(draft.body, start, start, separator + quoteText(id, selection))
-      cursor.current[key] = result
+      cursor.current[key] = { start: result.start, end: result.end }
       return { ...draft, body: result.body }
     })
   }
@@ -134,32 +187,41 @@ export function useComposer() {
     try {
       const result = await request(() => window.chan.formOptions(target))
       if (result.ok) setOptions(value => ({ ...value, [key]: result.value }))
+      setOptionErrors(value => {
+        const error = result.ok ? '' : result.error
+        return (value[key] ?? '') === error ? value : { ...value, [key]: error }
+      })
       return result
     } finally { pendingOptions.current.delete(key) }
   }
 
   function postingEvent(event: PostingEvent) {
     const key = tabKey(event.target)
+    const fromBoard = boardSubmissions.current.has(key)
+    if (event.state !== 'progress' && event.state !== 'review') boardSubmissions.current.delete(key)
     setPosts(value => ({ ...value, [key]: event }))
     if (event.state === 'confirmed') {
-      setDrafts(value => {
-        const current = value[key] ?? emptyDraft
+      setPicker(current=>current?.key===key ? undefined : current)
+      const clearSubmitted = () => {
+        const current = drafts.get(key)
         const submitted = draftWithFormOptions(current, loadedOptions.current[key])
         const fields = ['body', 'subject', 'email', 'flag', 'embed', 'spoiler', 'mediaMode', 'noCountry'] as const
         if (fields.some(field => submitted[field] !== event.draft[field])
-            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) return value
-        const next = { ...value }
+            || JSON.stringify(current.files) !== JSON.stringify(event.draft.files)) return
         const mode = draftMediaMode(current)
-        if (mode === 'embed' && current.files.length) next[key] = { ...emptyDraft, mediaMode: 'file', files: current.files, spoiler: current.spoiler }
-        else if (mode === 'file' && current.embed.trim()) next[key] = { ...emptyDraft, mediaMode: 'embed', embed: current.embed }
-        else delete next[key]
-        return next
-      })
+        if (mode === 'embed' && current.files.length) drafts.save(key, { ...emptyDraft, mediaMode: 'file', files: current.files, spoiler: current.spoiler })
+        else if (mode === 'file' && current.embed.trim()) drafts.save(key, { ...emptyDraft, mediaMode: 'embed', embed: current.embed })
+        else drafts.save(key)
+        drafts.flush()
+        delete cursor.current[key]
+      }
+      clearSubmitted()
       setPasswords(value => ({ ...value, [key]: '' }))
       setExplicitEmpty(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setDismissedFloating(previous => previous[key] ? { ...previous, [key]: false } : previous)
       setAuxFloatingTarget(current => current && tabKey(current) === key ? undefined : current)
     }
+    return fromBoard
   }
 
   function rememberText(value: string) {
@@ -173,11 +235,11 @@ export function useComposer() {
   }
 
   return {
-    drafts, update, append, rules, setRules, settings, setSettings,
+    picker, setPicker, animateGif, drafts, update, append, rules, setRules, settings, setSettings,
     attachSource, setAttachSource, libraryConfigured, setLibraryConfigured, libraryName, setLibraryName,
     texts, setTexts, textHistory, rememberText,
     dismissedFloating, explicitEmpty, openRequests, consumeInlineOpen, auxFloatingTarget, setAuxFloatingTarget,
-    activate, quote, layout, setLayout, options, loadOptions, resetUnloadedOptions, posts, postingEvent,
+    activate, quote, layout, setLayout, options, optionErrors, loadOptions, resetUnloadedOptions, posts, postingEvent, boardSubmissions,
     passwords, setPasswords, secure, cursor, focus,
   }
 }
@@ -224,13 +286,20 @@ function Preview({ body, source }: { body: string; source: boolean }) {
   return <div className="compose-preview" aria-label={source ? 'Sintaxe do post' : 'Prévia aproximada do post'}>{render(previewPieces(body))}</div>
 }
 
-function FileList({ draft, options, change }: { draft: Draft; options?: FormOptions; change: (files: DraftFile[]) => void }) {
+function FileList({ target, draft, options, change }: { target: Target; draft: Draft; options?: FormOptions; change: (files: DraftFile[]) => void }) {
   const [batch, setBatch] = useState<RenameRule>({ mode: 'original' })
-  const [picked, setPicked] = useState<string[]>([])
+  const [selection, setPicked] = useState<string[]>([])
+  const picked = selection.filter(id=>draft.files.some(file=>file.id===id))
   const [invalid, setInvalid] = useState('')
   const [renaming, setRenaming] = useState<string>()
   const [expanded, setExpanded] = useState<string[]>([])
   const [inspecting, setInspecting] = useState<string>()
+  const [inlineName,rename] = useState<string>()
+  const dragged = useRef<number | null>(null)
+  const [over,setOver] = useState<number>()
+  const reorder = draft.files.length>1 && !!options && options.files>1
+  const hidden = useContext(HideImagesContext)
+  const {animateGif} = useDrafts()
   const current = draft.files.find(file => file.id === inspecting)
   function apply(index: number, rule: RenameRule) {
     const file = draft.files[index]
@@ -267,26 +336,74 @@ function FileList({ draft, options, change }: { draft: Draft; options?: FormOpti
       const oversized = !!options?.maxBytes && file.size > options.maxBytes
       const dimensions = !!(file.width && file.height && ((options?.maxWidth && file.width > options.maxWidth) ||
         (options?.maxHeight && file.height > options.maxHeight)))
-      return <div className="draft-file" key={file.id + ':' + index}>
-        <div className="draft-file-row">
+      const name = file.outgoing || file.original
+      const item = file.id + ':' + index
+      return <div className={'draft-file'+(over===index?' drag-over':'')} key={item}
+        onDragOver={e=>{
+          if (!reorder || dragged.current===null) return
+          e.preventDefault(); e.stopPropagation()
+          e.dataTransfer.dropEffect='move'
+          setOver(index)
+        }}
+        onDrop={e=>{
+          const from=dragged.current
+          if (!reorder || from===null || !draft.files[from] || e.dataTransfer.getData('application/x-sapo-draft')!==draft.files[from].id) return
+          e.preventDefault(); e.stopPropagation()
+          setOver(undefined); dragged.current=null
+          const next=[...draft.files]
+          next.splice(index,0,next.splice(from,1)[0])
+          change(next)
+        }}>
+        <div className="draft-file-row" draggable={reorder && !inlineName} onDragStart={e=>{
+          dragged.current=index
+          e.dataTransfer.effectAllowed='move'
+          e.dataTransfer.setData('application/x-sapo-draft',file.id)
+        }} onDragEnd={()=>{dragged.current=null;setOver(undefined)}}>
           <input type="checkbox" aria-label={'Selecionar ' + file.original} checked={picked.includes(file.id)}
             onChange={event => setPicked(list => event.target.checked ? [...list, file.id] : list.filter(id => id !== file.id))} />
           {file.mime.startsWith('image/') && file.mime !== 'image/svg+xml' && <button className="draft-thumbnail"
             aria-label={'Inspecionar ' + file.original} aria-expanded={expanded.includes(file.id)}
             onClick={() => setExpanded(items => items.includes(file.id) ? items.filter(id => id !== file.id) : [...items, file.id])}>
-            <img src={url} alt="" loading="lazy" />
+            {hidden ? <Icon name="hidden"/> : !animateGif && ['gif','webp'].includes(ext)
+              ? <Still src={url} failure={()=>{}}/> : <img draggable={false} src={url} alt="" loading="lazy" />}
           </button>}
           {/^(video|audio)\//.test(file.mime) && <button className="draft-thumbnail" aria-label={'Inspecionar ' + file.original}
             onClick={() => setInspecting(file.id)}><Icon name="media" /></button>}
-          <span title={file.original}><strong>{file.outgoing ?? file.original}</strong>
-            <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small></span>
+          <div className="draft-info"><div className="draft-name">
+          {inlineName===item ? <input autoFocus defaultValue={name} aria-label="Nome de saída"
+            onFocus={e=>e.target.setSelectionRange(0,name.lastIndexOf('.')>0?name.lastIndexOf('.'):name.length)}
+            onKeyDown={e=>{
+              if (e.key==='Enter') e.currentTarget.blur()
+              if (e.key==='Escape') { e.currentTarget.value=name; e.currentTarget.blur() }
+            }}
+            onBlur={e=>{
+              if (e.target.value!==name || file.outgoing==='') apply(index,{mode:'manual',name:e.target.value})
+              rename(undefined)
+            }}/> : <strong title={name+(name!==file.original?' · '+file.original:'')+' · Clique duas vezes para renomear'}
+              onDoubleClick={()=>{setRenaming(undefined);rename(item)}}>{name}</strong>}
           <Menu label={'Ações de ' + file.original}>{close => <>
+            {editable(file.mime) && <MenuAction icon="cut" onClick={() => {
+              close()
+              editMedia({ target, input: { kind: 'draft', id: file.id }, replace: file.id })
+            }}>Editar</MenuAction>}
+            {editable(file.mime) && file.mime.startsWith('video/') && <MenuAction icon="cut" onClick={() => {
+              close()
+              editMedia({gif:true, target, input:{kind:'draft',id:file.id}, replace:file.id})
+            }}>Converter em GIF</MenuAction>}
             <MenuAction icon="media" onClick={() => { close(); setInspecting(file.id) }}>Inspecionar em tamanho completo</MenuAction>
+            {/^image\/(?!svg)/.test(file.mime) && <MenuAction icon="folder" onClick={async () => {
+              close()
+              const result = await request(() => window.chan.saveDraftImage(file.id))
+              if (!result.ok) setInvalid(result.error)
+            }}>Salvar na /b/ folder</MenuAction>}
             <MenuAction icon="edit" onClick={() => { close(); setRenaming(file.id) }}>Nome de saída</MenuAction>
             {index > 0 && <MenuAction icon="arrow" onClick={() => { close(); rotate(index, index - 1) }}>Mover para cima</MenuAction>}
             {index < draft.files.length - 1 && <MenuAction icon="down" onClick={() => { close(); rotate(index, index + 1) }}>Mover para baixo</MenuAction>}
             <MenuAction icon="close" danger onClick={() => { close(); change(draft.files.filter((_, position) => position !== index)) }}>Remover do rascunho</MenuAction>
           </>}</Menu>
+          </div>
+          <small>{formatBytes(file.size)} · {ext.toUpperCase() || 'Formato desconhecido'}{file.width && file.height ? ' · ' + file.width + '×' + file.height : ''}</small>
+          </div>
         </div>
         {expanded.includes(file.id) && <button className="draft-expanded" aria-label={'Recolher ' + file.original}
           onClick={() => setExpanded(items => items.filter(id => id !== file.id))}
@@ -338,6 +455,10 @@ function TextLibrary({ insert }: { insert: (text: string) => void }) {
   </details>
 }
 
+function onToolbar(rule: FormattingRule, index: number) {
+  return rule.toolbar ?? index < 5
+}
+
 function Rules() {
   const state = useDrafts()
   const [json, setJson] = useState('')
@@ -350,6 +471,8 @@ function Rules() {
         <input aria-label="Prefixo" placeholder="Prefixo" value={rule.prefix} onChange={event => change({ prefix: event.target.value })} />
         <input aria-label="Sufixo" placeholder="Sufixo" value={rule.suffix} onChange={event => change({ suffix: event.target.value })} />
         <input aria-label="Tecla Ctrl ou Cmd" placeholder="Tecla" maxLength={1} value={rule.key} onChange={event => change({ key: event.target.value })} />
+        <label><input type="checkbox" aria-label={'Exibir ' + rule.label + ' na barra'} checked={onToolbar(rule, index)}
+          onChange={event => change({ toolbar: event.target.checked })} /> Na barra</label>
         <label><input type="checkbox" checked={rule.multiline} onChange={event => change({ multiline: event.target.checked })} /> Bloco</label>
         <label><input type="checkbox" checked={rule.line} onChange={event => change({ line: event.target.checked })} /> Linha inteira</label>
         <button onClick={() => state.setRules(items => items.filter((_, i) => i !== index))}>Remover</button>
@@ -374,6 +497,7 @@ function Rules() {
 }
 
 export function ComposerSettings() {
+  const [engine,setEngine] = useImageEngine()
   const state = useDrafts()
   const [notice, setNotice] = useState('')
   function setSettingsWidth(value: string) {
@@ -382,6 +506,7 @@ export function ComposerSettings() {
   }
   return <>
     <section className="settings-group"><h2>Publicação</h2>
+      <label className="setting-row">Pesquisa de imagens <EngineSelector engine={engine} select={setEngine}/></label>
       <label className="setting-row">Largura do compositor
         <input type="number" min={540} max={1100} step={20} value={state.settings.width ?? 800}
           onChange={event => setSettingsWidth(event.target.value)} />
@@ -415,10 +540,17 @@ export function ComposerSettings() {
   </>
 }
 
-function Editor({ target, openLibrary, visible }: { target: Target; openLibrary: () => void; visible: boolean }) {
+type EditorProps = {
+  target: Target
+  openLibrary: () => void
+  boardReply?: boolean
+  blocked?: string
+}
+
+function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorProps & { visible: boolean }) {
   const state = useDrafts()
   const key = tabKey(target)
-  const draft = state.drafts[key] ?? emptyDraft
+  const draft = useDraft(state.drafts, key)
   const [notice, setNotice] = useState('')
   const [working, setWorking] = useState(false)
   const [url, setUrl] = useState('')
@@ -432,6 +564,23 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
   const preferredFlag = state.settings.flagChoices?.[target.board]
   const prefersIntegratedLibrary = state.attachSource === 'library' && state.libraryConfigured
 
+  const picker = state.picker?.key===key ? state.picker : undefined
+  function closePicker() { state.setPicker(current=>current===picker ? undefined : current) }
+  async function pick(kind:Picker['kind']) {
+    if (picker?.kind===kind) return closePicker()
+    setExtra(undefined)
+    setNotice('')
+    reject(undefined)
+    if (kind==='folder' && !state.libraryConfigured) {
+      const result = await request(()=>window.chan.chooseLibrary())
+      if (!result.ok) return setNotice(result.error)
+      if (!result.value) return
+      state.setLibraryConfigured(true)
+      state.setLibraryName(result.value)
+    }
+    state.setPicker(kind==='internet' ? {key,kind,session:new ImageSession()} : {key,kind})
+  }
+
   function chooseFlag(flag: string) {
     update({ flag })
     if (flag) state.setSettings({ ...state.settings, flagChoices: { ...state.settings.flagChoices, [target.board]: flag } })
@@ -443,12 +592,7 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
   const hasFiles = fileMode && draft.files.length > 0
   const missingContent = !draft.body.trim() && !hasFiles && !activeEmbed
   const invalidFileName = fileMode && draft.files.some(file => file.outgoing === '')
-  const overLimit = fileMode && !!options && (draft.files.length > options.files || draft.files.some(file => {
-    const format = file.format ?? extension(file.original)
-    return (options.formats.length && !options.formats.includes(format)) || (!!options.maxBytes && file.size > options.maxBytes)
-      || (!!options.maxWidth && !!file.width && file.width > options.maxWidth)
-      || (!!options.maxHeight && !!file.height && file.height > options.maxHeight)
-  }))
+  const overLimit = fileMode && draft.files.some((file, index) => !!attachmentLimit(file, draft.files.slice(0, index), options))
   useEffect(() => {
     if (visible && state.focus.current[key] && view !== 'write') {
       setView('write')
@@ -459,39 +603,96 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       state.focus.current[key] = false
       area.current.focus({ preventScroll: true })
       area.current.setSelectionRange(selection.start, selection.end)
+      state.cursor.current[key] = selection
     }
   })
+  function rememberCursor(input: HTMLTextAreaElement) {
+    // Selecionar uma passagem no post pode zerar a seleção do textarea no Chromium.
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed && selection.anchorNode?.parentElement?.closest('.post')) return
+    state.cursor.current[key] = { start: input.selectionStart, end: input.selectionEnd }
+  }
   const position = () => state.cursor.current[key] ?? { start: draft.body.length, end: draft.body.length }
   function apply(result: { body: string; start: number; end: number }) {
-    state.cursor.current[key] = result
+    state.cursor.current[key] = { start: result.start, end: result.end }
     state.focus.current[key] = true
     update({ body: result.body })
   }
   const insert = (value: string) => apply(insertText(draft.body, position().start, position().end, value))
   const format = (rule: FormattingRule) => apply(wrapText(draft.body, position().start, position().end, rule))
 
+  const [rejected, reject] = useState<DraftFile>()
+  function accept(files: DraftFile[]) {
+    const current = [...state.drafts.get(key).files]
+    const accepted: DraftFile[] = []
+    for (const file of files) {
+      const reason = attachmentLimit(file, current, state.options[key])
+      if (reason) { setNotice(file.original + ' · ' + reason); reject(file); continue }
+      accepted.push(file)
+      current.push(file)
+    }
+    if (accepted.length) state.append(target, accepted)
+  }
+  async function internet(sources: Source[] | 'clipboard') {
+    setNotice('')
+    reject(undefined)
+    const result = await request(() => window.chan.importImages({ target }, sources))
+    if (!result.ok) setNotice(result.error)
+  }
+  function transfer(data: DataTransfer, drop: boolean) {
+    const files = [...data.files]
+    const urls = transferredLinks(data.getData('text/html'), data.getData('text/uri-list') || data.getData('text/plain'), drop)
+    if (urls.length && !files.some(file => file.type === 'image/gif')) void importLinks(urls)
+    else if (files.length) void addFiles(files)
+    else return false
+    return true
+  }
+  async function importLinks(urls: string[]) {
+    if (urls.length > 24) { setNotice('Selecione até 24 arquivos.'); return }
+    const external: string[] = []
+    for (const link of urls) {
+      if (!/^https:\/\/(?:www\.)?1500chan\.org\//i.test(link)) { external.push(link); continue }
+      const result = await request(() => window.chan.importAttachment(link))
+      if (result.ok) accept([result.value])
+      else setNotice(result.error)
+    }
+    if (external.length) await internet(external)
+  }
   async function chooseNativeAttachments() {
+    setNotice('')
+    reject(undefined)
     const result = await request(() => window.chan.chooseAttachments())
-    if (result.ok) state.append(target, result.value)
+    if (result.ok) accept(result.value)
     else setNotice(result.error)
   }
 
   async function addFiles(files: File[]) {
     setNotice('')
-    const added: DraftFile[] = []
-    for (const file of files.slice(0, Math.max(0, 24 - draft.files.length))) {
+    if (files.length > 24) { setNotice('Selecione até 24 arquivos.'); return }
+    for (const file of files) {
       if (file.size > 64 * 1024 * 1024) { setNotice('Um anexo excede 64 MiB.'); continue }
       const name = file.name || 'imagem-colada.png'
       const bytes = await file.arrayBuffer()
+      if (/^image\/(png|jpeg|gif|bmp|webp|avif)$/.test(file.type)) {
+        await internet([{ name, bytes }])
+        continue
+      }
       const result = await request(() => window.chan.addAttachment(name, bytes))
-      if (result.ok) added.push(result.value)
+      if (result.ok) accept([result.value])
       else setNotice(result.error)
     }
-    if (added.length) state.append(target, added)
   }
 
+  const formError = boardReply && state.optionErrors[key]
+  const disabled = (options?.subject && draft.subject.length > (options.subjectLimit ?? 100)) || !!blocked || (boardReply && (!options || !!formError)) || working || status?.state === 'progress'
+    || overLimit || invalidFileName || invalidEmbed || missingContent
   async function review(direct = true) {
-    if (working || status?.state === 'progress' || overLimit || invalidFileName || invalidEmbed || missingContent) return
+    if (disabled) return
+    if (state.boardSubmissions.current.has(key)) {
+      setNotice('Já há uma publicação em andamento para este fio.')
+      return
+    }
+    if (boardReply) state.boardSubmissions.current.add(key)
     setWorking(true)
     setNotice('')
     state.rememberText(draft.body)
@@ -500,24 +701,31 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       ? window.chan.publishPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure)
       : window.chan.reviewPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure))
     setWorking(false)
-    if (!result.ok) setNotice(result.error)
+    if (!result.ok) {
+      state.boardSubmissions.current.delete(key)
+      setNotice(result.error)
+    }
   }
 
-  const needsVerification = /verifica|captcha/i.test(notice + (status && 'message' in status ? status.message : ''))
+  const needsVerification = /verifica|captcha/i.test((formError || '') + notice + (status && 'message' in status ? status.message : ''))
+  const otherFormats = state.rules.filter((rule, index) => !onToolbar(rule, index))
   const marks: Record<string, string> = { Negrito: 'B', Itálico: 'I', Sublinhado: 'U', Riscado: 'S', Spoiler: '◐' }
 
   return <div className="composer-body"
-    onDragOver={event => { if (fileMode && event.dataTransfer.types.includes('Files')) event.preventDefault() }}
-    onDrop={event => { if (fileMode && event.dataTransfer.files.length) { event.preventDefault(); void addFiles([...event.dataTransfer.files]) } }}>
+    onDragOver={event => { if (fileMode && event.dataTransfer.types.some(t => ['Files', 'text/uri-list', 'text/html', 'text/plain'].includes(t))) event.preventDefault() }}
+    onDrop={event => { if (fileMode && transfer(event.dataTransfer, true)) event.preventDefault() }}>
     <div className="editor-scroll">
-      {target.threadId === undefined && <label className="subject-field"><span>Assunto</span><input placeholder="Opcional" maxLength={100} value={draft.subject}
-        onChange={event => update({ subject: event.target.value })} /></label>}
+      {options?.subject !== false && <label className="subject-field">
+        <input placeholder="Título (opcional)" aria-label="Título (opcional)" maxLength={options?.subjectLimit ?? 100} value={draft.subject}
+          onChange={event => update({ subject: event.target.value })} />
+        {draft.subject.length > (options?.subjectLimit ?? 100) && <small role="alert">Máximo de {options?.subjectLimit} caracteres.</small>}
+      </label>}
       <div className="editor">
         <div className="editor-toolbar">
-          <div className="format-buttons">{state.rules.slice(0, 5).map((rule, index) => <button key={index} className="icon-button format-mark"
+          <div className="format-buttons">{state.rules.filter(onToolbar).map((rule, index) => <button key={index} className="icon-button format-mark"
             aria-label={rule.label} title={rule.label + (rule.key ? ' · Ctrl ou Cmd + ' + rule.key.toUpperCase() : '')}
             onMouseDown={event => event.preventDefault()} onClick={() => format(rule)}>{marks[rule.label] ?? (rule.label || '?').slice(0, 2)}</button>)}
-            {state.rules.length > 5 && <Menu label="Outros formatos">{close => state.rules.slice(5).map((rule, index) =>
+            {otherFormats.length > 0 && <Menu label="Outros formatos">{close => otherFormats.map((rule, index) =>
               <MenuAction key={index} onClick={() => { close(); format(rule) }}>{rule.label}</MenuAction>)}</Menu>}
           </div>
           <div className="editor-views">
@@ -533,11 +741,11 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
             </>}</Menu>
           </div>
         </div>
-        <textarea aria-label="Comentário" className="compose-text" hidden={view !== 'write'} placeholder="Escreva seu post…" ref={area} lang="pt-BR" spellCheck={state.settings.spell} value={draft.body}
+        <textarea aria-label="Comentário" className="compose-text" data-draft={key} hidden={view !== 'write'} placeholder="Escreva seu post…" ref={area} lang="pt-BR" spellCheck={state.settings.spell} value={draft.body}
           onChange={event => update({ body: event.target.value })}
-          onSelect={event => { state.cursor.current[key] = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }}
+          onSelect={event => rememberCursor(event.currentTarget)} onBlur={event => rememberCursor(event.currentTarget)}
           onPaste={event => {
-            if (fileMode && event.clipboardData.files.length) { event.preventDefault(); void addFiles([...event.clipboardData.files]) } }}
+            if (fileMode && transfer(event.clipboardData, false)) event.preventDefault() }}
           onKeyDown={event => {
             if ((event.ctrlKey || event.metaKey) && !event.altKey) {
               const rule = state.rules.find(value => value.key && value.key.toLowerCase() === event.key.toLowerCase())
@@ -558,23 +766,44 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       </div>
 
       <div className="composer-tools">
-        {(options?.embed || !fileMode) && <div className="segment composer-media-mode" role="group" aria-label="Tipo de mídia">
-          <button type="button" aria-pressed={fileMode} onClick={() => update({ mediaMode: 'file' })}>Arquivo</button>
-          <button type="button" aria-pressed={!fileMode} disabled={!options?.embed && fileMode}
-            onClick={() => update({ mediaMode: 'embed' })}>Embutir</button>
-        </div>}
-        {fileMode && (!options || options.files > 0) && <button className="secondary action" title={prefersIntegratedLibrary ? 'Anexar da /b/ folder' : 'Selecionar arquivos do computador'}
-          onClick={() => prefersIntegratedLibrary ? openLibrary() : void chooseNativeAttachments()}>
-          <Icon name="attach" />Anexar{draft.files.length > 0 && <small>{draft.files.length}</small>}
-        </button>}
-        <Menu label="Opções do compositor">{close => <>
-          {fileMode && state.libraryConfigured && (!options || options.files > 0) && (prefersIntegratedLibrary
-            ? <MenuAction icon="attach" onClick={() => { close(); void chooseNativeAttachments() }}>Escolher pelo explorador nativo</MenuAction>
-            : <MenuAction icon="media" onClick={() => { close(); openLibrary() }}>Abrir /b/ folder</MenuAction>)}
-          <MenuAction icon="text" onClick={() => { close(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
-          <MenuAction icon="settings" onClick={() => { close(); setExtra('options') }}>Opções do post</MenuAction>
+        {fileMode && (!options || options.files > 0) && <>
+          <button className="secondary action attach-trigger" title={prefersIntegratedLibrary ? 'Anexar da /b/ folder' : 'Selecionar arquivos do computador'}
+            onClick={()=>prefersIntegratedLibrary ? void pick('folder') : void chooseNativeAttachments()}>
+            <Icon name={prefersIntegratedLibrary?'rail-media':'clip'}/>Anexar{draft.files.length > 0 && <small>{draft.files.length}</small>}
+          </button>
+          <button className="ghost action picker-trigger" title={prefersIntegratedLibrary?'Arquivos do computador':'/b/ folder'}
+            aria-label={prefersIntegratedLibrary?'Arquivos do computador':'/b/ folder'} aria-pressed={!prefersIntegratedLibrary && picker?.kind==='folder'}
+            onClick={()=>prefersIntegratedLibrary ? void chooseNativeAttachments() : void pick('folder')}>
+            <Icon name={prefersIntegratedLibrary?'clip':'rail-media'}/><span>{prefersIntegratedLibrary?'Computador':'/b/ folder'}</span>
+          </button>
+          <button className="ghost action picker-trigger search-trigger" title="Buscar na internet"
+            aria-label="Buscar na internet" aria-pressed={picker?.kind==='internet'} onClick={()=>void pick('internet')}>
+            <Icon name="internet"/><span>Internet</span>
+          </button>
+          <button className="ghost action picker-trigger" title="URL direta" aria-label="URL direta"
+            aria-pressed={picker?.kind==='url'} onClick={()=>void pick('url')}><Icon name="link"/><span>URL</span></button>
+        </>}
+        {(options?.embed || !fileMode) && <button className="post-toggle" aria-pressed={!fileMode}
+          onClick={()=>{ closePicker(); update({mediaMode:fileMode?'embed':'file'}) }}>{fileMode?'Embutir':'Arquivo'}</button>}
+        {fileMode && (!options || options.files > 0) && (draft.files.length > 1
+          ? <Menu label="Editar mídia" icon="cut">{close => <>
+            {draft.files.filter(file => editable(file.mime)).map(file => <MenuAction key={file.id} onClick={() => {
+              close()
+              editMedia({ target, input: { kind: 'draft', id: file.id }, replace: file.id })
+            }}>{file.mime.startsWith('image/') && <img width="32" height="28" style={{ objectFit: 'contain' }} src={'chan-file://draft/' + file.id} alt="" />}
+              {file.outgoing ?? file.original} · {file.width && file.height ? file.width + '×' + file.height + ' · ' : ''}{formatBytes(file.size)}</MenuAction>)}
+            <MenuAction icon="plus" onClick={() => { close(); editMedia({target}) }}>Editar nova mídia</MenuAction>
+          </>}</Menu>
+          : <button className="icon-button" title="Editar mídia" aria-label="Editar mídia" onClick={() => {
+            const file = draft.files[0]
+            editMedia(file && editable(file.mime) ? {target, input: {kind:'draft', id:file.id}, replace:file.id} : {target})
+          }}><Icon name="cut" /></button>)}
+        <Menu label="Opções do compositor" icon="rail-settings">{close => <>
+          {fileMode && <MenuAction icon="attach" onClick={() => { close(); void internet('clipboard') }}>Importar da área de transferência</MenuAction>}
+          <MenuAction icon="text" onClick={() => { close(); closePicker(); setExtra('texts') }}>Textos salvos e histórico</MenuAction>
+          <MenuAction icon="settings" onClick={() => { close(); closePicker(); setExtra('options') }}>Opções do post</MenuAction>
           <MenuAction icon="external" onClick={() => { close(); void review(false) }}>Revisar no site oficial</MenuAction>
-          <MenuAction icon="filter" onClick={() => { close(); setExtra('limits'); void state.loadOptions(target, true).then(result => {
+          <MenuAction icon="filter" onClick={() => { close(); closePicker(); setExtra('limits'); void state.loadOptions(target, true).then(result => {
             if (result && !result.ok) setNotice(result.error)
           }) }}>Formatos e limites</MenuAction>
         </>}</Menu>
@@ -609,7 +838,22 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
         <small className="character-count">{Array.from(draft.body).length} caracteres</small>
       </div>
 
-      {fileMode ? <FileList draft={draft} options={options} change={files => update({ files })} />
+      <Suspense fallback={<small role="status">Abrindo…</small>}>
+        {fileMode && visible && picker?.kind==='internet' && <ImagePicker target={target} session={picker.session}
+        animate={state.animateGif} close={closePicker}/>}
+        {fileMode && visible && picker?.kind==='folder' && <FolderPicker target={target} accept={accept}
+        available={Math.min(24,options?.files??24)-draft.files.length} manager={openLibrary} close={closePicker} animate={state.animateGif}/>}
+      </Suspense>
+      {fileMode && visible && picker?.kind==='url' && <form className="media-picker picker-bar" onSubmit={e=>{
+        e.preventDefault()
+        if (url.trim()) { void importLinks([url.trim()]); setUrl(''); closePicker() }
+      }}>
+        <button type="button" className="icon-button" title="Voltar aos anexos" aria-label="Voltar aos anexos" onClick={closePicker}><Icon name="back"/></button>
+        <input autoFocus type="url" autoComplete="off" aria-label="URL do anexo" placeholder="URL direta da imagem ou do anexo" value={url}
+          onKeyDown={e=>{ if (e.key==='Escape') closePicker() }} onChange={e=>setUrl(e.target.value)}/>
+        <button className="secondary" disabled={!url.trim()}>Importar anexo</button>
+      </form>}
+      {fileMode ? <FileList target={target} draft={draft} options={options} change={files => update({ files })} />
         : <label className="embed-field">Link da mídia
           <input type="url" value={draft.embed} maxLength={120} placeholder="YouTube ou Vocaroo"
             onChange={event => update({ embed: event.target.value })} />
@@ -620,8 +864,6 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
         {extra === 'texts' && <><TextLibrary insert={insert} /><button className="text-link" disabled={!draft.body.trim()}
           onClick={() => { state.rememberText(draft.body); setNotice('Texto guardado no histórico.') }}>Guardar rascunho no histórico</button></>}
         {extra === 'options' && <div className="compose-fields">
-          {target.threadId !== undefined && <label>Assunto <input placeholder="Opcional" maxLength={100} value={draft.subject}
-            onChange={event => update({ subject: event.target.value })} /></label>}
           {email.some(mode => mode !== 'sage') && <label>Modo do site
             <select value={email.includes(draft.email) ? draft.email : ''} onChange={event => update({ email: event.target.value })}>
               <option value="">Normal</option>{email.map(value => <option key={value} value={value}>{value === 'nonoko' ? 'Nonoko · voltar à board' : value === 'noko' ? 'Noko · permanecer no fio' : 'Sage'}</option>)}
@@ -630,13 +872,6 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
           {(options?.password ?? true) && <label>Senha de exclusão <input type="password" autoComplete="off" maxLength={18}
             placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Opcional'}
             value={state.passwords[key] ?? ''} onChange={event => state.setPasswords(value => ({ ...value, [key]: event.target.value }))} /></label>}
-          {fileMode && (!options || options.files > 0) && <div className="compact-controls">
-            <input aria-label="URL do anexo" placeholder="URL do original no 1500chan" value={url} onChange={event => setUrl(event.target.value)} />
-            <button className="secondary" disabled={!url.trim()} onClick={async () => {
-              const result = await request(() => window.chan.importAttachment(url.trim()))
-              if (result.ok) { state.append(target, [result.value]); setUrl('') } else setNotice(result.error)
-            }}>Importar anexo</button>
-          </div>}
         </div>}
         {extra === 'limits' && (options ? <p className="muted">{options.files} anexos
           {options.maxBytes ? ' · ' + (options.maxBytes / 1024 ** 2).toFixed(2) + ' MiB por arquivo' : ''}
@@ -649,41 +884,66 @@ function Editor({ target, openLibrary, visible }: { target: Target; openLibrary:
       {overLimit && <p className="inline-warning" role="alert">Há anexos fora dos limites da board.</p>}
       {status?.state === 'progress' && <p role="status"><progress value={status.percent} max={100} /> {status.percent}% no site oficial</p>}
       {status && 'message' in status && <p className="inline-warning" role="status">{status.message}</p>}
-      {notice && <p className="inline-warning" role="status">{notice}</p>}
+      {notice && <p className="inline-warning" role="status">{notice}
+        {rejected && editable(rejected.mime) && ([undefined,'board','convert'] as const).map(adjustment=>
+          <button key={adjustment??'edit'} className="text-link" onClick={()=>{
+            editMedia({target, input:{kind:'draft', id:rejected.id}, adjustment})
+            setNotice(''); reject(undefined)
+          }}>{adjustment==='board'?'Ajustar ao limite da board':adjustment==='convert'?'Converter para formato compatível':'Abrir no editor'}</button>)}
+        {rejected?.mime.startsWith('image/') && <button className="text-link" onClick={async () => {
+          const saved = await request(() => window.chan.saveDraftImage(rejected.id))
+          setNotice(saved.ok ? saved.value ? 'Salvo como ' + saved.value : '' : saved.error)
+          reject(undefined)
+        }}>Salvar na /b/ folder</button>}
+        {rejected && <button className="text-link" onClick={()=>{ setNotice('');reject(undefined) }}>Cancelar</button>}
+      </p>}
     </div>
     <footer className="composer-footer">
+      {blocked ? <span className="reply-blocked" role="alert">{blocked} Rascunho mantido.</span>
+        : formError && <span className="reply-blocked" role="alert">{formError}{' '}
+          <button className="text-link" onClick={() => void state.loadOptions(target, true)}>Tentar novamente</button>
+        </span>}
       {needsVerification && <span>O site solicitou verificação.</span>}
       {needsVerification && <button className="text-link" onClick={() => void request(() => window.chan.verification()).then(result => { if (!result.ok) setNotice(result.error) })}>Abrir verificação</button>}
-      <button className="primary action" disabled={working || status?.state === 'progress' || overLimit || invalidFileName || invalidEmbed || missingContent} onClick={() => void review()}>
+      <button className="primary action" disabled={disabled} onClick={() => void review()}>
         {working ? 'Preparando…' : status?.state === 'progress' ? 'Publicando…' : 'Publicar'}
       </button>
     </footer>
   </div>
 }
 
-export function FloatingComposer({ target, openLibrary }: { target: Target; openLibrary: () => void }) {
+export function AuxiliaryComposer(props: EditorProps) {
+  const state = useDrafts()
+  const key = tabKey(props.target)
+  const draft = useDraft(state.drafts, key)
+  if (state.dismissedFloating[key] || (!state.explicitEmpty[key] && !hasDraftContent(draft))) return null
+  return <FloatingComposer {...props} />
+}
+
+function FloatingComposer({ target, openLibrary, boardReply, blocked }: EditorProps) {
   const state = useDrafts()
   const floatingElement = useRef<HTMLDivElement>(null)
   const frame = useRef<Layout>(state.layout)
   frame.current = state.layout
   const isReply = target.threadId !== undefined
+  const autoHeight = isReply && !state.layout.manualHeight && state.layout.height === defaultHeight
+  const height = autoHeight ? `var(--reply-height, ${defaultHeight}px)` : `${state.layout.height}px`
 
+  const mediaRevision = useContext(MediaRecoveryContext)
   useEffect(() => {
-    void state.loadOptions(target)
-  }, [target.board, target.threadId])
+    if (!blocked) void state.loadOptions(target)
+  }, [target.board, target.threadId, mediaRevision, blocked])
 
   useEffect(() => {
     const node = floatingElement.current
     if (!node) return
     const observer = new ResizeObserver(() => {
-      const width = node.offsetWidth
-      const height = node.offsetHeight
-      const clampedHorizontally = window.innerWidth <= frame.current.width + 16 && width < frame.current.width
-      const clampedVertically = window.innerHeight * 0.9 <= frame.current.height + 16 && height < frame.current.height
-      const nextWidth = clampedHorizontally ? frame.current.width : width
-      const nextHeight = clampedVertically ? frame.current.height : height
-      if (width && height && (Math.abs(nextWidth - frame.current.width) >= 2 || Math.abs(nextHeight - frame.current.height) >= 2)) {
-        const updated = { ...frame.current, width: nextWidth, height: nextHeight }
+      // O redimensionador nativo escreve px no estilo inline. A altura automática
+      // e os limites do painel estreito afetam somente o tamanho calculado.
+      const width = parseFloat(node.style.width)
+      const height = parseFloat(node.style.height) || frame.current.height
+      if (width && (width !== frame.current.width || height !== frame.current.height)) {
+        const updated = { ...frame.current, width, height, manualHeight: frame.current.manualHeight || height !== frame.current.height }
         frame.current = updated
         state.setLayout(updated)
       }
@@ -692,17 +952,17 @@ export function FloatingComposer({ target, openLibrary }: { target: Target; open
     return () => observer.disconnect()
   }, [state.setLayout])
 
-  return <div className="composer-float" ref={floatingElement} role="region" aria-label={isReply ? 'Resposta rápida' : 'Novo fio flutuante'}
+  return <div className={'composer-float' + (isReply ? ' quick-reply' : '')} ref={floatingElement} role="region" aria-label={isReply ? 'Resposta rápida' : 'Novo fio flutuante'}
     style={{
       left: `clamp(8px, ${state.layout.x}px, calc(100vw - min(${state.layout.width}px, 100vw - 16px) - 8px))`,
-      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(${state.layout.height}px, 88vh) - 8px))`,
-      width: state.layout.width, height: state.layout.height,
+      top: `clamp(8px, ${state.layout.y}px, calc(100vh - min(max(${height}, var(--picker-min, 0px)), 88vh) - ${isReply ? 46 : 8}px))`,
+      width: state.layout.width, height,
     }}>
     <header className="float-handle" onPointerDown={event => {
       if ((event.target as HTMLElement).closest('button')) return
       const handle = event.currentTarget
       const node = floatingElement.current
-      if (!node) return
+      if (!node || getComputedStyle(node).resize === 'none') return
       const start = { x: event.clientX, y: event.clientY }
       const rect = node.getBoundingClientRect()
       handle.setPointerCapture(event.pointerId)
@@ -718,22 +978,23 @@ export function FloatingComposer({ target, openLibrary }: { target: Target; open
       handle.addEventListener('pointermove', drag)
       handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', drag), { once: true })
     }}>
-      <strong>{isReply ? 'Resposta rápida · /' + target.board + '/ #' + target.threadId : 'Novo fio · /' + target.board + '/'}</strong>
+      <strong>{boardReply ? `Respondendo ao fio #${target.threadId} em /${target.board}/`
+        : isReply ? 'Resposta rápida · /' + target.board + '/ #' + target.threadId : 'Novo fio · /' + target.board + '/'}</strong>
       <button className="icon-button" title="Minimizar rascunho" aria-label="Minimizar rascunho" onClick={() => state.activate(target, false)}><Icon name="minimize" /></button>
       <button className="icon-button" title="Fechar e manter rascunho" aria-label="Fechar e manter rascunho" onClick={() => state.activate(target, false)}><Icon name="close" /></button>
     </header>
-    <Editor target={target} visible openLibrary={openLibrary} />
+    <Editor target={target} visible openLibrary={openLibrary} boardReply={boardReply} blocked={blocked} />
   </div>
 }
 
-export function ComposerPair({ target, active, viewport, openLibrary, defaultOpen }: {
-  target: Target; active: boolean; viewport: RefObject<HTMLDivElement | null>; openLibrary: () => void; defaultOpen?: boolean
+export function ComposerPair({ target, active, viewport, openLibrary, defaultOpen, blocked }: EditorProps & {
+  active: boolean; viewport: RefObject<HTMLDivElement | null>; defaultOpen?: boolean
 }) {
   const state = useDrafts()
   const mediaRevision = useContext(MediaRecoveryContext)
   const key = tabKey(target)
   const isReply = target.threadId !== undefined
-  const draft = state.drafts[key] ?? emptyDraft
+  const draft = useDraft(state.drafts, key)
   const hasContent = hasDraftContent(draft)
   const [embedded, setEmbedded] = useState(defaultOpen ?? isReply)
   const [inView, setInView] = useState(true)
@@ -742,8 +1003,11 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   const lastOpenCount = useRef(openCount)
   const { board, threadId } = target
 
+  const auxiliary = state.auxFloatingTarget
+  const otherFloating = auxiliary && (auxiliary.threadId === undefined
+    ? tabKey(auxiliary) !== key : !isReply && auxiliary.board === board)
   const showFloating = shouldShowFloatingComposer({
-    active,
+    active: active && !otherFloating,
     embeddedVisible: embedded && inView,
     hasContent,
     dismissed: !!state.dismissedFloating[key],
@@ -769,20 +1033,23 @@ export function ComposerPair({ target, active, viewport, openLibrary, defaultOpe
   }, [active, viewport])
 
   useEffect(() => {
-    if (active && (embedded || showFloating)) void state.loadOptions({ board, threadId })
-  }, [active, board, embedded, mediaRevision, showFloating, threadId])
+    if (active && !blocked && (embedded || showFloating)) void state.loadOptions({ board, threadId })
+  }, [active, blocked, board, embedded, mediaRevision, showFloating, threadId])
 
   return <section className="composer-inline" ref={sentinel} style={{ maxWidth: Math.min(1100, Math.max(540, state.settings.width ?? 800)) }}>
     <header className="composer-heading">
       <strong>{isReply ? 'Responder ao fio' : 'Criar fio em /' + board + '/'}</strong>
       <div className="composer-heading-actions">
-        {hasContent && !embedded && <small className="draft-indicator">Rascunho salvo</small>}
-        <button className="ghost action" aria-expanded={embedded} onClick={() => setEmbedded(value => !value)}>
+        {hasContent && !embedded && <small className="draft-indicator">Rascunho</small>}
+        <button className="ghost action" aria-expanded={embedded} onClick={() => {
+          if (!embedded) state.setAuxFloatingTarget(undefined)
+          setEmbedded(value => !value)
+        }}>
           <Icon name={embedded ? 'minimize' : 'plus'} />{embedded ? 'Recolher' : 'Abrir formulário'}
         </button>
       </div>
     </header>
-    {embedded && <Editor target={target} visible={active && inView && !showFloating} openLibrary={openLibrary} />}
-    {showFloating && <FloatingComposer target={target} openLibrary={openLibrary} />}
+    {embedded && <Editor target={target} blocked={blocked} visible={active && inView && !showFloating} openLibrary={openLibrary} />}
+    {showFloating && <FloatingComposer target={target} openLibrary={openLibrary} blocked={blocked} />}
   </section>
 }

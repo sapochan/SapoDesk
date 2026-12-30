@@ -97,7 +97,9 @@ export class SiteError extends Error {
   ) { super(message) }
 }
 
-class MissingDocument extends Error {}
+export class MissingDocument extends Error {
+  constructor(readonly status: number) { super('Board ou fio indisponível (' + status + ').') }
+}
 class UnexpectedHtml extends SiteError {}
 
 export function retryAfter(value: string | null, now = Date.now()): number {
@@ -115,13 +117,14 @@ function checkStatus(response: Response, onVerification?: () => void) {
     onVerification?.()
     throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
   }
+  if (response.status === 206) throw new Error('Resposta parcial do servidor.')
   if (response.ok) return
   const delay = retryAfter(response.headers.get('retry-after'))
   if (response.status === 429) {
     throw new SiteError('Limite de requisições atingido. Aguarde antes de atualizar.', Math.max(delay, 60000), true)
   }
-  if (response.status === 503 && delay) throw new SiteError('O site está temporariamente indisponível.', delay, true)
-  if (response.status === 404) throw new MissingDocument('Board ou fio indisponível (404).')
+  if (delay) throw new SiteError('O site está temporariamente indisponível.', delay, true)
+  if (response.status === 404 || response.status === 410) throw new MissingDocument(response.status)
   throw new Error('O site retornou HTTP ' + response.status + '.')
 }
 
@@ -152,6 +155,11 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
       if (isVerificationLocation(result.url.href)) {
         onVerification?.()
         throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
+      }
+      // O formulário oficial também pode vir diretamente com HTTP 404.
+      if ((response.status === 404 || response.status === 410) && isVerificationHtml(await readPreview(reader))) {
+        onVerification?.()
+        throw new SiteError('Acesso restrito. Confira a verificação no site oficial.', 120000, false, true)
       }
       checkStatus(response, onVerification)
       const type = response.headers.get('content-type') ?? ''
@@ -198,9 +206,10 @@ function parseJson(body: string): unknown {
 
 export function createAdapter(fetch: Fetch, onVerification?: VerificationListener) {
   let blockedUntil = 0
+  const catalogCache = new Map<string, { data: ReturnType<typeof parseCatalog>; etag: string }>()
   const threadCache = new Map<string, { thread: Thread; etag: string }>()
   async function limited<T>(read: () => Promise<T>) {
-    if (Date.now() < blockedUntil) throw new SiteError('Aguarde o intervalo solicitado pelo servidor.', blockedUntil - Date.now())
+    if (Date.now() < blockedUntil) throw new SiteError('Aguarde o intervalo solicitado pelo servidor.', blockedUntil - Date.now(), true)
     try { return await read() }
     catch (error) {
       if (error instanceof SiteError && error.globalCooldown) {
@@ -209,9 +218,20 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       throw error
     }
   }
+  async function jsonDocument(board: string, path: string, etag?: string) {
+    const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, () => onVerification?.({ board })))
+    // Um redirecionamento para outra board pode até devolver o mesmo ID de fio.
+    const received = new URL(result.url).pathname
+    if (received !== path && received.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/') !== path) {
+      throw new Error('O site abriu outra página para esse destino.')
+    }
+    return result
+  }
   return {
-    resetCooldown() { blockedUntil = 0 },
-    invalidate(board: string, id: number) { threadCache.delete(boardPath(board) + '/res/' + postNumber(id) + '.json') },
+    invalidate(board: string, id: number) {
+      threadCache.delete(boardPath(board) + '/res/' + postNumber(id) + '.json')
+      catalogCache.delete(boardPath(board) + '/catalog.json')
+    },
     async discover(): Promise<BoardDiscovery> {
       try {
         const home = await limited(() => document(fetch, new URL(ROOT), 'html', undefined, () => onVerification?.({})))
@@ -229,21 +249,27 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     },
     async validateBoard(board: string): Promise<Board> {
       const path = boardPath(board) + '/0.json'
-      const { body, url } = await limited(() => document(fetch, siteUrl(path), 'json', undefined, () => onVerification?.({ board })))
-      if (new URL(url).pathname !== path) throw new Error('O site abriu outra página para esse código.')
+      const { body } = await jsonDocument(board, path)
       parseBoardPage(parseJson(body), board, 0, false)
       return { code: board, name: 'Adicionada manualmente' }
     },
     async catalog(board: string) {
       const path = boardPath(board) + '/catalog.json'
-      const { body } = await limited(() => document(fetch, siteUrl(path), 'json', undefined, () => onVerification?.({ board })))
-      return parseCatalog(parseJson(body), board)
+      const cached = catalogCache.get(path)
+      const result = await jsonDocument(board, path, cached?.etag)
+      if (cached && result.unchanged) return cached.data
+      const data = parseCatalog(parseJson(result.body), board)
+      catalogCache.delete(path)
+      if (result.etag) {
+        catalogCache.set(path, { data, etag: result.etag })
+        if (catalogCache.size > 12) catalogCache.delete(catalogCache.keys().next().value!)
+      }
+      return data
     },
     async boardPage(board: string, index: unknown) {
       const page = boardPageIndex(index)
-      const notify = () => onVerification?.({ board })
       const path = (index: number) => boardPath(board) + '/' + index + '.json'
-      const read = async (path: string) => parseJson((await limited(() => document(fetch, siteUrl(path), 'json', undefined, notify))).body)
+      const read = async (path: string) => parseJson((await jsonDocument(board, path)).body)
       const current = parseBoardPage(await read(path(page)), board, page, false)
       if (page === maxBoardPage) return current
       try {
@@ -267,7 +293,7 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     async thread(board: string, id: number) {
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'
       const cached = threadCache.get(path)
-      const result = await limited(() => document(fetch, siteUrl(path), 'json', cached?.etag, () => onVerification?.({ board })))
+      const result = await jsonDocument(board, path, cached?.etag)
       if (cached && result.unchanged) return cached.thread
       const thread = parseThread(parseJson(result.body), board, id)
       threadCache.delete(path)

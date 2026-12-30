@@ -1,6 +1,6 @@
 import { extension, mimeByExtension } from '../shared/composer'
 
-function verifiedExtension(bytes: Buffer): string | undefined {
+export function verifiedExtension(bytes: Buffer): string | undefined {
   const ascii = (start: number, end: number) => bytes.toString('ascii', start, end)
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png'

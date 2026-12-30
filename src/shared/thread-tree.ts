@@ -4,6 +4,20 @@ export function repeatedNumber(id: number): boolean {
   return /(\d)\1+$/.test(String(id))
 }
 
+export function replyBacklinks(thread: Thread) {
+  const links = new Map<number, number[]>()
+  for (const post of [thread.op, ...thread.replies]) {
+    for (const { quote } of post.comment) {
+      if (!quote || quote.board !== thread.board || quote.threadId !== thread.id) continue
+      const ids = links.get(quote.postId)
+      if (!ids) links.set(quote.postId, [post.id])
+      // Cada post é visitado uma vez, mesmo se contiver várias citações iguais.
+      else if (ids.at(-1) !== post.id) ids.push(post.id)
+    }
+  }
+  return links
+}
+
 export function replyTree(thread: Thread) {
   const posts = [thread.op, ...thread.replies]
   const existing = new Set(posts.map(post => post.id))

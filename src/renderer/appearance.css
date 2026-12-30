@@ -1,0 +1,140 @@
+.quick-settings { width: 32px; flex: none; }
+.quick-settings[aria-expanded=true] { background: var(--selected); color: var(--accent); }
+.action-menu.quick-popover {
+  width: 310px; max-width: calc(100vw - 16px); padding: 8px 12px;
+  overscroll-behavior: contain; font-size: 12px;
+}
+.quick-popover .setting-row { min-height: 32px; gap: 3px 6px; color: var(--text); }
+.quick-popover label { cursor: pointer; }
+.quick-popover input { margin: 0; width: 14px; height: 14px; }
+.quick-auto > div, .quick-auto label { display: flex; align-items: center; gap: 4px; }
+.quick-auto > div { margin-left: auto; gap: 10px; }
+.quick-popover footer { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 6px; text-align: right; }
+.theme-trigger, .theme-list [role=option] { display: flex; align-items: center; gap: 8px; }
+.theme-trigger { padding: 4px 6px; font-size: 12px; }
+.theme-trigger .glyph { line-height: 10px; }
+.theme-sample {
+  display: flex; flex: none; width: 36px; height: 14px; overflow: hidden;
+  border-radius: 3px; outline: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.theme-sample i { flex: 1; }
+.theme-list {
+  position: fixed; inset: auto; margin: 0; padding: 4px; width: min(226px, 100vw - 16px);
+  height: min(330px, 100vh - 16px); overflow: auto; overscroll-behavior: contain;
+  background: var(--elevated); border: 1px solid var(--line); border-radius: 7px;
+  color: var(--text); font: 12px/1.3 system-ui, sans-serif; box-shadow: 0 8px 20px #0006;
+}
+.theme-list [role=option] { padding: 0 8px; height: 29px; cursor: pointer; border-radius: 4px; }
+.theme-list .current { background: var(--hover); box-shadow: inset 2px 0 var(--accent); }
+.theme-list b { margin-left: auto; color: var(--accent); }
+.reading-size button { min-width: 28px; padding: 3px 6px; }
+.reading-size [aria-disabled=true] { opacity: .5; cursor: default; }
+.reading-size button:nth-child(2) { min-width: 52px; font-variant-numeric: tabular-nums; }
+.reveal-media { padding: 4px 6px; background: var(--field); font: 12px/1.3 system-ui; overflow-wrap: anywhere; }
+.card > .reveal-media { justify-self: start; max-width: calc(100% - 22px); }
+.archive-row .reveal-media { max-width: 80px; }
+
+/* A lateral só participa do tema quando a interface inteira está selecionada.
+   O limite abrange também as decorações específicas de cada tema. */
+@scope (:root) to (:scope:not([data-entire]) :is(.catalog-pane, .toolbar, .composer-inline, .composer-float)) {
+/* A estrutura não herda o tema de leitura. Somente as peças indicadas
+   recebem os mesmos tokens da raiz no modo de interface inteira. */
+:scope[data-theme]:not([data-theme=sapodesk]) {
+  &:is([data-entire]), & :is(.post, .quote-preview, .catalog, .archive-row, .thread-stats-bar, .thread-footer,
+    .board-thread-heading, .board-omitted, .board-pagination, .catalog-empty, .overboard-errors) {
+    color-scheme: var(--skin-scheme);
+    --app: var(--skin-page);
+    --nav: color-mix(in srgb, var(--skin-reply) 70%, var(--app));
+    --content: var(--app);
+    --reply: var(--skin-reply);
+    --card: var(--reply);
+    --field: var(--app);
+    --elevated: var(--nav);
+    --text: var(--skin-text);
+    --secondary: color-mix(in srgb, var(--text) 93%, var(--reply));
+    --muted: color-mix(in srgb, var(--text) 86%, var(--app));
+    --accent: var(--skin-accent);
+    --accent-text: var(--skin-inverse);
+    --focus: var(--accent);
+    --selected: color-mix(in srgb, var(--accent) 14%, var(--reply));
+    --hover: color-mix(in srgb, var(--text) 8%, var(--reply));
+    --line: color-mix(in srgb, var(--skin-border) 76%, var(--text));
+    --green: var(--skin-green);
+    --danger: var(--skin-danger);
+    --author: var(--skin-author);
+    --reference: var(--skin-link);
+    --citation: var(--skin-link);
+    --ui-line: var(--line);
+    --ui-hover: var(--hover);
+    --ui-selected: var(--selected);
+    --ui-secondary: var(--secondary);
+    --ui-muted: var(--muted);
+    --ui-elevated: var(--elevated);
+    --ui-accent: var(--accent);
+    --ui-danger: var(--danger);
+    --ui-primary-hover: color-mix(in srgb, var(--accent) 85%, var(--text));
+    color: var(--text);
+  }
+  & :is(.panel, .catalog-pane-scroll) {
+    background: var(--wall, none); background-color: var(--skin-page);
+  }
+  & :is(.post, .card, .quote-preview) {
+    font-family: var(--skin-font);
+    border-color: var(--skin-border);
+    border-radius: var(--skin-radius);
+  }
+  & .post:not(.original-post, .quotes-you, .tree-post) { box-shadow: var(--post-shadow, none); }
+  & :is(.post:not(.original-post, .author-highlight), .card:not(.active-card, :hover, :focus-within), .quote-preview) {
+    background: var(--texture, none); background-color: var(--reply);
+  }
+  & .sidebar-catalog-controls { margin-inline: -9px; padding-inline: 9px; }
+  & .original-post {
+    background: color-mix(in srgb, var(--app) var(--op-opacity, 30%), transparent);
+    border-color: transparent; border-left-color: var(--accent);
+  }
+  & .post.author-highlight { background: var(--selected); }
+  & .card.active-card { background: var(--selected); }
+  & .card .comment { color: var(--text); }
+  & .catalog-media { background: var(--app); }
+  & :is(.post-author.named, .tripcode) { color: var(--author); }
+  & :is(.post h2, .card h2, .preview-subject) { color: var(--skin-title); }
+  & .post-number { color: var(--text); }
+  @media (prefers-reduced-motion: no-preference) {
+    & .repeating-number { animation-name: theme-number; }
+  }
+  & .media-status { color: var(--danger); }
+  & .thread-footer { border-color: var(--line); }
+  & :is(.thread-stats-bar, .thread-footer, .board-thread-heading, .board-omitted, .board-pagination, .archive-row, .catalog-empty, .overboard-errors) {
+    background: color-mix(in srgb, var(--app) 85%, transparent);
+  }
+  & :is(.post, .quote-preview) .quote:hover { color: var(--text); }
+  & .fmt-bluetext { color: var(--skin-blue); }
+  & .comment :is(.fmt-reference, .fmt-link) { color: var(--skin-link); }
+  & .comment .fmt-spoiler:not(:hover, :focus-within), & .comment .fmt-spoiler:not(:hover, :focus-within) * {
+    color: transparent !important; text-shadow: none; background: color-mix(in srgb, var(--text) 30%, var(--app)) !important;
+  }
+  & .archive-row:hover { background: var(--hover); }
+  & .unread-marker { background: var(--accent); }
+  &[data-entire] :is(.feedback, .inline-warning) { background: var(--selected); color: var(--text); }
+  &[data-entire] :is(.me-stage, .me-wait, .mv-gap) { color: #e8ebef; }
+  &[data-entire] .me-drop { background: var(--nav); color: var(--text); }
+  &[data-entire] .media-editor button.active { box-shadow: inset 0 0 0 1px var(--line); }
+}
+
+}
+
+.post, .quote-preview { font-size: var(--reading-size, 14px); line-height: 1.285714; }
+.card .comment { font-size: calc(var(--reading-size, 14px) - 3px); }
+[data-compact] .thread { gap: 3px; }
+[data-compact] .post { padding: 2px 5px 3px; margin-bottom: 0; }
+[data-compact] .unread-marker { top: -3px; }
+[data-compact] .board-thread-preview { gap: 4px; padding-block: 4px; }
+[data-compact] .board-reading { gap: 6px; }
+[data-compact] .card { padding-block: 3px; row-gap: 3px; }
+[data-compact] .catalog.list { row-gap: 3px; }
+
+@keyframes theme-number {
+  0%, 100% { color: var(--skin-danger); }
+  33% { color: var(--skin-green); }
+  67% { color: var(--skin-blue); }
+}
