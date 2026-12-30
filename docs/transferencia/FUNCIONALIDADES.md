@@ -59,7 +59,7 @@ Memorizar posição **e largura/altura** escolhidas ao arrastar/redimensionar, i
 
 Preservar rascunhos independentes por fio e por criação de fio, opções de publicação, anexos, nomes de arquivos, histórico de textos próprios, snippets/copypastas, atalhos customizáveis, inserção na posição do cursor, seleção de arquivos, arrastar/soltar, colagem e verificação ortográfica opcional.
 
-Preservar criação de fio recolhível no topo do catálogo e resposta embutida no topo do fio, conforme fase 04; adaptar ao layout aprovado sem duplicar estado. Assunto e comentário de acordo com formulário da board. Rascunhos persistentes com autosave, inclusive texto, assunto, quotes, opções, anexos e nomes entre abas e reinícios. Biblioteca pesquisável de copypastas (criar/editar/excluir/inserir), snippets, expansão de abreviações. Contador de caracteres pertence ao pacote 04; confirmar implementação. Opções secundárias em reticências.
+Preservar criação de fio recolhível no topo do catálogo e resposta embutida no topo do fio, conforme fase 04; adaptar ao layout aprovado sem duplicar estado. Título opcional sobre a barra de formatação, conforme o controle de assunto da board. Rascunhos persistentes com autosave, inclusive texto, assunto, quotes, opções, anexos e nomes entre abas e reinícios. Biblioteca pesquisável de copypastas (criar/editar/excluir/inserir), snippets, expansão de abreviações. Contador de caracteres pertence ao pacote 04; confirmar implementação. Em R-042H.1 os ajustes do post incluem a senha de exclusão. URL direta integra a barra de anexos.
 
 
 ## F-OPT — Sage, spoiler e Estadobolas
@@ -147,6 +147,8 @@ Em D.1, mostrar Arquivo, esconder, nome no servidor e metadados com nome origina
 
 Ações por anexo: copiar nome e URL, abrir original, salvar com nome original, salvar na `/b/ folder` quando configurada (ações comuns de download seguem F-DOWN), reutilizar no compositor, ocultar/restaurar individualmente, ocultar todos os anexos do post, pesquisa reversa nativa quando disponível. Não transmitir mídia a terceiros automaticamente. Anexos múltiplos devem permanecer organizados e individualmente identificáveis.
 
+Em R-042H.1 as reticências do anexo ficam após o nome de saída. Duplo clique renomeia e a dica exibe o nome completo. Dados abaixo do nome, seleção e renomeação em lote, arraste entre arquivos para formulários compatíveis e editor em aba própria.
+
 Anexos de saída: múltiplos até o limite da board, seletor nativo, arrastar/soltar, colar imagem, importar URL, reutilizar, reordenar, excluir individualmente, validar formatos/tamanhos; áudio/documentos quando permitidos. Mostrar formatos suportados e limites reais do formulário.
 
 
@@ -161,7 +163,7 @@ A prévia deve mostrar **a cópia efetivamente destinada à publicação**, incl
 
 Atualização R-042E.1 em [04.2-auditoria-folder](../04.2-auditoria-folder.md). No gerenciador, a seleção do painel ativo governa os comandos. Arquivos externos só entram por cópia. Um resultado incerto pede conferência antes de repetir. O diário só reconcilia referências na raiz identificada. A recuperação não repete mutações de disco.
 
-**Decisão mais recente: seletor nativo por padrão; `/b/ folder` opcional.** Não transformar a seção em um explorador universal. Em Configurações → Anexos e mídias, permitir escolher “Explorador nativo do sistema” ou “/b/ folder integrada”; no segundo caso, selecionar um diretório existente. Separar pasta configurada da preferência de abertura, de modo que o usuário possa manter a pasta e preferir o seletor nativo. O botão Anexar usa o modo escolhido. Com a pasta integrada, oferecer acesso alternativo ao seletor nativo no menu contextual. Sem pasta configurada, ocultar seu atalho na navbar e ações específicas sem destino válido; anexar/salvar por diálogos nativos continua disponível. Não criar automaticamente `/b/ folder`, nem cadastrar Downloads, Imagens, Vídeos, Documentos, Área de trabalho ou pasta pessoal. Não mover arquivos para uma biblioteca obrigatória. Não indexar todos os diretórios do usuário.
+**Decisão mais recente: seletor nativo por padrão; `/b/ folder` opcional.** Não transformar a seção em um explorador universal. Em Configurações → Anexos e mídias, permitir escolher “Explorador nativo do sistema” ou “/b/ folder integrada”; no segundo caso, selecionar um diretório existente. Separar pasta configurada da preferência de abertura, de modo que o usuário possa manter a pasta e preferir o seletor nativo. O botão Anexar usa o modo escolhido. Em R-042H.1, a ação adjacente oferece a outra origem. O seletor compacto lembra a subpasta, filtra por nome e permite seleção múltipla, edição e abertura do gerenciador. Sem pasta, o seletor oferece configurar uma raiz. O atalho da navbar permanece oculto até a configuração, e anexar/salvar por diálogos nativos continua disponível. Não criar automaticamente `/b/ folder`, nem cadastrar Downloads, Imagens, Vídeos, Documentos, Área de trabalho ou pasta pessoal. Não mover arquivos para uma biblioteca obrigatória. Não indexar todos os diretórios do usuário.
 
 **Galeria da pasta configurada:** botões discretos `−` e `+` para miniaturas, pesquisa, ordenação e filtros convencionais de explorador (tipo/formato, nome, tamanho, datas; resolução quando disponível). Preservar o tamanho escolhido, ordem, filtros/modo de visualização e pasta aberta. Navegação por subpastas e seleção múltipla; prévia com Espaço é complemento de usabilidade proposto e compatível com o escopo, não condição para anexar. Evitar grades de controles permanentes. As funcionalidades anteriormente aprovadas de tags, uso recente/frequência e similaridade continuam limitadas à pasta configurada. Coleções virtuais, múltiplas raízes indexadas e clonagem de um gerenciador de arquivos não entram automaticamente.
 
@@ -276,6 +278,10 @@ O botão SapoDesk da rail usa o JPEG fornecido em 36 × 36 px, com corte proporc
 
 ## F-ARC — Persistência de posts excluídos
 
+**30/12/2026 · Implementado na 04.2.** A leitura aberta mantém em memória respostas ausentes, com a marca **Apagado** após confirmação integral, horário de detecção, citações e opção de salvar. A marca desaparece no retorno. A retenção após fechar continua restrita às cópias em Salvos.
+
+### Escopo original e possibilidades futuras
+
 Manter cópias locais dos posts efetivamente recebidos e comparar atualizações completas e válidas do fio. Se um post anteriormente conhecido deixar de aparecer de forma confirmada, exibir sua versão local na posição original com indicação discreta “Excluído” e horário em que a ausência foi detectada. Isso não significa saber quem excluiu, por que ou a hora exata. Em lista em árvore, preservar referências e cadeias; posts indisponíveis não devem parecer conteúdo ainda publicado.
 
 | Situação | Regra de captura |
@@ -310,7 +316,7 @@ Arquivar fio inteiro, post individual, somente texto ou texto e mídias. Atualiz
 
 ## F-SEARCH — Pesquisa integrada de imagens e GIFs
 
-**R-042H · 29/12/2026.** A entrega atual usa janela própria com grade e prévia dos provedores. Só a preferência de mecanismo é persistida. A busca abre pelo compositor, resposta rápida ou opções de importação da biblioteca. [Fluxos e limites](../04.2-ajustes-funcionais.md#r-042h). Os parágrafos seguintes registram o escopo histórico mais amplo.
+**[R-042H.1](../04.2-ajustes-funcionais.md#r-042h1) · 29/12/2026.** Internet abre no compositor e na resposta rápida. A pesquisa ocorre por Enter ou Buscar. Bing oferece grade local quando possível. As páginas dos mecanismos permanecem acessíveis no navegador isolado. A janela de [R-042H](../04.2-ajustes-funcionais.md#r-042h) é a pesquisa avançada e continua disponível pelas ações da biblioteca. O aplicativo lembra o mecanismo. Consulta e rolagem são temporárias durante a edição em abas. O original é preferido e o uso de miniatura exige confirmação. Os parágrafos seguintes registram o escopo histórico mais amplo.
 
 Pesquisa por texto, seleção de provedores, alternância Imagens/GIFs, histórico, prévia, importação por URL, busca reversa deliberada, seleção múltipla, tamanho de miniaturas, editor e reutilização de mídia de outros posts. Anexar ao rascunho de origem; salvar na /b/ folder quando configurada ou em destino escolhido. **Sem filtros avançados nem ordenação customizada**. Verificar compatibilidade no momento de anexar; oferecer ajuste no editor. Mostrar origem e falhas. Provedores do HTML são ilustrativos: verificar limites, autenticação, custos e uso autorizado. Validar URLs, restringir acesso local involuntário e downloads/tamanhos, nunca enviar arquivos a terceiros sem ação explícita. Carregar originais sob demanda.
 
@@ -339,6 +345,8 @@ Conversão de formato explícita, presets, compressão e comparação; controles
 
 
 ## F-VID — Vídeos e áudio
+
+**30/12/2026 · 04.2.** Estimativa aproximada pelo orçamento de codificação, pela taxa da origem ou pela média proporcional no corte direto. A medida final vem do arquivo exportado. O corte sem recodificação depende de compatibilidade, quadros-chave e validação da duração.
 
 Corte temporal, recorte espacial, resolução, rotação/espelhamento, FPS, velocidade, conversão de formatos, remoção/extração de áudio, extração de quadros, vídeo para GIF, metadados técnicos, prévia, compressão para o limite da board, presets, texto sobreposto e remoção de metadados. Processamento local e limitado; não reter vídeos completos em RAM quando streaming/arquivos temporários são adequados.
 
@@ -421,6 +429,8 @@ Overboard de boards selecionadas, respeitando boards ocultas, filtros, ordenaç�
 
 
 ## F-THEME — Temas originais e busca nas configurações (aprovados)
+
+**[R-042J](../04.2-ajustes-funcionais.md#r-042j) · 29/12/2026.** A engrenagem global oferece tema com prévia, fonte de 12 a 22 px, animação de GIFs, ocultação de imagens e spoilers, capas do YouTube, atualização independente de fios e catálogos e modo compacto. Aparência compartilha os controles visuais e escolhe a abrangência. As 32 paletas alternativas somam-se ao SapoDesk Dark. As imagens dos temas e do mascote ficam apenas no ambiente local até a revisão de redistribuição. A lista histórica abaixo registra a investigação anterior.
 
 Incorporar os estilos clássicos do 1500chan em Aparência, adaptando sua identidade ao DOM React sem executar scripts do vanilla. Preservar o tema padrão escuro do SVG aprovado. O mapa de estilos investigado em `references/1500chan-main.js` contém Yotsuba B (base), mais 31 entradas CSS; o HTML também mostrou estilo sazonal. Arquivos a conferir: `yot.css`, `yotsuba.css`, `caffe3.css`, `cloaca.css`, `dogola.css`, `xchan.css`, `favela.css`, `jungle.css`, `27chan.css`, `magali.css`, `vhs.css`, `vhs_sem_glitch.css`, `realchan_escuro.css`, `patriota.css`, `futaba.css`, `tchan2.css`, `77chan.css`, `55chan.css`, `dragonite.css`, `tropicalchan.css`, `steam_neon.css`, `nigrachan.css`, `confraria.css`, `terminal2.css`, `dark.css`, `dark_roach.css`, `ferus.css`, `gentoochan.css`, `greendark.css`, `photon.css`, `ricechan.css`, `miku.css`, `cafe_natalino.css`. Houve sugestão de baixar para `references/stylesheets/`, sem confirmação de execução. Verificar arquivos disponíveis, licenças e recursos externos antes de uso público. CSS personalizado permanece opção de usuário.
 

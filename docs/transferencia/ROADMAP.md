@@ -1,6 +1,6 @@
 # ROADMAP — plano consolidado e atualizado
 
-29/12/2026 · Escopo congelado. Os IDs em [FUNCIONALIDADES.md](FUNCIONALIDADES.md) são a especificação; os estados comprováveis estão em [STATUS.md](STATUS.md). Esta sequência atualiza a revisão 3 sem reiniciar ou ampliar o projeto. A ordem de lotes pode ser ajustada por dependências reais; não alterar fases nem renumerar requisitos para ocultar pendências. Não há prazo de conclusão garantido.
+30/12/2026 · Escopo congelado. Os IDs em [FUNCIONALIDADES.md](FUNCIONALIDADES.md) são a especificação; os estados comprováveis estão em [STATUS.md](STATUS.md). Esta sequência atualiza a revisão 3 sem reiniciar ou ampliar o projeto. A ordem de lotes pode ser ajustada por dependências reais; não alterar fases nem renumerar requisitos para ocultar pendências. Não há prazo de conclusão garantido.
 
 | Fase | Entrega | Situação / IDs |
 |---|---|---|
@@ -13,7 +13,7 @@
 | 05–06 | Arquivamento/persistência offline e pesquisa de imagens/GIFs | Salvos e pesquisa antecipados em R-042F e R-042H. Restam extensões de arquivamento. |
 | 07 | Suíte multimídia, galeria, anexos e biblioteca local avançada | F-EDIT, F-IMG, F-VID e F-GIF antecipados em R-042I e refinados em R-042I.1. Restam extensões de F-NAME, F-GAL, F-LIB2 e F-INSP. Não implementar modelos ainda. |
 | 08 | Filtros simples, Watchlist, organização e notificações completas (Overboard antecipada em R-042G) | Planejado/parcial: F-FILT, F-WATCH, F-OVR, F-NOT, F-NAV, F-SET (organização). NSFW movido para 12. |
-| 09 | Temas e personalização, configurações e onboarding | Planejado/parcial: F-THEME, F-SET, atalhos/menus/formatação já existentes. |
+| 09 | Temas e personalização, configurações e onboarding | Parcial. Temas clássicos e ajustes rápidos antecipados em R-042J. Editor de temas e demais itens de F-SET pendentes. |
 | 10 | Agendamento de publicações | Planejado: F-SCHED. IA generativa retirada. |
 | 11 | Sistema, downloads, dados/backup, controle de uso | Planejado/parcial: F-DOWN, F-SYS. |
 | 12 | Dois modelos locais, último bloco funcional | Planejado: F-NSFW, F-AI; classificador nativo off e remoção de fundo opcional. Sem OCR/transcrição/outros modelos. |
@@ -40,9 +40,12 @@ Os lotes abaixo registram a sequência histórica. Retomar pelo aceite da 04.2 e
 | R-042F e R-042G | [Salvos, leitura offline e Overboard](../04.2-ajustes-funcionais.md). Checkpoint local `a371187`, em aceite. |
 | R-042H | [Busca e importação de imagens](../04.2-ajustes-funcionais.md#r-042h). Checkpoint local `6ebe876`, em aceite. |
 | R-042I | [Editor de imagens, vídeo e GIF em abas](../04.2-ajustes-funcionais.md#r-042i). Uso inicial aprovado. |
-| R-042I.1 | [Refinamento dos editores](../04.2-ajustes-funcionais.md#r-042i1). Implementado localmente, sem commit, em aceite. |
+| R-042I.1 | [Refinamento dos editores](../04.2-ajustes-funcionais.md#r-042i1). Checkpoint local `a03325b` com R-042I e o adendo das abas. Em aceite. |
+| R-042H.1 | [Compositor, busca integrada e seletor da pasta](../04.2-ajustes-funcionais.md#r-042h1). Integrado. Fase 04.2 em aceite. |
+| R-042J | [Paletas e ajustes rápidos](../04.2-ajustes-funcionais.md#r-042j). Recursos gráficos de terceiros pendentes de autorização. |
+| 30/12/2026 | Respostas apagadas preservadas em fios abertos e estimativa de vídeo alinhada à exportação. Fase 04.2 em aceite. |
 
-O adiamento de F-SES era uma proposta anterior a `05102ae`. Falta observar o ciclo oficial ao vivo. Preenchimento assistido segue adiado. Watchlist e acompanhamento ampliado ficam na fase 08. Temas completos permanecem na 09.
+O adiamento de F-SES era uma proposta anterior a `05102ae`. Falta observar o ciclo oficial ao vivo. Preenchimento assistido segue adiado. Watchlist e acompanhamento ampliado ficam na fase 08. Editor de temas e personalização avançada permanecem na 09.
 
 Melhorias futuras sem fase atribuída
 
@@ -53,10 +56,10 @@ Melhorias futuras sem fase atribuída
 
 - **05–06:** um pacote de arquivamento consistente, distinguir cache temporário/cópia capturada/salvamento permanente/favorito. Snapshots íntegros, versões, exclusão detectada, export/import seguro; compartilhar polling/cache com leitura, não monitorar a board inteira. Não começar editores completos aqui.
   - Para F-ARC/F-RET/F-SAVE, a revisão D.3 reforça salvar post ou fio com texto e anexos, acrescentar novas respostas preservando capturas anteriores, inclusive após exclusão, e resolver referências locais na aba de salvos. Reusar busca, filtros, deduplicação e gestão de espaço da biblioteca planejada.
-  - F-SEARCH foi antecipada em R-042H. A grade e a prévia são as do próprio provedor. R-042I reutiliza os anexos validados e os arquivos da pasta.
+  - F-SEARCH foi antecipada em R-042H. R-042H.1 inclui grade local condicional para o Bing e navegação isolada no compositor para os três mecanismos. R-042I reutiliza os anexos validados e os arquivos da pasta.
 - **07:** primeiro infraestrutura compartilhada de mídia, preview/export/validação e identidade de origem/destino; depois editor de imagens, vídeo/GIF, galeria/biblioteca/pesquisa. Agrupar quando viável; edição em cópia, receita não destrutiva, progresso/cancelamento; testar arquivos sintéticos e casos reais autorizados. Comparar com referências sem introduzir funcionalidades rejeitadas.
 - **08:** reutilizar o serviço de polling para Watchlist/quotes/boards/arquivos, estados de leitura reais e notificações agrupadas; filtros somente duas listas e ocultações manuais; rename local; organização e overboard. UI compartilhada. Não instalar classificador antes de 12.
-- **09:** adaptar temas clássicos e editor de tema, busca e preferências; reusar HTMLs de referência sem copiar implementação. Não decidir defaults ou dependências a partir de dados fictícios.
+- **09:** ampliar a base de R-042J com editor de temas, busca e preferências, reusar HTMLs de referência sem copiar implementação. Não decidir defaults ou dependências a partir de dados fictícios.
 - **10:** agendamento local do conteúdo escrito pelo usuário; editar/cancelar/estado, só enquanto app rodando, verificação oficial quando necessária; proteção de duplicidade.
 - **11:** downloads com destino definido, backups rotativos e manuais, restore validado, dados/cache/segredos, privado e limites de uso. Fechar política de retenção/defaults na fase pertinente, não presumir números da demo.
 - **12:** somente os dois recursos locais definidos em F-AI; medir recursos, precisão e licenças, instalar/desinstalar remoção de fundo conforme ação explícita. Classificador de miniaturas off default incluído na versão pública padrão. Nenhuma outra IA.
