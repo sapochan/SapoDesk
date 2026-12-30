@@ -11,14 +11,15 @@ if (!process.versions.electron) {
   const profile = fs.mkdtempSync(join(tmpdir(),'sapo-editor-'))
   try {
     fs.writeFileSync(join(profile,'fixture'),'R042I')
-    execFileSync(require('electron'),['--headless','--ozone-platform=headless','--ozone-override-screen-size=1440,900',__filename],{
+    execFileSync(require('electron'),['--headless','--ozone-platform=headless','--ozone-override-screen-size=1440,900',__filename,...process.argv.slice(2)],{
       timeout:90000, stdio:'inherit', env:{...process.env, HOME:profile, TMPDIR:profile, XDG_CONFIG_HOME:profile, XDG_CACHE_HOME:profile, XDG_DATA_HOME:profile}
     })
   } finally { fs.rmSync(profile,{recursive:true,force:true}) }
   return
 }
 assert.equal(fs.readFileSync(join(home,'fixture'),'utf8'),'R042I')
-const { app, BrowserWindow, dialog, session, ipcMain, clipboard, ClipboardItem } = require('electron')
+const { app, BrowserWindow, dialog, session, ipcMain, clipboard, ClipboardItem, protocol } = require('electron')
+const alphaTest = process.argv.includes('--alpha')
 const profile = join(home,'perfil'), folder = join(home,'pasta')
 const artifacts = resolve(process.env.SAPO_SHOTS || home)
 for (const dir of [profile,folder,artifacts]) fs.mkdirSync(dir,{recursive:true})
@@ -28,6 +29,7 @@ app.setPath('downloads',home)
 app.disableHardwareAcceleration()
 const { parseCatalog, parseThread } = require('../dist-electron/electron/vichan')
 const op = { no:100, sub:'Testes locais', name:'Anônimo', time:1798550000, com:'Fotografia', replies:0, images:0 }
+if (alphaTest) Object.assign(op,{tim:'alpha',ext:'.png',filename:'alfa',w:512,h:384,tn_w:128,tn_h:96})
 require('../dist-electron/electron/adapter').createAdapter = () => ({
   discover:async()=>({boards:[{code:'b',name:'Aleatório'}],source:'historical'}),
   catalog:async board=>parseCatalog([{threads:[op]}],board),
@@ -57,6 +59,50 @@ const probe = file=>{
   return {width,height,codec_name,count:+nb_read_frames,...data.format}
 }
 for (const name of sources.slice(0,3)) probe(join(home,name))
+
+async function simulatedUpload(draft,path) {
+  const mocked = session.fromPartition('alpha-upload')
+  const {createPosting} = require('../dist-electron/electron/posting')
+  let review, received
+  await mocked.protocol.handle('https',async request=>{
+    if (new URL(request.url).origin!=='https://1500chan.org') return new Response(null,{status:404})
+    if (request.method==='POST') {
+      const file = (await request.formData()).get('file')
+      assert.equal(file.type,'image/png')
+      received = Buffer.from(await file.arrayBuffer())
+      return new Response('simulado')
+    }
+    return new Response(`<form name="post" action="/post.php" method="post">
+      <input name="board" value="b"><input name="thread" value="100">
+      <textarea name="body"></textarea><input type="file" name="file"><input type="checkbox" name="no_country">
+      <input name="password"><button name="post" type="submit">Enviar</button>
+      </form><script>
+      document.forms.post.addEventListener('submit',async event=>{
+        event.preventDefault()
+        const response=await fetch('/post.php',{method:'POST',body:new FormData(event.target)})
+        document.title=await response.text()
+      })
+      </script>`,{headers:{'Content-Type':'text/html'}})
+  })
+  mocked.webRequest.onBeforeRequest({urls:['http://*/*']},(_,done)=>done({cancel:true}))
+  const posting = createPosting(profile,async()=>assert.fail('Consulta inesperada'),url=>{
+    review = new BrowserWindow({show:false,webPreferences:{session:mocked}})
+    return {window:review,loaded:review.loadURL(url)}
+  },async id=>{
+    assert.equal(id,draft.files[0].id)
+    return {info:draft.files[0],path}
+  },()=>{})
+  try {
+    await posting.review({board:'b',threadId:100},draft,'',false)
+    assert.equal(await review.webContents.executeJavaScript(`new Promise(resolve=>{
+      const watched=new MutationObserver(()=>{watched.disconnect();resolve(document.title)})
+      watched.observe(document.querySelector('title')||document.head,{childList:true,subtree:true})
+      document.forms.post.requestSubmit()
+    })`),'simulado')
+    return received
+  } finally { review?.close() }
+}
+
 require('../dist-electron/electron/main')
 app.whenReady().then(async()=>{
   const win = BrowserWindow.getAllWindows()[0], wc = win.webContents
@@ -156,6 +202,133 @@ app.whenReady().then(async()=>{
   await until("!!$('#post-100') && !!$('.composer-inline .compose-text')")
   await js('void(window.confirm=()=>true)')
   await set('.composer-inline .compose-text','Texto preservado')
+  if (alphaTest) {
+    const sourcePath = join(home,'alfa.png')
+    const { randomBytes } = require('node:crypto')
+    const rgba = randomBytes(512*384*4)
+    for (let i=0;i<rgba.length;i+=4) {
+      const x = i/4%512
+      rgba[i+3] = x<170 ? 0 : x<342 ? 128 : 255
+    }
+    execFileSync('ffmpeg',['-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','512x384',
+      '-i','pipe:0','-frames:v','1',sourcePath],{input:rgba})
+    const decode = bytes => execFileSync('ffmpeg',['-v','error','-i','pipe:0','-frames:v','1',
+      '-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:bytes})
+    const alphas = (data,w,h,points) => points.map(([x,y])=>data[(Math.floor(y*h)*w+Math.floor(x*w))*4+3])
+    const points = [[.17,.5],[.5,.5],[.83,.5]]
+    const expected = [0,128,255]
+    function preserved(actual) {
+      assert.deepEqual([actual[0],actual[2]],[0,255])
+      assert(Math.abs(actual[1]-128)<=1,`Alfa esperado próximo de 128: ${actual[1]}`)
+    }
+    const originalBytes = fs.readFileSync(sourcePath)
+    assert.deepEqual(alphas(decode(originalBytes),512,384,points),expected)
+    const thumb = await require('../dist-electron/electron/movie-process').thumbnail(sourcePath,0,AbortSignal.timeout(5000),undefined,true)
+    preserved(alphas(decode(thumb),128,96,points))
+
+    input='alfa.png'
+    await click('.composer-inline [aria-label="Editar mídia"]')
+    await button('Abrir arquivo')
+    const preview = async () => {
+      // O canvas da prévia usa bitmaprenderer, portanto a leitura é feita em outra superfície.
+      return js(`(()=>{const source=$('.paint-board'), copy=document.createElement('canvas')
+        copy.width=source.width; copy.height=source.height
+        const ctx=copy.getContext('2d');ctx.drawImage(source,0,0)
+        return ${JSON.stringify(points)}.map(([x,y])=>ctx.getImageData(x*copy.width,y*copy.height,1,1).data[3])
+      })()`)
+    }
+    await until("$('.paint-board')?.width>300")
+    assert.deepEqual(await preview(),expected)
+    assert.match(await js("getComputedStyle($('.paint-paper')).backgroundImage"),/repeating-conic-gradient/)
+    await button('Juntar','.paint-tools')
+    await drop('alfa.png')
+    await button('Aplicar montagem')
+    const montage = await save('montagem-alfa.png')
+    preserved(alphas(decode(fs.readFileSync(destination)),montage.width,montage.height,
+      [[.08,.5],[.25,.5],[.42,.5]]))
+    await click('.me-bar [title^="Desfazer"]')
+    await button('Texto','.paint-tools')
+    await drag('.paint-board',[[.10,.11]])
+    await set('textarea[aria-label="Texto"]','ALFA')
+    await button('Seta','.paint-tools')
+    await drag('.paint-board',[[.08,.85],[.27,.85]])
+    await button('Pixelizar','.paint-tools')
+    await drag('.paint-board',[[.39,.36],[.62,.65]])
+    await set('[aria-label="Opacidade"]','50')
+    await button('Desfoque','.paint-tools')
+    await drag('.paint-board',[[.40,.39],[.61,.60]])
+    preserved(await preview())
+    const exported = await save('alfa-editada.png')
+    const edited = decode(fs.readFileSync(destination))
+    preserved(alphas(edited,exported.width,exported.height,points))
+    assert(alphas(edited,exported.width,exported.height,[[.17,.85]])[0]>0,'A seta deve aparecer na região transparente.')
+    const text = (await js("$('.paint-layers').innerText")).includes('ALFA')
+    assert(text,'O texto deve continuar presente nas camadas.')
+    await button('Anexar como novo')
+    await until("draft?.files.length===1 && !$('.media-editor')")
+    const id = await js('draft.files[0].id')
+    assert.deepEqual(fs.readFileSync(join(profile,'anexos',id+'.bin')),fs.readFileSync(destination))
+    await click('.composer-inline [aria-label="Editar mídia"]')
+    await until("$('.paint-board')?.width>300")
+    await set('[aria-label="Perfil de exportação"]','custom')
+    await set('[aria-label="Máximo manual (KiB)"]','48')
+    const optimized = await save('alfa-otimizada.png')
+    const local = fs.readFileSync(destination)
+    assert(optimized.width<exported.width && local.length<=48*1024)
+    preserved(alphas(decode(local),optimized.width,optimized.height,points))
+    await button('Aplicar ao anexo')
+    await until(`draft?.files[0].id!=='${id}' && !$('.media-editor')`)
+    const submission = await js('draft')
+    const cached = join(profile,'anexos',submission.files[0].id+'.bin')
+    assert.deepEqual(fs.readFileSync(cached),local)
+
+    const pixels = selector => js(`(async()=>{const image=$(${JSON.stringify(selector)});await image.decode()
+      const response=await fetch(image.currentSrc)
+      if (!response.ok) throw Error(image.currentSrc+' · '+response.status)
+      const bitmap=await createImageBitmap(await response.blob())
+      const canvas=document.createElement('canvas')
+      canvas.width=bitmap.width; canvas.height=bitmap.height
+      const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);bitmap.close()
+      return ${JSON.stringify(points)}.map(([x,y])=>ctx.getImageData(x*canvas.width,y*canvas.height,1,1).data[3])
+    })()`)
+    await click('.composer-inline [aria-label^="Ações de "]')
+    await js("all('.action-menu button').find(b=>b.textContent.includes('Inspecionar em tamanho completo')).click()")
+    await until("$('.viewer-stage img')?.naturalWidth>0")
+    const viewerPixels = async color=>{
+      const positions = await js(`(()=>{const stage=$('.viewer-stage'), image=stage.querySelector('img')
+        stage.style.backgroundColor=${JSON.stringify(color)}
+        const rect=image.getBoundingClientRect()
+        return ${JSON.stringify(points)}.map(([x,y])=>({
+          x:Math.floor(rect.x+x*rect.width),y:Math.floor(rect.y+y*rect.height),width:1,height:1
+        }))
+      })()`)
+      await wait(80)
+      const samples = []
+      for (const position of positions) samples.push((await wc.capturePage(position)).toBitmap()[0])
+      return samples
+    }
+    const dark = await viewerPixels('#000')
+    const light = await viewerPixels('#fff')
+    preserved(light.map((value,i)=>255-(value-dark[i])))
+    await click('[aria-label="Fechar visualizador"]')
+
+    const published = await simulatedUpload(submission,cached)
+    assert.deepEqual(published,local)
+    protocol.unhandle('chan-media')
+    protocol.handle('chan-media',request=>new Response(request.url.includes('/thumb/')?thumb:published,
+      {headers:{'Content-Type':'image/png','Access-Control-Allow-Origin':'*'}}))
+    wc.reload()
+    const reader = '#post-100 .media-button'
+    await until(`$('${reader} img')?.naturalWidth>0`)
+    preserved(await pixels(reader+' img'))
+    await click(reader)
+    await until(`$('${reader} .original-image')?.naturalWidth>0`)
+    preserved(await pixels(reader+' .original-image'))
+    assert.deepEqual(fs.readFileSync(sourcePath),originalBytes)
+    console.log('OK alfa 0/128/255 da importação ao leitor, com miniatura PNG, otimização e multipart simulado')
+    app.exit(0)
+    return
+  }
   input='cores.png'
   await click('.composer-inline [aria-label="Editar mídia"]')
   await button('Abrir arquivo')

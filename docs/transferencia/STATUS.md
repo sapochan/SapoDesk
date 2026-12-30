@@ -2,6 +2,8 @@
 
 **30/12/2026 · 04.2 em aceite.** Correções locais de retenção temporária de respostas apagadas e da estimativa de vídeo. Ver [pré-publicação](../04.2-ajustes-funcionais.md#pré-publicação--30122026--042-em-aceite). Mantidos o arquivo permanente por escolha do usuário e o corte direto condicionado à precisão.
 
+Ajustes na montagem, nos efeitos e nas miniaturas de quadros PNG. O envio foi simulado em perfil temporário. [Transparência de PNG](../04.2-ajustes-funcionais.md#transparência-de-png--042-em-aceite).
+
 ## Legenda de evidência
 
 - **I** — implementação presente em código anexado ou relatada explicitamente pelo executor. Qualificar a origem; não implica teste funcional.

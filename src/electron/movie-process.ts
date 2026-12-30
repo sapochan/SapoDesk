@@ -95,13 +95,15 @@ export async function probe(path: string, signal: AbortSignal): Promise<MediaInf
   return info
 }
 
-export async function thumbnail(path: string, time: number, signal: AbortSignal, frames?: number[]) {
+export async function thumbnail(path: string, time: number, signal: AbortSignal, frames?: number[], png = false) {
   if (!Number.isFinite(time) || time < 0 || time > 86400) throw Error('Tempo inválido.')
   const seek = frames || /\.(?:gif|webp)$/i.test(path) ? ['-i', path] : ['-ss', String(time), '-i', path]
   const index = frames ? Math.max(0, frames.filter(t => t <= time + .000001).length - 1) : undefined
   const select = index !== undefined ? "select='eq(n," + index + ")'," : seek[0] === '-i' ? "select='gte(t," + time + ")'," : ''
+  const format = png ? 'rgba' : 'yuvj420p'
   const result = await run('ffmpeg', [...inputs, ...seek, '-frames:v', '1', '-vf',
-    select + 'scale=160:96:force_original_aspect_ratio=decrease:out_range=full,format=yuvj420p', '-an', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], signal)
+    select + 'scale=160:96:force_original_aspect_ratio=decrease:out_range=full,format=' + format,
+    '-an', '-f', 'image2pipe', '-c:v', png ? 'png' : 'mjpeg', 'pipe:1'], signal)
   if (!result.length) throw Error('Não há miniatura neste instante.')
   return result
 }

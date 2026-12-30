@@ -127,18 +127,30 @@ function effect(ctx:Context, item:Layer, matrix:DOMMatrix) {
   ctx.beginPath()
   ctx.rect(x0,y0,width,height)
   ctx.clip()
+  let sample:OffscreenCanvas
+  let left = x0, top = y0, right = x0+width, bottom = y0+height
   if (item.kind==='blur') {
-    ctx.filter = 'blur(' + Math.max(0.5,item.stroke*a) + 'px)'
-    ctx.drawImage(ctx.canvas,0,0)
-    return
+    left = Math.max(0,left)
+    top = Math.max(0,top)
+    right = Math.min(ctx.canvas.width,right)
+    bottom = Math.min(ctx.canvas.height,bottom)
+    if (right<=left || bottom<=top) return
+    sample = new OffscreenCanvas(right-left,bottom-top)
+    const filtered = sample.getContext('2d')!
+    filtered.filter = 'blur(' + Math.max(0.5,item.stroke*a) + 'px)'
+    filtered.drawImage(ctx.canvas,-left,-top)
+  } else {
+    sample = new OffscreenCanvas(Math.min(ctx.canvas.width,Math.ceil(w/item.stroke)),Math.min(ctx.canvas.height,Math.ceil(h/item.stroke)))
+    const reduced = sample.getContext('2d')!
+    reduced.imageSmoothingQuality = 'high'
+    reduced.drawImage(ctx.canvas,x0,y0,width,height,0,0,sample.width,sample.height)
+    ctx.imageSmoothingEnabled = false
   }
-  const small = new OffscreenCanvas(Math.min(ctx.canvas.width,Math.ceil(w/item.stroke)),Math.min(ctx.canvas.height,Math.ceil(h/item.stroke)))
-  const sample = small.getContext('2d')!
-  sample.imageSmoothingQuality = 'high'
-  sample.drawImage(ctx.canvas,x0,y0,width,height,0,0,small.width,small.height)
-  ctx.imageSmoothingEnabled = false
-  if (ctx.globalAlpha===1) ctx.clearRect(x0,y0,width,height)
-  ctx.drawImage(small,x0,y0,width,height)
+  // Mix the original and filtered pixels in premultiplied RGBA.
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.fillRect(left,top,right-left,bottom-top)
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.drawImage(sample,left,top,right-left,bottom-top)
 }
 
 async function draw(doc:Painting, scale:number) {

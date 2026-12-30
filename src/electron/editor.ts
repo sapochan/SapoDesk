@@ -443,9 +443,10 @@ export function mediaEditor(parent:()=>BrowserWindow|null, library:ReturnType<ty
       try {
         const {frames,images} = entry.source
         const image = images && entry.images[Math.max(0,frames!.filter(t=>t<=time+.000001).length-1)]
-        const bytes = image ? await thumbnail(image.path,0,entry.controller.signal)
+        const png = image?.mime==='image/png'
+        const bytes = image ? await thumbnail(image.path,0,entry.controller.signal,undefined,png)
           : await thumbnail(entry.path,time,entry.controller.signal,frames)
-        return 'data:image/jpeg;base64,'+bytes.toString('base64')
+        return (png ? 'data:image/png;base64,' : 'data:image/jpeg;base64,')+bytes.toString('base64')
       }
       finally { entry.previewing = false }
     },

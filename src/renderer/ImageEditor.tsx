@@ -251,7 +251,7 @@ export const ImageEditor = memo(function ImageEditor({ref,source,onChange,error,
     const width = Math.max(32,Math.min(16384,now.width))
     const height = Math.max(32,Math.min(Math.floor(64_000_000/width),now.height))
     setMontage({layout:'row',columns:2,gap:Math.round(Math.min(width,height)*.02),align:.5,
-      background:now.background??'#181b21',proportional:true,width,height,items})
+      background:now.background,proportional:true,width,height,items})
     fit()
   }
   function modifyMontage(patch:Partial<Montage>) {
