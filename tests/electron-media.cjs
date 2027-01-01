@@ -121,7 +121,7 @@ async function testPlayback() {
   respond('archive-covers', () => {})
   respond('discover',()=>({boards:[{code:board,name:'Informática'}],source:'navigation'}))
   respond('session-state',()=>({state:'ok',revision:0}))
-  respond('password-available',()=>false)
+  respond('deletion-password-settings',()=>({ secure: false, defaultPassword: 'none' }))
   respond('library-status',()=>({configured:false}))
   respond('media-status',()=>undefined)
   ipcMain.handle('chan:form-options',()=>({ok:false,error:'Offline'}))

@@ -66,6 +66,10 @@ export interface PersonalPost extends PostingTarget {
 
 export type DeletionKind = 'post' | 'thread' | 'attachments'
 export interface DeletionTarget { board: string; threadId: number; postId: number; kind: DeletionKind }
+export interface DeletionPasswordSettings {
+  secure: boolean
+  defaultPassword: 'none' | 'saved' | 'session'
+}
 
 export type PostingEvent =
   | { target: PostingTarget; state: 'review' | 'closed' | 'uncertain' | 'error'; message: string }

@@ -75,12 +75,25 @@ Cada perfil novo começa com as preferências padrão e Estadobolas desativadas.
 Sessões do Chromium, abas, leitura, rascunhos, preferências, notificações,
 favoritos e ocultos são independentes. **Salvos**, suas mídias, **Meus posts** e
 a pasta configurada como `/b/ folder` ficam disponíveis em todos os perfis.
-Meus posts identifica o perfil de origem de cada publicação. O SapoDesk usa
-o chaveiro do sistema para guardar a senha de exclusão de cada post. Se a
-gravação segura falhar, a senha fica em memória até sair ou trocar de perfil.
-Nesse caso, para excluir mais tarde, informe uma senha própria ao publicar.
-As ações de exclusão no chan usam o perfil da publicação. Veja a
-[auditoria dos formulários do 1500chan](docs/auditoria-1500chan.md).
+Meus posts identifica o perfil de origem de cada publicação. As ações de
+exclusão no chan usam o perfil da publicação.
+
+Em **Configurações → Publicação**, você pode salvar, alterar ou remover a
+senha padrão de exclusão do perfil. Em **Opções do post**, você pode informar
+uma senha diferente para aquela publicação. Se o campo e a preferência
+estiverem vazios, o SapoDesk gera uma senha aleatória.
+
+O SapoDesk guarda a senha efetivamente enviada pelo formulário oficial para cada
+post confirmado. Alterar ou remover a senha padrão afeta apenas as próximas
+publicações. As senhas anteriores e o histórico compartilhado continuam
+vinculados aos perfis de origem. A antiga senha mais recente foi preservada
+em disco. Para escolher a senha padrão, use a nova preferência.
+
+No Hyprland, o SapoDesk seleciona o Secret Service via `gnome-libsecret` por
+padrão. O backend `basic_text` é recusado para guardar senhas. Sem gravação
+segura, as senhas ficam em memória até sair ou trocar de perfil. Para excluir
+depois, use uma senha que você conheça. [Auditoria dos formulários do
+1500chan](docs/auditoria-1500chan.md).
 
 O **Principal** conserva o diretório original e é protegido contra exclusão.
 A opção **Excluir** exige confirmação e fica disponível para perfis secundários

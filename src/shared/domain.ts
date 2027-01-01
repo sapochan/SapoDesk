@@ -4,7 +4,7 @@ import type { InternetClient } from './internet'
 import type { ArchiveClient } from './archive'
 import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
-import type { DeletionTarget, PersonalPost, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
+import type { DeletionPasswordSettings, DeletionTarget, PersonalPost, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
 
 export interface Board {
   code: string
@@ -152,13 +152,13 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   retryMedia(): Promise<Result<boolean>>
   mediaStatus(url: string): Promise<Result<'verification' | 'missing' | 'temporary' | 'unsupported' | undefined>>
   formOptions(target: PostingTarget, force?: boolean): Promise<Result<FormOptions>>
-  publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
-  reviewPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  publishPost(target: PostingTarget, draft: Draft, password: string): Promise<Result<void>>
+  reviewPost(target: PostingTarget, draft: Draft, password: string): Promise<Result<void>>
   personalPosts?(): Promise<Result<PersonalPost[]>>
   postingEvents(handler: (event: PostingEvent) => void): () => void
   deleteOwn(target: DeletionTarget, password: string): Promise<Result<DeletionTarget>>
-  forgetPassword(): Promise<Result<void>>
-  passwordAvailable(): Promise<Result<boolean>>
+  deletionPasswordSettings(): Promise<Result<DeletionPasswordSettings>>
+  setDefaultDeletionPassword(password: string): Promise<Result<DeletionPasswordSettings>>
   chooseAttachments(): Promise<Result<DraftFile[]>>
   addAttachment(name: string, bytes: ArrayBuffer): Promise<Result<DraftFile>>
   importAttachment(url: string, name?: string): Promise<Result<DraftFile>>

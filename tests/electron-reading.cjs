@@ -54,7 +54,7 @@ function respond(channel,get) {
 respond('discover',()=>({boards:[{code:board,name:'Informática'}],source:'navigation'}))
 respond('session-state',()=>({state:'ok',revision:0}))
 respond('download-folder',()=>profile)
-respond('password-available',()=>false)
+respond('deletion-password-settings',()=>({ secure: false, defaultPassword: 'none' }))
 respond('library-status',()=>({configured:false}))
 respond('archive-list',()=>({entries:[],bytes:0}))
 respond('archive-covers',()=>{})

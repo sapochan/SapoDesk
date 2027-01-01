@@ -46,7 +46,7 @@ respond('archive-list', () => ({ entries: [], bytes: 0 }))
 respond('archive-covers', () => {})
 respond('discover',()=>({boards:[{code:board,name:'Informática'},{code:'b',name:'Aleatório'}],source:'navigation'}))
 respond('session-state',()=>({state:'ok',revision:0}))
-respond('password-available',()=>false)
+respond('deletion-password-settings',()=>({ secure: false, defaultPassword: 'none' }))
 respond('library-status',()=>({configured:focusOnly}))
 if(focusOnly){
   respond('scan',path=>({root:'Fixture',rootId:'focus',token:'focus',version:'fixture',more:false,entries:[

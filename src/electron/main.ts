@@ -20,6 +20,7 @@ import { extension, mimeByExtension } from '../shared/composer'
 import { version, noFollow } from './file-tree'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
+import { configureDeletionPasswordStorage } from './deletion-passwords'
 import { createPosting } from './posting'
 import { createFlagDiagnostics, type FlagDiagnostics } from './posting-diagnostics'
 import { createMediaAccess, mediaUrl, verificationUrl } from './media-origin'
@@ -28,6 +29,7 @@ import { createSessionAccess } from './session-access'
 import { profileData } from './profile-data'
 import { devProfileRestartCode, profileRestartArgs, startProfile } from './profiles'
 
+configureDeletionPasswordStorage()
 const profile = startProfile(app, process.argv)
 if (!profile) app.quit()
 
@@ -440,10 +442,10 @@ if (profile) void app.whenReady().then(async () => {
   register('chan:retry-media', () => sessionAccess!.retryNow())
   register('chan:media-status', async url => media.status(url))
   register('chan:form-options', posting.options)
-  register('chan:review', (target, draft, password, remember) => posting.review(target, draft, password, remember))
-  register('chan:publish', (target, draft, password, remember) => posting.review(target, draft, password, remember, true))
-  register('chan:forget-password', async () => posting.forgetPassword())
-  register('chan:password-available', async () => posting.encryption())
+  register('chan:review', (target, draft, password) => posting.review(target, draft, password))
+  register('chan:publish', (target, draft, password) => posting.review(target, draft, password, true))
+  register('chan:deletion-password-settings', async () => posting.passwordSettings())
+  register('chan:set-default-deletion-password', async password => posting.setDefaultPassword(password))
   register('chan:choose-attachments', library.chooseAttachments)
   register('chan:add-attachment', library.addAttachment)
   register('chan:import-attachment', library.importAttachment)

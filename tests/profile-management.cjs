@@ -116,8 +116,8 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       assert.deepEqual(await js(`fetch(${JSON.stringify(url)}).then(r => r.arrayBuffer()).then(b => [...new Uint8Array(b)])`), [...media])
       const shared = join(base, 'credenciais-de-exclusao', profile)
       const protectedFile = join(shared, 'senhas-exclusao', '62-124.bin')
-      if (process.env.SAPO_TEST_SAFE_STORAGE) assert.equal(deletionPasswords(shared).available(), true)
-      if (deletionPasswords(shared).available()) {
+      if (process.env.SAPO_TEST_SAFE_STORAGE) assert.equal(deletionPasswords(shared).settings().secure, true)
+      if (deletionPasswords(shared).settings().secure) {
         assert.equal(deletionPasswords(shared).passwordFor(legacyPost), 'senha-temporaria')
         assert.ok(!readFileSync(protectedFile).includes('senha-temporaria'))
       } else assert.equal(readFileSync(protectedFile, 'utf8'), 'amostra protegida simulada')
@@ -187,6 +187,21 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
 
       // O site e suas janelas são apenas simulados nesta bateria.
       await settings()
+      const passwordState = (await js('chan.deletionPasswordSettings()')).value
+      const defaultKind = passwordState.secure ? 'saved' : 'session'
+      for (const value of ['senha-teste-1', 'senha-teste-2']) {
+        await js(`(() => {
+          const field = document.querySelector('.settings-group input[type=password]')
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+        })()`)
+        await click('.settings-group button', 'Salvar senha padrão')
+        await until(`!document.querySelector('.settings-group input[type=password]').value`)
+        assert.equal((await js('chan.deletionPasswordSettings()')).value.defaultPassword, defaultKind)
+        assert.equal(deletionPasswords(join(base, 'credenciais-de-exclusao', active)).defaultPassword() === value, passwordState.secure)
+      }
+      await click('.settings-group button', 'Remover senha padrão')
+      await until("chan.deletionPasswordSettings().then(result => result.value.defaultPassword === 'none')")
       await enterName('Temporário')
       await click('.profile-form button', 'Criar perfil')
       await until('Boolean(document.querySelector(".tabbar [aria-label^=Perfis]"))')
@@ -225,7 +240,7 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       oldSession.flushStorageData()
       legacyView.webContents.close()
       const legacyPasswords = deletionPasswords(temporaryData)
-      if (legacyPasswords.available()) assert.ok(legacyPasswords.save(legacyPost, 'senha-temporaria', true))
+      if (legacyPasswords.settings().secure) assert.ok(legacyPasswords.save(legacyPost, 'senha-temporaria'))
       else {
         mkdirSync(join(temporaryData, 'senhas-exclusao'))
         writeFileSync(join(temporaryData, 'senhas-exclusao', '62-124.bin'), 'amostra protegida simulada')

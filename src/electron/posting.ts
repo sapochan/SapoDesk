@@ -77,7 +77,6 @@ interface Review {
   uncertain: boolean
   checking?: boolean
   token: string
-  reuse: boolean
   origin?: string
   timer?: ReturnType<typeof setInterval>
 }
@@ -90,7 +89,7 @@ export function createPosting(dataPath: string,
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
-  const passwords = deletionPasswords(dataPath, passwordPath)
+  const passwords = deletionPasswords(passwordPath)
 
   function allowPostRequest(webContentsId: number, request?: OnBeforeRequestListenerDetails): boolean {
     const review = reviews.get(webContentsId)
@@ -165,9 +164,9 @@ export function createPosting(dataPath: string,
         ({ noCountry, noCountryOn, userFlag, userFlagSet })
       diagnostics.record(stage, { review: id, automatic, manual, before: fields(changes.slice(0, 4)), after: fields(changes.slice(4)) })
     },
-    encryption: passwords.available,
+    passwordSettings: passwords.settings,
+    setDefaultPassword: passwords.setDefault,
     storedPassword: passwords.passwordFor,
-    forgetPassword: passwords.forget,
     confirm(webContentsId: number, origin: string, token: unknown, result: unknown, password: unknown) {
       const review = reviews.get(webContentsId)
       if (!review?.attempted || review.token !== token || review.origin !== origin) return
@@ -182,7 +181,7 @@ export function createPosting(dataPath: string,
       }
       post.scopedPassword = true
       const hasPassword = typeof password === 'string' && password.length > 0 && password.length <= 18
-      const passwordSaved = hasPassword && passwords.save(post, password, review.reuse)
+      const passwordSaved = hasPassword && passwords.save(post, password)
       clearInterval(review.timer)
       reviews.delete(webContentsId)
       notify({ target: review.target, state: 'confirmed', post, draft: review.draft, passwordSaved,
@@ -192,7 +191,7 @@ export function createPosting(dataPath: string,
     async options(input: unknown, force: unknown = false) {
       return options(verifiedTarget(input), force === true)
     },
-    async review(input: unknown, value: unknown, pass: unknown, remember: unknown, direct = false) {
+    async review(input: unknown, value: unknown, pass: unknown, direct = false) {
       const target = verifiedTarget(input)
       if (availableAt > Date.now()) throw new Error('Aguarde o intervalo solicitado pelo servidor antes de publicar.')
       const draft = draftInput(value)
@@ -207,7 +206,7 @@ export function createPosting(dataPath: string,
       opening.add(destination)
       try {
         const password = (typeof pass === 'string' ? pass.slice(0, 18) : '')
-          || (remember === true ? passwords.reusable() : '')
+          || passwords.defaultPassword()
         const generatedPassword = randomBytes(12).toString('base64url')
         let total = 0
         const files = []
@@ -222,7 +221,7 @@ export function createPosting(dataPath: string,
         const { window, loaded } = open(destination, direct)
         const id = window.webContents.id
         const token = 'chan-' + crypto.randomUUID()
-        const review: Review = { window, target, draft, attempted: false, since: 0, staged: false, uncertain: false, token, reuse: remember === true }
+        const review: Review = { window, target, draft, attempted: false, since: 0, staged: false, uncertain: false, token }
         reviews.set(id, review)
         window.once('closed', () => {
           clearInterval(review.timer)

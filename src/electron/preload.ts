@@ -191,8 +191,8 @@ const api: ChanClient = {
   retryMedia: () => ipcRenderer.invoke('chan:retry-media'),
   mediaStatus: url => ipcRenderer.invoke('chan:media-status', url),
   formOptions: (target, force) => ipcRenderer.invoke('chan:form-options', target, force),
-  publishPost: (target, draft, password, remember) => ipcRenderer.invoke('chan:publish', target, draft, password, remember),
-  reviewPost: (target, draft, password, remember) => ipcRenderer.invoke('chan:review', target, draft, password, remember),
+  publishPost: (target, draft, password) => ipcRenderer.invoke('chan:publish', target, draft, password),
+  reviewPost: (target, draft, password) => ipcRenderer.invoke('chan:review', target, draft, password),
   postingEvents: handler => {
     const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof handler>[0]) => handler(value)
     ipcRenderer.on('chan:posting-event', listener)
@@ -200,8 +200,8 @@ const api: ChanClient = {
   },
   deleteOwn: (target, password) => ipcRenderer.invoke('chan:delete-own', target, password),
   personalPosts: process.argv.includes('--sapodesk-acervo') ? () => ipcRenderer.invoke('chan:personal-posts') : undefined,
-  forgetPassword: () => ipcRenderer.invoke('chan:forget-password'),
-  passwordAvailable: () => ipcRenderer.invoke('chan:password-available'),
+  deletionPasswordSettings: () => ipcRenderer.invoke('chan:deletion-password-settings'),
+  setDefaultDeletionPassword: password => ipcRenderer.invoke('chan:set-default-deletion-password', password),
   chooseAttachments: () => ipcRenderer.invoke('chan:choose-attachments'),
   addAttachment: (name, bytes) => ipcRenderer.invoke('chan:add-attachment', name, bytes),
   importAttachment: (url, name) => ipcRenderer.invoke('chan:import-attachment', url, name),

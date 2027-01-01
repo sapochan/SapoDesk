@@ -4,7 +4,7 @@ import './picker.css'
 import { editMedia, editable } from './open-editor'
 import { attachmentLimit, transferredLinks, type Source } from '../shared/internet'
 import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
+import { draftMediaMode, draftWithFormOptions, emptyDraft, extension, hasDraftContent, renamed, type DeletionPasswordSettings, type Draft, type DraftFile, type FormOptions, type PostingEvent, type RenameMode, type RenameRule } from '../shared/composer'
 import { parseEmbed } from '../shared/embed'
 import { shouldShowFloatingComposer } from '../shared/navigation'
 import { MediaViewer, formatBytes } from './MediaViewer'
@@ -29,7 +29,6 @@ type Settings = {
   spell: boolean
   preview: boolean
   source: boolean
-  remember: boolean
   auto: boolean
   rename: RenameRule
   width?: number
@@ -37,7 +36,7 @@ type Settings = {
 }
 
 const defaults: Settings = {
-  spell: false, preview: true, source: false, remember: true, auto: false,
+  spell: false, preview: true, source: false, auto: false,
   rename: { mode: 'original', length: 10 },
 }
 
@@ -120,7 +119,7 @@ export function useComposer(animateGif=true) {
   const [optionErrors, setOptionErrors] = useState<Record<string, string>>({})
   const boardSubmissions = useRef(new Set<string>())
   const [passwords, setPasswords] = useState<Record<string, string>>({})
-  const [secure, setSecure] = useState(false)
+  const [passwordSettings, setPasswordSettings] = useState<DeletionPasswordSettings>()
   const cursor = useRef<Record<string, Cursor>>({})
   const focus = useRef<Record<string, boolean>>({})
   const pendingOptions = useRef(new Set<string>())
@@ -129,7 +128,9 @@ export function useComposer(animateGif=true) {
   loadedOptions.current = options
 
   useEffect(() => {
-    void request(() => window.chan.passwordAvailable()).then(result => setSecure(result.ok && result.value))
+    void request(() => window.chan.deletionPasswordSettings()).then(result => {
+      if (result.ok) setPasswordSettings(result.value)
+    })
     void request(() => window.chan.libraryStatus?.() ?? Promise.resolve({ ok: true as const, value: { configured: false } })).then(result => {
       if (result.ok) {
         setLibraryConfigured(result.value.configured)
@@ -266,7 +267,7 @@ export function useComposer(animateGif=true) {
     texts, setTexts, textHistory, rememberText,
     floatingRequests, openRequests, showFloating, dismissFloating, auxFloatingTarget, setAuxFloatingTarget, inlineVisibility, setInlineVisibility,
     activate, quote, layout, setLayout, options, optionErrors, loadOptions, resetUnloadedOptions, posts, postingEvent, boardSubmissions,
-    passwords, setPasswords, secure, cursor, focus,
+    passwords, setPasswords, passwordSettings, setPasswordSettings, cursor, focus,
   }
 }
 
@@ -526,6 +527,22 @@ export function ComposerSettings() {
   const [engine,setEngine] = useImageEngine()
   const state = useDrafts()
   const [notice, setNotice] = useState('')
+  const [defaultPassword, setDefaultPassword] = useState('')
+  const [savingPassword, setSavingPassword] = useState(false)
+  const passwordSettings = state.passwordSettings
+  async function changeDefaultPassword(value: string) {
+    setSavingPassword(true)
+    const result = await request(() => window.chan.setDefaultDeletionPassword(value))
+    setSavingPassword(false)
+    if (!result.ok) {
+      setNotice(result.error)
+      return
+    }
+    state.setPasswordSettings(result.value)
+    setDefaultPassword('')
+    setNotice(!value ? 'Senha padrão removida.' : result.value.defaultPassword === 'session'
+      ? 'Senha padrão definida para esta sessão.' : 'Senha padrão guardada.')
+  }
   function setSettingsWidth(value: string) {
     const number = Number(value)
     if (value && Number.isFinite(number)) state.setSettings({ ...state.settings, width: number })
@@ -539,15 +556,18 @@ export function ComposerSettings() {
       </label>
       <label className="setting-row">Correção ortográfica em português <input type="checkbox" checked={state.settings.spell}
         onChange={event => state.setSettings({ ...state.settings, spell: event.target.checked })} /></label>
-      {state.secure && <>
-        <label className="setting-row">Reutilizar senha de exclusão em novas publicações <input type="checkbox" checked={state.settings.remember}
-          onChange={event => state.setSettings({ ...state.settings, remember: event.target.checked })} /></label>
-        <button className="secondary" onClick={async () => {
-          const result = await request(() => window.chan.forgetPassword())
-          if (result.ok) { state.setPasswords({}); state.setSettings({ ...state.settings, remember: false }); setNotice('Senhas guardadas removidas.') }
-          else setNotice(result.error)
-        }}>Esquecer senhas guardadas</button>
-      </>}
+      <label className="setting-row">Senha padrão de exclusão
+        <input type="password" autoComplete="new-password" maxLength={18} value={defaultPassword}
+          placeholder={passwordSettings?.defaultPassword === 'saved' ? 'Senha configurada' : undefined}
+          disabled={savingPassword} onChange={event => setDefaultPassword(event.target.value)} />
+      </label>
+      <p className="muted">Usada nas novas publicações deste perfil. Em Opções do post, você pode informar outra senha.</p>
+      {passwordSettings?.secure === false && <p className="muted">Chaveiro indisponível. As senhas desta sessão serão perdidas ao reiniciar o aplicativo. Use uma senha que você conheça se quiser excluir depois.</p>}
+      {passwordSettings?.defaultPassword === 'session' && <p className="muted">A senha padrão atual vale até reiniciar o aplicativo ou trocar de perfil.</p>}
+      <button type="button" className="secondary" disabled={savingPassword || !defaultPassword}
+        onClick={() => void changeDefaultPassword(defaultPassword)}>Salvar senha padrão</button>
+      <button type="button" className="secondary" disabled={savingPassword || passwordSettings?.defaultPassword === 'none' && passwordSettings.secure}
+        onClick={() => void changeDefaultPassword('')}>Remover senha padrão</button>
       {notice && <p role="status">{notice}</p>}
     </section>
     <section className="settings-group"><h2>Nomes de anexos</h2>
@@ -728,8 +748,8 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
     state.rememberText(draft.body)
     const submitted = draftWithFormOptions(draft, options)
     const result = await request(() => direct
-      ? window.chan.publishPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure)
-      : window.chan.reviewPost(target, submitted, state.passwords[key] ?? '', state.settings.remember && state.secure))
+      ? window.chan.publishPost(target, submitted, state.passwords[key] ?? '')
+      : window.chan.reviewPost(target, submitted, state.passwords[key] ?? ''))
     setWorking(false)
     if (!result.ok) {
       state.boardSubmissions.current.delete(key)
@@ -902,9 +922,9 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
             </select>
           </label>}
           {(options?.password ?? true) && <label>Senha de exclusão <input type="password" autoComplete="off" maxLength={18}
-            placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Gerar senha'}
+            placeholder={state.passwordSettings && state.passwordSettings.defaultPassword !== 'none' ? 'Usar senha padrão' : 'Gerar senha'}
             value={state.passwords[key] ?? ''} onChange={event => state.setPasswords(value => ({ ...value, [key]: event.target.value }))} /></label>}
-          {!state.secure && options?.password && <small>Sem chaveiro, a senha fica em memória até fechar o aplicativo ou trocar de perfil. Para excluir depois, informe uma senha que você possa recuperar.</small>}
+          {state.passwordSettings?.secure === false && options?.password && <small>Sem chaveiro, a senha fica em memória até fechar o aplicativo ou trocar de perfil. Para excluir depois, informe uma senha que você possa recuperar.</small>}
         </div>}
         {extra === 'limits' && (options ? <p className="muted">{options.files} anexos
           {options.maxBytes ? ' · ' + (options.maxBytes / 1024 ** 2).toFixed(2) + ' MiB por arquivo' : ''}

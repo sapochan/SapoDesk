@@ -51,7 +51,7 @@ module.exports=async function start(run,settings={},fresh=true){
     discover:()=>({boards:[{code:'b',name:'Testes'}],source:'navigation'}),
     catalog:()=>(loadTest?Array.from({length:250},(_,i)=>100+2000*i):[100,200]).map(id=>({id,board:'b',op:post(id),replies:0,attachmentCount:1,activity:1})),
     thread:(_,id)=>thread(id),'form-options':()=>({files:4,formats:['gif','png','jpg'],flags:[],email:[],password:false}),
-    'password-available':()=>false,
+    'deletion-password-settings':()=>({ secure: false, defaultPassword: 'none' }),
     'choose-attachments':()=>[{id:'simulado',original:'quota.gif',mime:'image/gif',size:34}],
   })){
     ipcMain.removeHandler('chan:'+name)

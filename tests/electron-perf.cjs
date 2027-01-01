@@ -80,7 +80,7 @@ const post = (tid, i) => {
 const fixtures = {
   discover:()=>({boards:boards.map(code=>({code,name:code})),source:'navigation'}),
   'session-state':()=>({state:'ok',revision:0}),
-  'password-available':()=>false, 'library-status':()=>({configured:false}),
+  'deletion-password-settings':()=>({ secure: false, defaultPassword: 'none' }), 'library-status':()=>({configured:false}),
   'download-folder':()=>'', 'media-status':()=>undefined,
   'board-page':(_,page)=>({board,page,hasNext:false,threads:Array.from({length:10},(_,i)=>{
     const tid=id+i*2000
