@@ -318,26 +318,41 @@ test('capa limitada ao JPEG do ID validado, sem cookies, redirects ou HTML', asy
   assert.equal((await handler(request)).status, 200)
 })
 
-test('alteração durante abertura da janela oficial dispara prova, mesmo se o formulário ainda está visível', async t => {
+test('verificação única retoma operações pendentes e fecha a janela ao liberar acesso', async t => {
   const { createSessionAccess } = require('../dist-electron/electron/session-access')
   const tick = clock(t)
   let complete
+  let openings = 0
   let attempts = 0
+  let closed = 0
+  let restored = 0
   const session = createSessionAccess({
-    openVerificationWindow: () => new Promise(resolve => { complete = resolve }),
+    openVerificationWindow: callbacks => new Promise(resolve => {
+      openings++
+      complete = () => resolve({ isOpen: () => !closed, focus() {}, close() { closed++; callbacks.onClosed() } })
+    }),
     probeMedia: async () => { attempts++; return 'ok' },
-    onRestored() {}, onEvent() {},
+    onRestored() { restored++ }, onEvent() {},
   })
   session.reportRestricted({ url: new URL('https://1500chan.org/pc/thumb/1.png') })
+  const waiting = session.waitForRestore()
+  session.reportRestricted({ url: new URL('https://1500chan.org/pc/thumb/2.png') })
+  const second = session.waitForRestore()
+  const opened = session.openManual()
   session.onCookieChanged(false)
   await tick(1000)
   assert.equal(attempts, 0)
-  complete({ isOpen: () => true, focus() {}, close() {} })
-  await flush()
+  assert.equal(openings, 1)
+  complete()
+  await opened
   assert.equal(session.current().state, 'verifying')
   await tick(301)
+  assert.deepEqual(await Promise.all([waiting, second, session.retryNow()]), [true, true, true])
   assert.equal(attempts, 1)
+  assert.equal(closed, 1)
+  assert.equal(restored, 1)
   assert.equal(session.current().state, 'restored')
+  assert.equal(session.current().windowOpen, false)
 })
 
 test('leitura conserva tripcode, espaços, cores, miniatura e indicação de anexo removido', () => {

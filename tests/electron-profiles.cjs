@@ -9,7 +9,7 @@ const electron = require('electron')
 
 if (typeof electron === 'string') {
   const root = mkdtempSync(join(tmpdir(), 'sapo-profiles-'))
-  const args = ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', __filename, root]
+  const args = [...(process.env.SAPO_TEST_SAFE_STORAGE ? ['--password-store=gnome-libsecret'] : []), '--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', __filename, root]
   const run = (...mode) => execFileSync(electron, [...args, ...mode], { stdio: 'inherit', timeout: 20000 })
   ;(async () => {
     try {
@@ -34,8 +34,8 @@ if (typeof electron === 'string') {
       for (let i = 0; i < 150 && !existsSync(join(root, 'ui-done')) && !existsSync(join(root, 'ui-error')); i++) await wait(100)
       if (existsSync(join(root, 'ui-error'))) assert.fail(readFileSync(join(root, 'ui-error'), 'utf8'))
       assert.ok(existsSync(join(root, 'ui-done')), 'O reinício real não concluiu o teste da interface.')
-      console.log('Criação, renomeação, alternância, exclusão confirmada e seletor rápido verificados na interface.')
-      console.log('Principal preservado, perfis isolados após reinício, pasta compartilhada e instância única.')
+      console.log('Criação, renomeação, alternância, exclusão confirmada e restauração dos dados pessoais verificadas na interface.')
+      console.log('Principal protegido, perfis isolados, acervo compartilhado e Máscara de Ferro com envio manual.')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })().catch(error => { console.error(error); process.exitCode = 1 })
 } else {
