@@ -71,19 +71,41 @@ perfis locais. Com dois ou mais perfis, o seletor ao lado dos ajustes rápidos
 mostra o perfil ativo e permite alternar. A troca fecha as janelas e reinicia o
 SapoDesk no perfil selecionado, que será lembrado na próxima inicialização.
 
-O **Principal** conserva o diretório original e seus dados. Renomear preserva
-o identificador e o diretório de qualquer perfil. A exclusão exige confirmação
-e está disponível para perfis inativos, com o Principal sempre protegido.
+Cada perfil novo começa com as preferências padrão e Estadobolas desativadas.
+Sessões do Chromium, abas, leitura, rascunhos, preferências, notificações,
+favoritos e ocultos são independentes. **Salvos**, suas mídias, **Meus posts** e
+a pasta configurada como `/b/ folder` ficam disponíveis em todos os perfis.
+Meus posts identifica o perfil de origem de cada publicação. As senhas de
+exclusão continuam protegidas pelo chaveiro do sistema e vinculadas à origem.
+As ações de exclusão no chan usam o perfil da publicação.
 
-Cada perfil começa com as preferências padrão e Estadobolas desativadas.
-Sessão, abas, posições de leitura, rascunhos, senhas de exclusão e Salvos são
-independentes. Os perfis podem usar o mesmo diretório físico como `/b/ folder`.
-A exclusão de um perfil preserva essa pasta e os arquivos externos.
+O **Principal** conserva o diretório original e é protegido contra exclusão.
+A opção **Excluir** exige confirmação e fica disponível para perfis secundários
+inativos. Ela remove a sessão e o cache de navegação. Os dados pessoais do
+aplicativo, inclusive anexos dos rascunhos, ficam em **Dados pessoais
+preservados**. Use **Restaurar perfil** nessa seção para recuperá-los sob o
+mesmo identificador e iniciar com uma sessão nova. Salvos, Meus posts,
+senhas protegidas e arquivos da `/b/ folder` permanecem disponíveis.
+
+Na primeira abertura, a importação local incorpora o histórico e os Salvos
+existentes, reúne as referências a fios, posts e mídias e preserva os
+arquivos antigos. Cópias idênticas reutilizam os bytes em disco. Se a
+importação encontrar dados ilegíveis, a exclusão do perfil afetado fica
+indisponível. A configuração de biblioteca do Principal tem prioridade
+quando há mais de uma pasta configurada. O histórico de uma porta
+personalizada do Vite é incorporado quando o perfil abre nessa porta.
+O armazenamento pessoal original também é preservado na exclusão.
 
 Com o aplicativo fechado, `npm run dev -- --profile=teste` ou
 `npm start -- --profile=teste` seleciona ou cria um perfil pelo identificador.
 Use `--profile=principal` para abrir o Principal explicitamente. Sem argumento,
 o SapoDesk abre o último perfil utilizado.
+
+Quando o chan pedir a **Máscara de Ferro**, a janela oficial prepara os
+campos conhecidos e foca o botão de envio. Mensagem e Captcha começam em
+branco. Pressione **Enter** no botão para confirmar manualmente. Quando o
+site confirmar a liberação, a janela fecha e as operações pendentes retomam
+na mesma sessão.
 
 ## Tecnologias
 

@@ -52,6 +52,8 @@ export interface FormOptions {
 }
 
 export interface PersonalPost extends PostingTarget {
+  profileId?: string
+  profileName?: string
   threadId: number
   postId: number
   created: boolean

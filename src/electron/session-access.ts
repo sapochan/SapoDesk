@@ -144,7 +144,12 @@ export function createSessionAccess(deps: SessionAccessDeps) {
             }
           },
         }, challengePage)
-        if (handle.isOpen()) windowHandle = handle
+        if (handle.isOpen()) {
+          if (current().state === 'restored') {
+            closingAfterRestore = true
+            handle.close()
+          } else windowHandle = handle
+        }
         if (activitySinceOpen && state === 'verifying') scheduleProbe()
       } catch (error) {
         windowHandle = null
@@ -174,6 +179,8 @@ export function createSessionAccess(deps: SessionAccessDeps) {
 
   async function verifyNow(manual: boolean): Promise<boolean> {
     if (probing) return probing
+    clearTimeout(probeTimer)
+    probeTimer = undefined
     const task = (async () => {
       lastProbeAt = Date.now()
       if (blockedPage && deps.probePage && !(await deps.probePage(blockedPage).catch(() => false))) return false
@@ -289,7 +296,8 @@ export function createSessionAccess(deps: SessionAccessDeps) {
       await presentWindow(true)
     },
     async retryNow(): Promise<boolean> {
-      if (state !== 'verifying' && state !== 'verification-required') {
+      if (state === 'restored') return true
+      if (state === 'ok') {
         deps.onRestored()
         revision++
         state = 'restored'

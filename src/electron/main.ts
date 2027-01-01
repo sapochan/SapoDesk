@@ -13,6 +13,8 @@ import { createManualSessionFetch, isolatedCoverFetch, mediaHandler, youtubeCove
 import { installTextMenu } from './text-menu'
 import { createDownloads } from './downloads'
 import { createArchive, registerArchive } from './archive'
+import { legacyCollection } from './legacy-collection'
+import { legacyHistoryKey, personalHistory } from './personal-history'
 import { openCommentLink } from './comment-links'
 import { extension, mimeByExtension } from '../shared/composer'
 import { version, noFollow } from './file-tree'
@@ -22,6 +24,7 @@ import { createPosting } from './posting'
 import { createMediaAccess, mediaUrl, verificationUrl } from './media-origin'
 import { isVerificationHtml } from './html'
 import { createSessionAccess } from './session-access'
+import { profileData } from './profile-data'
 import { devProfileRestartCode, profileRestartArgs, startProfile } from './profiles'
 
 const profile = startProfile(app, process.argv)
@@ -68,6 +71,14 @@ async function fillVerificationPage(window: BrowserWindow, address: string) {
       fields.forEach((field, index) => {
         if (field.value === '') field.value = entries[index][1]
       })
+      for (const name of ['body', 'captcha']) {
+        const field = form.elements.namedItem(name)
+        if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement && field.type === 'text') field.value = ''
+      }
+      const submit = [...form.elements].find(field =>
+        (field instanceof HTMLInputElement || field instanceof HTMLButtonElement)
+        && field.type === 'submit' && field.name === 'contact' && !field.matches(':disabled'))
+      submit?.focus()
     })()
   `)
 }
@@ -117,7 +128,7 @@ function createOfficialWindow(target: string, review: boolean, prepare: (window:
 function createWindow(onClose: () => void) {
   const window = new BrowserWindow({
     width: 1200, height: 820, minWidth: 680, backgroundColor: '#12151c',
-    webPreferences: { ...isolated, preload: join(__dirname, 'preload.js') },
+    webPreferences: { ...isolated, preload: join(__dirname, 'preload.js'), additionalArguments: ['--sapodesk-acervo'] },
   })
   mainWindow = window
   installTextMenu(window)
@@ -152,7 +163,23 @@ function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>
   })
 }
 
-if (profile) void app.whenReady().then(() => {
+if (profile) void app.whenReady().then(async () => {
+  const history = personalHistory(profile.base, profile.get(profile.id))
+  const collection = legacyCollection(profile.base, history, [
+    pathToFileURL(rendererFile).href, 'http://127.0.0.1:5174/', rendererUrl,
+  ])
+  const migrationErrors = new Set<string>()
+  for (const origin of profile.list().profiles) {
+    try { await collection.migrate(origin, profile.pathFor(origin.id)) }
+    catch (error) {
+      migrationErrors.add(origin.id)
+      console.error('Falha na preservação do acervo do perfil %s:', origin.id, error)
+    }
+  }
+  const migrationWarning = 'O acervo de um ou mais perfis precisa de revisão. Os dados antigos foram mantidos.'
+  const profileList = () => ({
+    ...profile.list(), warning: migrationErrors.size ? migrationWarning : undefined,
+  })
   Menu.setApplicationMenu(null)
   const siteSession = session.fromPartition(PARTITION)
   siteSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
@@ -290,7 +317,7 @@ if (profile) void app.whenReady().then(() => {
   const covers = youtubeCoverHandler(isolatedCoverFetch(session.fromPartition('youtube-covers')))
   const serveMedia = (request: Request) => request.url.startsWith('chan-media://youtube/') ? covers(request) : nativeMedia(request)
   protocol.handle(mediaScheme, serveMedia)
-  const archive = createArchive(profile.data, request => {
+  const archive = createArchive(profile.base, request => {
     // Documentos podem ser salvos, mas não servidos pelo protocolo de leitura.
     const mime = mimeByExtension[extension(request.url)]
     return /^(application\/|text\/|image\/svg)/.test(mime)
@@ -311,7 +338,7 @@ if (profile) void app.whenReady().then(() => {
       },
     }, archive.resolve)
   const { downloadOriginal } = downloads
-  const library = createLocalMedia(profile.data, () => mainWindow, downloadOriginal, profile.base)
+  const library = createLocalMedia(profile.data, () => mainWindow, downloadOriginal, profile.base, profile.base)
   const editor = mediaEditor(() => mainWindow, library, downloads)
   register('chan:editor-open', editor.open)
   register('chan:editor-open-drop', editor.openDrop)
@@ -366,9 +393,16 @@ if (profile) void app.whenReady().then(() => {
   const posting = createPosting(profile.data, adapter.formOptions,
     (url, hidden) => openSitePage(url, true, hidden),
     library.cached, event => {
-      if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
+      if (event.state === 'confirmed') {
+        adapter.invalidate(event.post.board, event.post.threadId)
+        try { event = { ...event, post: history.publish(event.post) } }
+        catch {
+          event = { target: event.target, state: 'uncertain',
+            message: 'Publicação confirmada pelo site. Não foi possível gravá-la em Meus posts.' }
+        }
+      }
       mainWindow?.webContents.send('chan:posting-event', event)
-    })
+    }, collection.passwordPath(profile.id))
   allowReviewPost = posting.allowPostRequest
   ipcMain.on('chan:official-post-confirmation', (event, token, result, password) => {
     if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
@@ -376,15 +410,17 @@ if (profile) void app.whenReady().then(() => {
     try { origin = siteUrl(event.senderFrame.url).origin } catch { return }
     posting.confirm(event.sender.id, origin, token, result, password)
   })
-  const removeOwn = createDeletion(fetch, async () => {
-    const contents = mainWindow?.webContents
-    if (!contents || contents.getURL() !== rendererUrl) return []
-    const value: unknown = await contents.executeJavaScript("JSON.parse(localStorage.getItem('chan.v2.personal-posts') || '[]')")
-    return Array.isArray(value) ? value : []
-  }, posting.storedPassword)
+  register('chan:personal-posts', async () => {
+    // Também cobre a abertura posterior de uma origem de desenvolvimento.
+    const raw = await mainWindow?.webContents.executeJavaScript('localStorage.getItem(' + JSON.stringify(legacyHistoryKey) + ')')
+    if (typeof raw === 'string') history.importRecords(raw, profile.get(profile.id))
+    return history.list()
+  })
+  const removeOwn = createDeletion(fetch, history.active, posting.storedPassword)
   register('chan:delete-own', async (target, password) => {
     const deleted = await removeOwn(target, password)
     adapter.invalidate(deleted.board, deleted.threadId)
+    history.deleted(deleted)
     return deleted
   })
   register('chan:verify', () => sessionAccess!.openManual())
@@ -501,30 +537,45 @@ if (profile) void app.whenReady().then(() => {
     images.close()
     return editor.closeAll()
   }
-  let confirmingRemoval = false
-  register('chan:profiles', async () => profile.list())
-  register('chan:profile-create', async name => profile.create(name))
-  register('chan:profile-rename', async (id, name) => profile.rename(id, name))
+  let managingProfile = false
+  const preservedData = profileData(profile.base)
+  register('chan:profiles', async () => profileList())
+  register('chan:profile-create', async name => { profile.create(name); return profileList() })
+  register('chan:profile-rename', async (id, name) => { profile.rename(id, name); return profileList() })
   register('chan:profile-remove', async id => {
-    if (switchingProfile || confirmingRemoval) throw new Error('Aguarde a operação atual.')
+    if (switchingProfile || managingProfile) throw new Error('Aguarde a operação atual.')
     const entry = profile.removable(id)
-    confirmingRemoval = true
+    if (migrationErrors.has(entry.id)) throw new Error(migrationWarning)
+    managingProfile = true
     try {
       const { response } = await dialog.showMessageBox(mainWindow!, {
         type: 'warning', title: 'Excluir perfil', message: 'Excluir o perfil “' + entry.name + '”?',
-        detail: 'As preferências, a sessão e os demais dados locais deste perfil serão removidos permanentemente.',
+        detail: 'A sessão e o cache do navegador serão removidos. Preferências, abas, histórico de leitura, rascunhos, notificações, favoritos e ocultos ficarão disponíveis para restauração em Perfis. Meus posts, suas senhas de exclusão, Salvos e suas mídias, e a /b/ folder serão preservados.',
         buttons: ['Cancelar', 'Excluir perfil'], defaultId: 0, cancelId: 0, noLink: true,
       })
-      return response === 1 ? profile.remove(id) : profile.list()
+      if (response === 1) {
+        await preservedData.preserve(entry.id, profile.pathFor(id))
+        profile.remove(id)
+      }
+      return profileList()
     } finally {
-      confirmingRemoval = false
+      managingProfile = false
     }
+  })
+  register('chan:profile-restore', async id => {
+    if (switchingProfile || managingProfile) throw new Error('Aguarde a operação atual.')
+    const { entry, path } = profile.preserved(id)
+    managingProfile = true
+    try {
+      await preservedData.restore(entry.id, path, () => profile.restore(entry))
+      return profileList()
+    } finally { managingProfile = false }
   })
   register('chan:profile-switch', async id => {
     const target = profile.get(id)
     const window = mainWindow
     if (target.id === profile.id || !window) return
-    if (switchingProfile || confirmingRemoval) throw new Error('Aguarde a operação atual.')
+    if (switchingProfile || managingProfile) throw new Error('Aguarde a operação atual.')
     switchingProfile = true
     // Fechar normalmente executa os salvamentos e respeita os avisos do renderer.
     const closed = await new Promise<boolean>(resolve => {
@@ -572,5 +623,9 @@ if (profile) void app.whenReady().then(() => {
     mainWindow?.focus()
   })
   app.on('activate', () => { if (!switchingProfile && !mainWindow) createWindow(close) })
+}).catch(error => {
+  console.error(error)
+  dialog.showErrorBox('SapoDesk', 'Não foi possível abrir o armazenamento local. Os dados existentes foram mantidos.')
+  app.quit()
 })
 app.on('window-all-closed', () => { if (!switchingProfile && process.platform !== 'darwin') app.quit() })

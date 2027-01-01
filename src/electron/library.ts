@@ -24,9 +24,9 @@ export function relativeParts(value: unknown): string[] {
 }
 
 export function createLocalMedia(data: string, parent: () => BrowserWindow | null,
-  download: (url: unknown) => Promise<{ bytes: Uint8Array; filename: string }>, profileBase = data) {
+  download: (url: unknown) => Promise<{ bytes: Uint8Array; filename: string }>, profileBase = data, configBase = data) {
   const cache = join(data, 'anexos')
-  const config = join(data, 'pasta-midia.json')
+  const config = join(configBase, 'pasta-midia.json')
   let approvedRoot: string | undefined
   let duplicateJob: AbortController | undefined
   const cancelDuplicates = () => duplicateJob?.abort()

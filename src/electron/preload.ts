@@ -68,6 +68,7 @@ const api: ChanClient = {
   profiles: () => ipcRenderer.invoke('chan:profiles'),
   createProfile: name => ipcRenderer.invoke('chan:profile-create', name),
   renameProfile: (id, name) => ipcRenderer.invoke('chan:profile-rename', id, name),
+  restoreProfile: id => ipcRenderer.invoke('chan:profile-restore', id),
   removeProfile: id => ipcRenderer.invoke('chan:profile-remove', id),
   switchProfile: id => ipcRenderer.invoke('chan:profile-switch', id),
   editorCopyImage: url => copyImage(url),
@@ -197,6 +198,7 @@ const api: ChanClient = {
     return () => { ipcRenderer.removeListener('chan:posting-event', listener) }
   },
   deleteOwn: (target, password) => ipcRenderer.invoke('chan:delete-own', target, password),
+  personalPosts: process.argv.includes('--sapodesk-acervo') ? () => ipcRenderer.invoke('chan:personal-posts') : undefined,
   forgetPassword: () => ipcRenderer.invoke('chan:forget-password'),
   passwordAvailable: () => ipcRenderer.invoke('chan:password-available'),
   chooseAttachments: () => ipcRenderer.invoke('chan:choose-attachments'),

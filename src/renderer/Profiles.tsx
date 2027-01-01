@@ -74,9 +74,16 @@ export function ProfileSettings({ state }: { state: Profiles }) {
         {profile.id !== list.active && <button type="button" className="secondary" disabled={busy}
           onClick={() => void select(profile.id)}>Alternar</button>}
         <button type="button" className="ghost" disabled={busy} onClick={() => { setEditing(profile); setName(profile.name) }}>Renomear</button>
-        {profile.id !== list.active && profile.id !== principalProfile && <button type="button" className="ghost danger" disabled={busy}
+        {profile.id !== principalProfile && <button type="button" className="ghost danger" disabled={busy || profile.id === list.active}
+          title={profile.id === list.active ? 'Alterne para outro perfil antes de excluir' : undefined}
           onClick={() => void update(() => window.chan.removeProfile(profile.id))}>Excluir</button>}
       </div>
+    </div>)}
+    {!!list?.archived?.length && <h3>Dados pessoais preservados</h3>}
+    {list?.archived?.map(profile => <div className="setting-row" key={profile.id}>
+      <span className="profile-name">{label(profile)}</span>
+      <button type="button" className="secondary" disabled={busy}
+        onClick={() => void update(() => window.chan.restoreProfile(profile.id))}>Restaurar perfil</button>
     </div>)}
     {list && <form className="setting-row profile-form" onSubmit={async event => {
       event.preventDefault()
@@ -95,6 +102,6 @@ export function ProfileSettings({ state }: { state: Profiles }) {
         <button className="secondary" disabled={busy || !name.trim()}>{editing ? 'Salvar nome' : 'Criar perfil'}</button>
       </div>
     </form>}
-    {error && <p role="alert">{error}</p>}
+    {(error || list?.warning) && <p role="alert">{error || list?.warning}</p>}
   </section>
 }

@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import type { PersonalPost } from '../shared/composer'
 import { boardCode, postNumber } from '../shared/site'
 
-export function deletionPasswords(dataPath: string) {
-  const legacy = join(dataPath, 'senha-exclusao.bin')
-  const directory = join(dataPath, 'senhas-exclusao')
+export function deletionPasswords(dataPath: string, sharedPath = dataPath) {
+  const legacy = join(sharedPath, 'senha-exclusao.bin')
+  const directory = join(sharedPath, 'senhas-exclusao')
   const recent = join(directory, 'recente.bin')
   const available = () => safeStorage.isEncryptionAvailable()
     && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
@@ -44,6 +44,10 @@ export function deletionPasswords(dataPath: string) {
     forget() {
       rmSync(legacy, { force: true })
       rmSync(directory, { recursive: true, force: true })
+      if (sharedPath !== dataPath) {
+        rmSync(join(dataPath, 'senha-exclusao.bin'), { force: true })
+        rmSync(join(dataPath, 'senhas-exclusao'), { recursive: true, force: true })
+      }
     },
   }
 }

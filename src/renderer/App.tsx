@@ -61,6 +61,7 @@ const labelFor = (target: Tab) => target.editor ? target.editor.read().name : ta
 const initialPreferences: CatalogPreferences = { sort: 'activity', layout: 'list', size: 210 }
 const isCatalogTab = (tab: Tab) => !tab.editor && tab.threadId === undefined && (!tab.board.startsWith('@') || tab.board === OVERBOARD)
 const unchanged = (text: string) => text
+const demoHistory = (posts: PersonalPost[]) => window.chan.personalPosts ? undefined : posts
 type BoardMode = 'board' | 'catalog'
 
 function DownloadFolder() {
@@ -94,7 +95,10 @@ export function App() {
   const [rainbow, setRainbow] = useLocal('rainbow-posts', true)
   const [threaded, setThreaded] = useLocal('threaded-reading', false)
   const [treeReveal, setTreeReveal] = useState<Record<string, number>>({})
-  const [own, setOwn] = useLocal<PersonalPost[]>('personal-posts', [])
+  const [demoOwn, setDemoOwn] = useLocal<PersonalPost[]>('personal-posts', [], [], demoHistory)
+  const [sharedOwn, setSharedOwn] = useState<PersonalPost[]>([])
+  const own = window.chan.personalPosts ? sharedOwn : demoOwn
+  const setOwn = window.chan.personalPosts ? setSharedOwn : setDemoOwn
   const [removeChristmas, setRemoveChristmas] = useLocal('remove-christmas', false)
   const display = removeChristmas ? christmas : unchanged
   const [historyQuery, setHistoryQuery] = useState('')
@@ -174,6 +178,19 @@ export function App() {
     const catalogSaved = catalogScrolls.flush()
     return draftsSaved && positionsSaved && catalogSaved
   }, setNotice)
+  const ownInProfile = useMemo(() => window.chan.personalPosts
+    ? own.filter(post => post.profileId === profiles.list?.active) : own, [own, profiles.list?.active])
+  useEffect(() => {
+    if (!window.chan.personalPosts) return
+    let live = true
+    void request(() => window.chan.personalPosts!()).then(result => {
+      if (!live) return
+      if (result.ok) setSharedOwn(current => [...current, ...result.value.filter(post => !current.some(item =>
+        item.profileId === post.profileId && item.board === post.board && item.threadId === post.threadId && item.postId === post.postId))])
+      else setNotice(result.error)
+    })
+    return () => { live = false }
+  }, [])
   const restoredCatalogBoard = useRef('')
   const catalogViewportRef = useRef<HTMLDivElement>(null)
   const catalogDrag = useRef<AbortController>(null)
@@ -328,7 +345,7 @@ export function App() {
   })
   const { tracker, minutes, setMinutes } = useNewThreads(positions.values, readers)
   const { updates, snapshots, rememberThread, busy: loading, errors, refresh: load, catalog, forget, threadAuto, catalogAuto, observePage,
-    inbox, setInbox, bell } = useUpdates(tracker, own, readers, manager || activeTab?.editor ? '' : shownActive,
+    inbox, setInbox, bell } = useUpdates(tracker, ownInProfile, readers, manager || activeTab?.editor ? '' : shownActive,
     catalogCollapsed ? '' : effectiveCatalogBoard, boardModes, preferredBoardMode, verificationPending, overboards, archive.targets, archive.observe)
   const over = useOverboard(overboards, overActive, modeFor(OVERBOARD) === 'board', preferences, snapshots, loading, errors, hidden, pins)
   function chooseOverboards(codes: string[]) {
@@ -387,7 +404,7 @@ export function App() {
     const fromBoard = composer.postingEvent(event)
     if (event.state === 'confirmed') {
       const record = event.post
-      setOwn(items => [record, ...items.filter(item => item.board !== record.board || item.postId !== record.postId)])
+      setOwn(items => [record, ...items.filter(item => item.profileId !== record.profileId || item.board !== record.board || item.threadId !== record.threadId || item.postId !== record.postId)])
       const threadTarget = { board: record.board, threadId: record.threadId }
       setRevisions(current => {
         const next = { ...current }
@@ -656,7 +673,8 @@ export function App() {
 
   function confirmedDeletion(target: DeletionTarget) {
     setDeleting(undefined)
-    setOwn(items => items.map(item => item.board === target.board && item.threadId === target.threadId
+    setOwn(items => items.map(item => (!window.chan.personalPosts || item.profileId === profiles.list?.active)
+      && item.board === target.board && item.threadId === target.threadId
       && (target.kind === 'thread' || item.postId === target.postId)
       ? { ...item, ...(target.kind === 'attachments' ? { attachmentsDeleted: true } : { deleted: true }) } : item))
     setRevisions(values => {
@@ -1332,11 +1350,14 @@ export function App() {
                 {!own.length && <p className="muted">Nenhuma publicação confirmada neste cliente.</p>}
                 {own.filter(post => [post.board, post.threadId, post.postId, post.excerpt].join(' ')
                   .toLocaleLowerCase('pt-BR').includes(historyQuery.toLocaleLowerCase('pt-BR')))
-                  .map(post => <article className="saved-item" key={post.board + ':' + post.postId}>
+                  .map(post => <article className="saved-item" key={[post.profileId, post.board, post.threadId, post.postId].join(':')}>
                     <button className="text-link" onClick={() => open({ board: post.board, threadId: post.threadId }, false, post.postId)}>
                       {post.created ? 'Fio' : 'Post'} #{post.postId} · /{post.board}/
                     </button><span>{post.excerpt}{post.deleted ? ' · Excluído' : post.attachmentsDeleted ? ' · Anexos excluídos' : ''}</span>
                     <time>{new Date(post.date).toLocaleString('pt-BR')}</time>
+                    {post.profileId && <small>Perfil de origem: {profiles.list?.profiles.find(profile => profile.id === post.profileId)?.name
+                      ?? post.profileName ?? post.profileId}{profiles.list && !profiles.list.profiles.some(profile => profile.id === post.profileId)
+                        ? ' · Excluído' : ''}</small>}
                   </article>)}
               </div>
               <ScrollButtons viewport={managerViewportRef} active={manager === 'history'} />
@@ -1457,7 +1478,7 @@ export function App() {
                   markRead={markRead[key]} position={positions.values[key]} jump={jumps[key]} consumeJump={consumeJump}
                   save={positions.save} flush={positions.flush} onUnread={onUnread}
                   toggleTree={viewport => preserveAnchor(viewport, () => setThreaded(value => !value))}
-                  reader={{ hidden, favorites: nonBoardFavorites, hide, restore, favorite, own, rainbow, threaded,
+                  reader={{ hidden, favorites: nonBoardFavorites, hide, restore, favorite, own: ownInProfile, rainbow, threaded,
                     reveal: treeReveal[key] ?? 0, mediaHidden, setMedia, animateGif,
                     reuse: file => { if (item) void reuse(targetFor(item), file) },
                     save: composer.libraryConfigured ? file => { void saveMedia(file) } : undefined }} />
@@ -1584,7 +1605,7 @@ export function App() {
                           }} lookupThread={getPreviewThread}
                           viewport={viewport} quotePost={(post, selection) => composer.quote(target, post, selection, true)}
                           onDelete={setDeleting} rainbow={rainbow} threaded={false} reveal={0}
-                          own={own} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
+                          own={ownInProfile} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
                           reuse={file => { void reuse(target, file) }}
                           save={composer.libraryConfigured ? file => { void saveMedia(file) } : undefined} />
                       }} />}
@@ -1593,7 +1614,7 @@ export function App() {
                       lookup={quote => canPreview(quote) ? lookupPost(snapshots[tabKey(quote)] ? snapshots : previewCache, quote) : undefined}
                       preview={preview} lookupThread={getPreviewThread} viewport={viewport} quotePost={(post, selection) => composer.quote(tab, post, selection)}
                       onDelete={setDeleting} rainbow={rainbow} threaded={threaded} reveal={treeReveal[key] ?? 0}
-                      own={own} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
+                      own={ownInProfile} mediaHidden={mediaHidden} setMedia={setMedia} animateGif={animateGif}
                       reuse={file => { void reuse(tab, file) }}
                       save={composer.libraryConfigured ? file => { void saveMedia(file) } : undefined}
                       busy={busy}

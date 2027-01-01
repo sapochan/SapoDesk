@@ -4,7 +4,7 @@ import type { InternetClient } from './internet'
 import type { ArchiveClient } from './archive'
 import type { FileClient } from './files'
 import type { MediaEmbed } from './embed'
-import type { DeletionTarget, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
+import type { DeletionTarget, PersonalPost, Draft, DraftFile, FormOptions, PostingEvent, PostingTarget } from './composer'
 
 export interface Board {
   code: string
@@ -130,6 +130,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   profiles(): Promise<Result<ProfileList>>
   createProfile(name: string): Promise<Result<ProfileList>>
   renameProfile(id: string, name: string): Promise<Result<ProfileList>>
+  restoreProfile(id: string): Promise<Result<ProfileList>>
   removeProfile(id: string): Promise<Result<ProfileList>>
   switchProfile(id: string): Promise<Result<void>>
   validateBoard(code: string): Promise<Result<Board>>
@@ -152,6 +153,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   formOptions(target: PostingTarget, force?: boolean): Promise<Result<FormOptions>>
   publishPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
   reviewPost(target: PostingTarget, draft: Draft, password: string, remember: boolean): Promise<Result<void>>
+  personalPosts?(): Promise<Result<PersonalPost[]>>
   postingEvents(handler: (event: PostingEvent) => void): () => void
   deleteOwn(target: DeletionTarget, password: string): Promise<Result<DeletionTarget>>
   forgetPassword(): Promise<Result<void>>

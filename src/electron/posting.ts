@@ -83,11 +83,12 @@ interface Review {
 export function createPosting(dataPath: string,
   options: (target: PostingTarget, force: boolean) => Promise<FormOptions>,
   open: (url: string, hidden: boolean) => { window: BrowserWindow; loaded: Promise<void> },
-  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void) {
+  cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void,
+  passwordPath = dataPath) {
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
-  const passwords = deletionPasswords(dataPath)
+  const passwords = deletionPasswords(dataPath, passwordPath)
 
   function allowPostRequest(webContentsId: number): boolean {
     const review = reviews.get(webContentsId)

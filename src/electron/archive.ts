@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { link, lstat, mkdir, open, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { archiveKey, type ArchiveEntry, type ArchiveIndex, type ArchiveSave } from '../shared/archive'
+import { writePrivate } from './personal-history'
+import { archiveKey, preservePost, type ArchiveEntry, type ArchiveIndex, type ArchiveSave } from '../shared/archive'
 import { extension, mimeByExtension } from '../shared/composer'
 import type { Post, Thread } from '../shared/domain'
 import { attachmentKey, embedKey } from '../shared/notifications'
@@ -110,6 +111,88 @@ async function download(get: Transport, url: string, temporary: string, signal: 
       return bytes
     } finally { await file.close() }
   } finally { await reader.cancel().catch(() => {}) }
+}
+
+// Importação local, antes de abrir o índice compartilhado. Os nomes do
+// arquivo identificam as mesmas URLs e chaves em todos os perfis.
+export async function importArchive(data: string, base: string, backup: string,
+  preserve: (source: string, destination: string) => Promise<boolean>) {
+  const source = join(data, 'salvos')
+  const stat = await lstat(source).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (!stat) return
+  check(stat.isDirectory())
+  const root = join(base, 'salvos')
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  check((await lstat(root)).isDirectory())
+  const conflicts = join(backup, 'salvos')
+  async function retain(path: string, name: string, destination = conflicts) {
+    await mkdir(destination, { recursive: true, mode: 0o700 })
+    check(await preserve(path, join(destination, name)))
+  }
+  async function snapshot(path: string, name: string) {
+    const file = await open(path, noFollow)
+    try {
+      const value = JSON.parse(await file.readFile('utf8')) as Snapshot
+      check(Number.isFinite(value.savedAt) && Number.isFinite(value.updatedAt) && Array.isArray(value.missing))
+      check(digest(archiveKey(value.thread.board, value.thread.id, value.postId)) + '.json' === name)
+      index(value, 0)
+      return value
+    } finally { await file.close() }
+  }
+  const names = new Set((await readdir(source)).filter(name => !/^\.sapodesk-[a-f0-9-]{36}\.part$/.test(name)))
+  // Publicar os binários primeiro. Caminhos idênticos compartilham os mesmos
+  // bytes. Versões divergentes ficam guardadas junto dos metadados de origem.
+  const differentMedia = new Set<string>()
+  for (const name of names) {
+    if (/^[a-f0-9]{64}\.json$/.test(name)) continue
+    const path = join(source, name)
+    if (!(await preserve(path, join(root, name)))) {
+      await retain(path, name)
+      differentMedia.add(name)
+    }
+  }
+  for (const name of [...names].filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
+    const from = join(source, name)
+    const to = join(root, name)
+    const incoming = await snapshot(from, name)
+    const incomingFiles = new Set(index(incoming, 0).files.values())
+    const identical = await preserve(from, to)
+    if (!identical || [...incomingFiles].some(file => differentMedia.has(file))) {
+      await retain(from, name)
+      for (const media of incomingFiles) {
+        if (names.has(media) && !differentMedia.has(media)) await retain(join(root, media), media)
+      }
+    }
+    if (identical) continue
+    const current = await snapshot(to, name)
+    // Guardar também a versão anterior do destino antes de publicar a união.
+    const previous = join(conflicts, 'anterior-' + digest(JSON.stringify(current)))
+    await retain(to, name, previous)
+    for (const media of new Set(index(current, 0).files.values())) {
+      const path = join(root, media)
+      if ((await lstat(path).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      }))?.isFile()) await retain(path, media, previous)
+    }
+    const [old, recent] = incoming.updatedAt > current.updatedAt ? [current, incoming] : [incoming, current]
+    const replies = new Map(old.thread.replies.map(post => [post.id, post]))
+    for (const reply of recent.thread.replies) {
+      const previous = replies.get(reply.id)
+      replies.set(reply.id, previous ? preservePost(previous, reply, recent.complete) : reply)
+    }
+    const merged = {
+      ...recent, complete: old.complete || recent.complete, originals: old.originals || recent.originals,
+      youtube: old.youtube || recent.youtube, savedAt: Math.min(old.savedAt, recent.savedAt),
+      thread: {
+        ...recent.thread, op: preservePost(old.thread.op, recent.thread.op, recent.complete),
+        replies: [...replies.values()].sort((a, b) => (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity) || a.id - b.id),
+      },
+    }
+    if (JSON.stringify(current) !== JSON.stringify(merged)) writePrivate(to, JSON.stringify(merged))
+    await snapshot(to, name)
+  }
 }
 
 export function createArchive(profile: string, get: Transport, changed: () => void) {
