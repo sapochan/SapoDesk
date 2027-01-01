@@ -31,6 +31,29 @@ function attribute(node: Tree.Element, name: string): string | undefined {
   return node.attrs.find(attr => attr.name === name)?.value
 }
 
+export function isVerificationHtml(html: string, address: string): boolean {
+  if (!html.includes('contact.php') || !html.includes('captcha')) return false
+  let page: URL
+  try { page = siteUrl(address) } catch { return false }
+  for (const node of walk(parse(html))) {
+    if (!('tagName' in node) || node.tagName !== 'form' || attribute(node, 'name') !== 'contact'
+        || attribute(node, 'method')?.toLowerCase() !== 'post') continue
+    try {
+      const action = siteUrl(attribute(node, 'action') ?? '', page.href)
+      if (action.origin !== page.origin || action.pathname !== '/contact.php') continue
+    } catch { continue }
+    const fields = [...walk(node)].filter((child): child is Tree.Element =>
+      'tagName' in child && (child.tagName === 'input' || child.tagName === 'textarea') && attribute(child, 'form') === undefined)
+    const hasField = (name: string, tag: string) => {
+      const matching = fields.filter(field => attribute(field, 'name') === name)
+      return matching.length === 1 && matching[0].tagName === tag
+        && (tag === 'textarea' || (attribute(matching[0], 'type') ?? 'text').toLowerCase() === 'text')
+    }
+    if (hasField('body', 'textarea') && ['email', 'name', 'captcha', 'check'].every(name => hasField(name, 'input'))) return true
+  }
+  return false
+}
+
 // A API JSON não contém o ícone. Só aceitar o cabeçalho nativo associado
 // ao checkbox daquele post, nunca imagens do comentário ou da lista de anexos.
 export function parsePostFlags(html: string | Tree.Document, ids?: Set<number>): PostFlags {

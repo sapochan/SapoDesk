@@ -1,7 +1,7 @@
 // Offline. Requer ffmpeg e o build atual. O servidor de teste só escuta no loopback.
 const { app, BrowserWindow, session, protocol, ipcMain } = require('electron')
 const { join } = require('node:path')
-const { mkdtempSync, writeFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { createServer } = require('node:http')
 const assert = require('node:assert/strict')
@@ -34,6 +34,7 @@ const server = createServer((req, res) => {
     return
   }
   if (path.endsWith('alt.jpg') || path.endsWith('missing.png')) return res.writeHead(404).end()
+  if (path === '/404.html') return res.writeHead(404, { 'Content-Type': 'text/html' }).end(readFileSync(join(__dirname, 'fixtures/iron-mask.html')))
   if (path.endsWith('alt.jpeg') && blocked) return res.writeHead(302, { Location: 'https://1500chan.org/404.html' }).end()
   const [data, mime] = path.endsWith('/square.mp4') ? [square,'video/mp4'] : path.endsWith('.jpg') ? [jpeg,'image/jpeg']
     : path.endsWith('.gif') ? [gif, 'image/gif'] : path.endsWith('.webm') ? [webm, 'video/webm']
@@ -53,7 +54,7 @@ async function run() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = 'http://127.0.0.1:' + server.address().port
   const raw = createManualSessionFetch(session.fromPartition('persist:1500chan'))
-  const media = createMediaAccess((address, init) => raw(base + mediaUrl(address).pathname, init))
+  const media = createMediaAccess((address, init) => raw(base + new URL(address).pathname, init))
   const handler = mediaHandler(media)
   protocol.handle('chan-media', handler)
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })

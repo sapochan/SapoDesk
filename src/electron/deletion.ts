@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { type Fetch, retryAfter, siteGet } from './adapter'
-import { isVerificationHtml } from './media-origin'
+import { isVerificationHtml } from './html'
 import { boardCode, boardPath, officialPage, postNumber, siteUrl } from '../shared/site'
 import type { DeletionTarget, PersonalPost } from '../shared/composer'
 
@@ -31,7 +31,8 @@ export function deletionForm(html: string, target: DeletionTarget, password: str
   const form = [...tags(parse(html))].find(node => node.tagName === 'form'
     && attr(node, 'name') === 'postcontrols' && attr(node, 'method')?.toLowerCase() === 'post'
     && attr(node, 'action') === '/post.php')
-  if (!form || isVerificationHtml(html)) throw new Error('O formulário oficial de exclusão está indisponível. Confira o site.')
+  if (!form || isVerificationHtml(html, officialPage(target.board, target.threadId)))
+    throw new Error('O formulário oficial de exclusão está indisponível. Confira o site.')
   const fields = [...tags(form)].filter(node => node.tagName === 'input' && attr(node, 'disabled') === undefined)
   const find = (name: string) => fields.find(node => attr(node, 'name') === name)
   const selection = find('delete_' + target.postId)
@@ -109,7 +110,7 @@ export function createDeletion(fetch: Fetch, history: () => Promise<PersonalPost
         try { siteUrl(location) } catch { throw new Error('O site redirecionou a exclusão. Confira o resultado na página oficial.') }
       }
       const reply = await response.text()
-      if (isVerificationHtml(reply)) throw new Error('A exclusão exige verificação no site oficial.')
+      if (isVerificationHtml(reply, response.url || siteUrl('/post.php').href)) throw new Error('A exclusão exige verificação no site oficial.')
       const failed = [...tags(parse(reply))].find(node => node.tagName === 'h2' || attr(node, 'class') === 'error')
       if (!response.ok && ![301, 302, 303].includes(response.status) || /<h1[^>]*>\s*(?:Error|Erro)\s*<\/h1>/i.test(reply)) {
         throw new Error(failed ? text(failed).trim().split(password).join('•••').slice(0, 300) : 'O servidor recusou a exclusão (' + response.status + ').')
@@ -117,7 +118,7 @@ export function createDeletion(fetch: Fetch, history: () => Promise<PersonalPost
       const check = await readStatus()
         .catch(() => { throw new Error('A exclusão não foi confirmada. Confira o fio antes de tentar novamente.') })
       const result = await check.text()
-      if (!isVerificationHtml(result) && !check.headers.get('cf-mitigated')) {
+      if (!isVerificationHtml(result, check.url || thread.href) && !check.headers.get('cf-mitigated')) {
         if (target.kind === 'thread' && check.status === 404 && [200, 302, 303].includes(response.status)) return target
         if (check.ok) {
           try { if (deletionEvidence(JSON.parse(result), target)) return target } catch { /* Resposta inconclusiva. */ }

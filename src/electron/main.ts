@@ -19,8 +19,9 @@ import { version, noFollow } from './file-tree'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
 import { createPosting } from './posting'
-import { createMediaAccess, isVerificationHtml, mediaUrl, verificationUrl } from './media-origin'
-import { createSessionAccess, type VerificationWindowCallbacks } from './session-access'
+import { createMediaAccess, mediaUrl, verificationUrl } from './media-origin'
+import { isVerificationHtml } from './html'
+import { createSessionAccess } from './session-access'
 import { devProfileRestartCode, profileRestartArgs, startProfile } from './profiles'
 
 const profile = startProfile(app, process.argv)
@@ -39,34 +40,49 @@ const rendererUrl = development ? `http://127.0.0.1:${devPort}/` : pathToFileURL
 const isolated = { sandbox: true, contextIsolation: true, nodeIntegration: false }
 let switchingProfile = false
 let mainWindow: BrowserWindow | null = null
-const officialWindows = new Map<string, BrowserWindow>()
-const verificationAttachments = new WeakMap<BrowserWindow, VerificationWindowCallbacks>()
+const officialWindows = new Map<string, { window: BrowserWindow; loaded: Promise<void> }>()
 
-async function pageHasVerificationChallenge(window: BrowserWindow): Promise<boolean> {
-  if (window.isDestroyed()) return false
+async function verificationPage(window: BrowserWindow): Promise<string | undefined> {
+  if (window.isDestroyed()) return
   try {
-    siteUrl(window.webContents.getURL())
+    const address = siteUrl(window.webContents.getURL()).href
     const html: unknown = await window.webContents.executeJavaScript('document.documentElement?.outerHTML?.slice(0, 98304) ?? ""')
-    return typeof html === 'string' && isVerificationHtml(html)
+    if (typeof html === 'string' && !window.isDestroyed() && window.webContents.getURL() === address
+        && isVerificationHtml(html, address)) return address
   } catch {
-    return false
+    // A janela pode ter fechado ou navegado durante a inspeção.
   }
 }
 
-function createOfficialWindow(target: string, review = false, hidden = false, onNonReviewLoad?: (window: BrowserWindow) => void) {
-  const key = (review ? 'review:' : '') + target
+async function fillVerificationPage(window: BrowserWindow, address: string) {
+  await window.webContents.executeJavaScript(`
+    (() => {
+      if (location.href !== ${JSON.stringify(address)}) return
+      const form = document.querySelector('form[name=contact]')
+      if (!form || form.method !== 'post' || new URL(form.action).origin !== location.origin
+          || new URL(form.action).pathname !== '/contact.php') return
+      const entries = Object.entries({ email: 'sage', name: 'Anônimo', check: 'Eu sei usar acentuação e pontuação.' })
+      const fields = entries.map(([name]) => form.elements.namedItem(name))
+      if (!fields.every(field => field instanceof HTMLInputElement && field.type === 'text'
+          && !field.matches(':disabled') && !field.readOnly)) return
+      fields.forEach((field, index) => {
+        if (field.value === '') field.value = entries[index][1]
+      })
+    })()
+  `)
+}
+
+function createOfficialWindow(target: string, review: boolean, prepare: (window: BrowserWindow) => Promise<void>, key = (review ? 'review:' : '') + target) {
   const existing = officialWindows.get(key)
-  if (existing && !existing.isDestroyed()) {
-    if (!hidden && !existing.isVisible()) existing.show()
-    existing.focus()
-    return { window: existing, loaded: Promise.resolve(), reused: true }
+  if (existing && !existing.window.isDestroyed()) {
+    if (existing.window.isVisible()) existing.window.focus()
+    return existing
   }
   const window = new BrowserWindow({
-    width: 1080, height: 800, show: !hidden, title: '1500chan · Site oficial',
+    width: 1080, height: 800, show: false, title: '1500chan · Site oficial',
     webPreferences: { ...isolated, partition: PARTITION,
       preload: review ? join(__dirname, 'posting-preload.js') : undefined },
   })
-  officialWindows.set(key, window)
   window.webContents.setWindowOpenHandler(({ url, postBody }) => {
     try {
       if (!postBody) void window.loadURL(siteUrl(url).href).catch(() => {})
@@ -75,34 +91,27 @@ function createOfficialWindow(target: string, review = false, hidden = false, on
   })
   const guard = (event: Electron.Event, url: string) => {
     try { siteUrl(url) } catch {
-      event.preventDefault()
       try {
         const parsed = new URL(url)
+        // A sessão converte GET/HEAD oficiais para HTTPS antes da requisição.
         if (parsed.protocol === 'http:' && ['1500chan.org', 'www.1500chan.org'].includes(parsed.host)
-            && !parsed.username && !parsed.password && (!parsed.port || parsed.port === '80')) {
-          parsed.protocol = 'https:'
-          parsed.port = ''
-          if (!window.isDestroyed()) void window.loadURL(parsed.href).catch(() => {})
-        }
+            && !parsed.username && !parsed.password) return
       } catch { /* Destino fora do site oficial bloqueado. */ }
+      event.preventDefault()
     }
   }
   window.webContents.on('will-navigate', event => guard(event, event.url))
   window.webContents.on('will-redirect', event => {
     if (event.isMainFrame) guard(event, event.url)
   })
-  if (!review && onNonReviewLoad) {
-    window.webContents.on('did-finish-load', () => onNonReviewLoad(window))
-  }
   window.on('closed', () => officialWindows.delete(key))
-  return { window, loaded: navigateOfficial(window, target), reused: false }
-}
-
-function navigateOfficial(window: BrowserWindow, target: string) {
-  return window.loadURL(target).catch(() => {
+  const loaded = prepare(window).catch(error => {
     if (!window.isDestroyed()) window.close()
-    throw new Error('Não foi possível abrir o site oficial.')
+    throw error
   })
+  const result = { window, loaded }
+  officialWindows.set(key, result)
+  return result
 }
 
 function createWindow(onClose: () => void) {
@@ -167,18 +176,60 @@ if (profile) void app.whenReady().then(() => {
   })
 
   let sessionAccess: ReturnType<typeof createSessionAccess> | undefined
-  const media = createMediaAccess(fetch, url => sessionAccess?.reportRestricted({ url }))
-  const adapter = createAdapter(fetch, context => sessionAccess?.reportRestricted({ board: context.board }))
+  const media = createMediaAccess(fetch, (url, page) => sessionAccess?.reportRestricted({ url, page }))
+  const adapter = createAdapter(fetch, context => sessionAccess?.reportRestricted(context))
 
-  const notifySiteWindowLoad = (window: BrowserWindow) => {
-    if (!sessionAccess?.isRestricted() || verificationAttachments.has(window)) return
-    void pageHasVerificationChallenge(window).then(stillChallenge => {
-      sessionAccess?.onOfficialPageLoaded(stillChallenge)
+  const openSitePage = (target: string, review = false, hidden = false) =>
+    createOfficialWindow(target, review, async window => {
+      const access = sessionAccess!
+      const resume = async (page: string, destination: string) => {
+        const board = /^\/([^/]+)\//.exec(new URL(destination).pathname)?.[1]
+        access.reportRestricted({ page, board, blockedPage: destination })
+        if (!(await access.waitForRestore())) throw new Error('A verificação oficial ainda está pendente.')
+        await window.loadURL(destination, { extraHeaders: 'Cache-Control: no-cache' })
+        if (await verificationPage(window)) throw new Error('O site ainda pede verificação para este endereço.')
+      }
+      await window.loadURL(target)
+      const page = await verificationPage(window)
+      if (page) await resume(page, target)
+      if (!hidden) window.show()
+      if (review) return
+      let lastPage = window.webContents.getURL()
+      let destination = lastPage
+      let resuming = false
+      window.webContents.on('will-navigate', event => {
+        try {
+          const url = siteUrl(event.url)
+          destination = /\.php$/i.test(url.pathname) ? lastPage : url.href
+        } catch { destination = lastPage }
+      })
+      window.webContents.on('did-finish-load', () => {
+        if (resuming) return
+        void verificationPage(window).then(async page => {
+          if (window.isDestroyed()) return
+          if (!page) {
+            access.onOfficialPageLoaded(false)
+            lastPage = window.webContents.getURL()
+            return
+          }
+          resuming = true
+          window.hide()
+          try {
+            await resume(page, destination)
+            lastPage = window.webContents.getURL()
+            window.show()
+          } catch {
+            if (!window.isDestroyed()) window.close()
+          } finally {
+            resuming = false
+          }
+        })
+      })
     })
-  }
 
   sessionAccess = createSessionAccess({
     probeMedia: (url, signal) => media.probe(url, signal),
+    probePage: adapter.probePage,
     async findProbeMedia(board) {
       const candidates = [...new Set([board, 'b', 'pc', 'mod'].filter((code): code is string => Boolean(code)))]
       for (const code of candidates) {
@@ -195,30 +246,22 @@ if (profile) void app.whenReady().then(() => {
       }
       return undefined
     },
-    async openVerificationWindow(callbacks) {
-      const { window, loaded } = createOfficialWindow(verificationUrl, false, false, notifySiteWindowLoad)
-      const firstAttachment = !verificationAttachments.has(window)
-      verificationAttachments.set(window, callbacks)
-      if (firstAttachment) {
-        let initialLoadSettled = false
-        window.webContents.on('did-finish-load', () => {
-          if (!initialLoadSettled) return
-          const active = verificationAttachments.get(window)
-          if (!active) return
-          void pageHasVerificationChallenge(window).then(stillChallenge => active.onFinishLoad(stillChallenge))
-        })
-        window.once('closed', () => {
-          const active = verificationAttachments.get(window)
-          verificationAttachments.delete(window)
-          active?.onClosed()
-        })
-        await loaded
-        initialLoadSettled = true
-        const stillChallenge = await pageHasVerificationChallenge(window)
-        if (!stillChallenge) callbacks.onFinishLoad(false)
-      } else {
-        await loaded
-      }
+    async openVerificationWindow(callbacks, address = verificationUrl) {
+      const { window, loaded } = createOfficialWindow(siteUrl(address).href, false, async window => {
+        const inspect = async () => {
+          if (window.isDestroyed()) return
+          const page = await verificationPage(window)
+          if (window.isDestroyed()) return
+          if (page) await fillVerificationPage(window, page)
+          callbacks.onFinishLoad(Boolean(page))
+        }
+        window.once('closed', callbacks.onClosed)
+        await window.loadURL(address, { extraHeaders: 'Cache-Control: no-cache' })
+        await inspect()
+        window.webContents.on('did-finish-load', () => { void inspect().catch(() => {}) })
+        window.show()
+      }, 'verification')
+      await loaded
       return {
         isOpen: () => !window.isDestroyed(),
         focus: () => {
@@ -316,12 +359,12 @@ if (profile) void app.whenReady().then(() => {
       await shell.openExternal(external)
       return
     }
-    await createOfficialWindow(target.href, false, false, notifySiteWindowLoad).loaded
+    await openSitePage(target.href).loaded
   })
   register('chan:download-media', downloads.save)
   register('chan:download-folder', downloads.folder)
   const posting = createPosting(profile.data, adapter.formOptions,
-    (url, hidden) => createOfficialWindow(url, true, hidden),
+    (url, hidden) => openSitePage(url, true, hidden),
     library.cached, event => {
       if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
       mainWindow?.webContents.send('chan:posting-event', event)
@@ -380,7 +423,7 @@ if (profile) void app.whenReady().then(() => {
   register('chan:thread', (board, id) => adapter.thread(boardCode(board), postNumber(id)))
   register('chan:board-flags', (board, page, ids) => adapter.boardFlags(boardCode(board), page, ids))
   register('chan:board-page', (board, page) => adapter.boardPage(boardCode(board), page))
-  register('chan:open-site', (board, id, view) => createOfficialWindow(officialPage(board, id, view), false, false, notifySiteWindowLoad).loaded)
+  register('chan:open-site', (board, id, view) => openSitePage(officialPage(board, id, view)).loaded)
 
   // Páginas file: não enviam Referer. Identifique o aplicativo somente na navegação do player.
   const appId = app.getName().toLowerCase()

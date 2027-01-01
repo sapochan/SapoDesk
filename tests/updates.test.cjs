@@ -1,5 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
 const { setImmediate: flush } = require('node:timers/promises')
 const { Updates, reconcile, tabKey } = require('../dist-electron/shared/updates')
 const { receive, availability, toggleBell, monitoring } = require('../dist-electron/shared/notifications')
@@ -354,7 +356,8 @@ test('leitura conserva tripcode, espaços, cores, miniatura e indicação de ane
 
 test('404 com formulário oficial exige verificação, 410 sem desafio é indisponibilidade', async () => {
   let checks = 0
-  const adapter = createAdapter(async () => new Response('<form action="/contact.php"><input name=captcha></form>', { status: 404 }), () => checks++)
+  const html = readFileSync(join(__dirname, 'fixtures/iron-mask.html'), 'utf8')
+  const adapter = createAdapter(async () => new Response(html, { status: 404 }), () => checks++)
   await assert.rejects(adapter.thread('pc', 100), error => error.verificationRequired)
   assert.equal(checks, 1)
   const gone = createAdapter(async () => new Response(null, { status: 410 }))

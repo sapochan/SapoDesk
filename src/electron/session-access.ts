@@ -14,8 +14,9 @@ export interface VerificationWindowCallbacks {
 
 export interface SessionAccessDeps {
   probeMedia: (url: URL, signal: AbortSignal) => Promise<MediaProbeResult>
+  probePage?: (address: string) => Promise<boolean>
   findProbeMedia?: (board?: string) => Promise<URL | undefined>
-  openVerificationWindow: (callbacks: VerificationWindowCallbacks) => Promise<VerificationWindowHandle>
+  openVerificationWindow: (callbacks: VerificationWindowCallbacks, page?: string) => Promise<VerificationWindowHandle>
   onRestored: () => void
   onEvent: (event: SessionEvent) => void
   probeDebounceMs?: number
@@ -36,6 +37,8 @@ export function createSessionAccess(deps: SessionAccessDeps) {
   let revision = 0
   let message: string | undefined
   let lastBoard: string | undefined
+  let challengePage: string | undefined
+  let blockedPage: string | undefined
   let dismissed = false
   let activitySinceOpen = false
   let closingAfterRestore = false
@@ -43,9 +46,16 @@ export function createSessionAccess(deps: SessionAccessDeps) {
   let openingWindow: Promise<void> | null = null
   let probeTimer: ReturnType<typeof setTimeout> | undefined
   let probing: Promise<boolean> | null = null
+  let probeAgain = false
   let lastProbeAt = 0
   let lastEmittedKey = ''
   const blockedUrls = new Map<string, URL>()
+  const awaitingRestore = new Set<(restored: boolean) => void>()
+
+  function resumeWaiting(restored: boolean) {
+    for (const resolve of awaitingRestore) resolve(restored)
+    awaitingRestore.clear()
+  }
 
   function current(): SessionEvent {
     return {
@@ -77,7 +87,8 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     if (state !== 'verifying' && state !== 'verification-required') return
     dismissed = true
     state = 'verification-required'
-    message = 'O site solicita verificação oficial para carregar as mídias.'
+    message = 'O site solicita verificação na janela oficial.'
+    resumeWaiting(false)
     emit()
   }
 
@@ -88,7 +99,8 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     const wait = elapsed < minIntervalMs ? Math.max(delay, minIntervalMs - elapsed) : delay
     probeTimer = setTimeout(() => {
       probeTimer = undefined
-      void verifyNow(false)
+      if (probing) probeAgain = true
+      else void verifyNow(false)
     }, wait)
   }
 
@@ -96,7 +108,7 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     if (windowHandle?.isOpen()) {
       windowHandle.focus()
       state = 'verifying'
-      message = 'Conclua a verificação na janela oficial para liberar as mídias.'
+      message = 'Conclua a verificação na janela oficial para retomar o acesso.'
       emit()
       return
     }
@@ -104,7 +116,7 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     state = 'verifying'
     activitySinceOpen = false
     closingAfterRestore = false
-    message = 'Conclua a verificação na janela oficial para liberar as mídias.'
+    message = 'Conclua a verificação na janela oficial para retomar o acesso.'
     emit()
     const attempt = (async () => {
       try {
@@ -131,18 +143,19 @@ export function createSessionAccess(deps: SessionAccessDeps) {
               markDismissed()
             }
           },
-        })
-        windowHandle = handle
-        if (activitySinceOpen) scheduleProbe()
-        emit()
+        }, challengePage)
+        if (handle.isOpen()) windowHandle = handle
+        if (activitySinceOpen && state === 'verifying') scheduleProbe()
       } catch (error) {
         windowHandle = null
         state = 'verification-required'
+        dismissed = true
         message = error instanceof Error ? error.message : 'Não foi possível abrir a verificação oficial.'
-        emit()
+        resumeWaiting(false)
         if (manual) throw error
       } finally {
         openingWindow = null
+        emit()
       }
     })()
     openingWindow = attempt
@@ -163,6 +176,7 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     if (probing) return probing
     const task = (async () => {
       lastProbeAt = Date.now()
+      if (blockedPage && deps.probePage && !(await deps.probePage(blockedPage).catch(() => false))) return false
       let candidates = orderedCandidates()
       let usedFallbackCandidate = false
       if (!candidates.length && deps.findProbeMedia) {
@@ -211,6 +225,10 @@ export function createSessionAccess(deps: SessionAccessDeps) {
       return await task
     } finally {
       probing = null
+      if (probeAgain) {
+        probeAgain = false
+        scheduleProbe()
+      }
     }
   }
 
@@ -218,12 +236,15 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     clearTimeout(probeTimer)
     probeTimer = undefined
     blockedUrls.clear()
+    challengePage = undefined
+    blockedPage = undefined
     dismissed = false
     activitySinceOpen = false
     state = 'restored'
     revision++
     message = 'Verificação concluída. Mídias liberadas.'
     deps.onRestored()
+    resumeWaiting(true)
     if (windowHandle?.isOpen()) {
       closingAfterRestore = true
       const handle = windowHandle
@@ -238,8 +259,10 @@ export function createSessionAccess(deps: SessionAccessDeps) {
     isRestricted() {
       return state === 'verifying' || state === 'verification-required'
     },
-    reportRestricted(info?: { url?: URL; board?: string }) {
+    reportRestricted(info?: { url?: URL; board?: string; page?: string; blockedPage?: string }) {
       if (info?.board) lastBoard = info.board
+      if (info?.page) challengePage = info.page
+      if (info?.blockedPage) blockedPage ??= info.blockedPage
       if (info?.url) {
         recordBlockedUrl(info.url)
         const mediaBoard = boardFromMediaUrl(info.url)
@@ -248,13 +271,18 @@ export function createSessionAccess(deps: SessionAccessDeps) {
       if (state === 'ok' || state === 'restored') {
         state = 'verification-required'
         dismissed = false
-        message = 'O site solicita verificação oficial para carregar as mídias.'
+        message = 'O site solicita verificação na janela oficial.'
       }
       if (!dismissed && !windowHandle?.isOpen() && !openingWindow) {
         void presentWindow(false)
       } else {
         emit()
       }
+    },
+    waitForRestore(): Promise<boolean> {
+      if (state === 'ok' || state === 'restored') return Promise.resolve(true)
+      if (dismissed) return Promise.resolve(false)
+      return new Promise(resolve => awaitingRestore.add(resolve))
     },
     async openManual() {
       dismissed = false

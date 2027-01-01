@@ -4,12 +4,11 @@ import { parseFormOptions } from './form-options'
 import type { Board, BoardDiscovery, PostFlags, Thread } from '../shared/domain'
 import { boardPageIndex, boardPath, maxBoardPage, officialPage, postNumber, ROOT, siteUrl } from '../shared/site'
 import { historicalBoards } from './historical-boards'
-import { navigationBoards, parsePostFlags, sidebarUrl } from './html'
-import { isVerificationHtml, isVerificationLocation, verificationUrl } from './media-origin'
+import { isVerificationHtml, navigationBoards, parsePostFlags, sidebarUrl } from './html'
 import { parseBoardPage, parseCatalog, parseThread } from './vichan'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
-export type VerificationListener = (context: { board?: string }) => void
+export type VerificationListener = (context: { board?: string; page?: string }) => void
 
 export interface SiteRequestDetails {
   url: string
@@ -71,9 +70,6 @@ export async function siteGet(fetch: Fetch, initial: URL, signal: AbortSignal, h
     const response = await fetch(url.href, {
       method: 'GET', credentials: 'include', redirect: 'manual', headers, signal,
     })
-    if (response.url && isVerificationLocation(response.url)) {
-      return { response, url: new URL(verificationUrl) }
-    }
     if (response.url) {
       try {
         url = siteUrl(response.url)
@@ -85,10 +81,11 @@ export async function siteGet(fetch: Fetch, initial: URL, signal: AbortSignal, h
     const location = response.headers.get('location')
     if (![301, 302, 303, 307, 308].includes(response.status) || !location) return { response, url }
     await response.body?.cancel().catch(() => {})
-    if (isVerificationLocation(location)) {
-      return { response: new Response(null, { status: 403 }), url: new URL(verificationUrl) }
-    }
-    url = siteUrl(location, url.href)
+    const next = new URL(location, url.href)
+    // O endereço legado da máscara pode vir em HTTP. Consulte a página em HTTPS.
+    if (next.protocol === 'http:' && next.pathname === '/404.html'
+        && ['1500chan.org', 'www.1500chan.org'].includes(next.host)) next.protocol = 'https:'
+    url = siteUrl(next.href)
   }
   throw new Error('O site retornou redirecionamentos demais.')
 }
@@ -145,31 +142,28 @@ async function readPreview(reader: ReadableStreamDefaultReader<Uint8Array> | und
   return text + decoder.decode()
 }
 
-async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string, onVerification?: () => void, timeout = 15000) {
+async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: string, onVerification?: (page?: string) => void, timeout = 15000, fresh = false) {
   const signal = AbortSignal.timeout(timeout)
   try {
     const headers = new Headers({ Accept: kind === 'json' ? 'application/json' : 'text/html' })
+    if (fresh) headers.set('Cache-Control', 'no-cache')
     if (etag) headers.set('If-None-Match', etag)
     const result = await siteGet(fetch, url, signal, headers)
     const { response } = result
     const reader = response.body?.getReader()
     try {
       if (etag && response.status === 304) return { body: '', url: result.url.href, etag, unchanged: true }
-      if (isVerificationLocation(result.url.href)) {
-        onVerification?.()
-        throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
-      }
       // O formulário oficial também pode vir diretamente com HTTP 404.
-      if ((response.status === 404 || response.status === 410) && isVerificationHtml(await readPreview(reader))) {
-        onVerification?.()
+      if ((response.status === 404 || response.status === 410) && isVerificationHtml(await readPreview(reader), result.url.href)) {
+        onVerification?.(result.url.href)
         throw new SiteError('Acesso restrito. Confira a verificação no site oficial.', 120000, false, true)
       }
       checkStatus(response, onVerification)
       const type = response.headers.get('content-type') ?? ''
       if (kind === 'json' && /text\/html/i.test(type)) {
         const preview = await readPreview(reader)
-        const restricted = isVerificationHtml(preview)
-        if (restricted) onVerification?.()
+        const restricted = isVerificationHtml(preview, result.url.href)
+        if (restricted) onVerification?.(result.url.href)
         throw new UnexpectedHtml('O site devolveu uma página HTML. Confira o acesso no site oficial.', 120000, false, restricted)
       }
       if (!reader) throw new Error('O site devolveu uma resposta vazia.')
@@ -184,8 +178,8 @@ async function document(fetch: Fetch, url: URL, kind: 'html' | 'json', etag?: st
         body += decoder.decode(chunk.value, { stream: true })
       }
       const fullBody = body + decoder.decode()
-      if (kind === 'html' && isVerificationHtml(fullBody)) {
-        onVerification?.()
+      if (kind === 'html' && isVerificationHtml(fullBody, result.url.href)) {
+        onVerification?.(result.url.href)
         throw new SiteError('Acesso restrito. Abra o site oficial e confira se a página solicita verificação.', 120000, false, true)
       }
       return { body: fullBody, url: result.url.href, etag: response.headers.get('etag') ?? undefined, unchanged: false }
@@ -238,7 +232,8 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     const current = pending.get(address)
     if (current) return current
     const url = new URL(address)
-    const work = limited(() => document(fetch, url, 'html', undefined, undefined, composer ? 15000 : 3000)).then(result => {
+    const work = limited(() => document(fetch, url, 'html', undefined,
+      page => onVerification?.({ board: target.board, page }), composer ? 15000 : 3000)).then(result => {
       const path = new URL(result.url).pathname
       if (path !== url.pathname && !(url.pathname.endsWith('/') && path === url.pathname + 'index.html'))
         throw new Error('Página de cabeçalhos incorreta.')
@@ -291,7 +286,7 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     } finally { clearTimeout(timer) }
   }
   async function jsonDocument(board: string, path: string, etag?: string) {
-    const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, () => onVerification?.({ board })))
+    const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, page => onVerification?.({ board, page })))
     // Um redirecionamento para outra board pode até devolver o mesmo ID de fio.
     const received = new URL(result.url).pathname
     if (received !== path && received.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/') !== path) {
@@ -300,6 +295,13 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     return result
   }
   return {
+    async probePage(address: string) {
+      const original = siteUrl(address)
+      const result = await document(fetch, original, 'html', undefined, undefined, 15000, true)
+      const resolved = new URL(result.url)
+      return resolved.pathname === original.pathname
+        || (original.pathname.endsWith('/') && resolved.pathname === original.pathname + 'index.html')
+    },
     invalidate(board: string, id: number) {
       for (const address of [officialPage(board, id), officialPage(board)]) {
         pages.delete(address)
@@ -311,9 +313,9 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     },
     async discover(): Promise<BoardDiscovery> {
       try {
-        const home = await limited(() => document(fetch, new URL(ROOT), 'html', undefined, () => onVerification?.({})))
+        const home = await limited(() => document(fetch, new URL(ROOT), 'html', undefined, page => onVerification?.({ page })))
         const sidebar = sidebarUrl(home.body, home.url)
-        const navigation = sidebar ? await limited(() => document(fetch, sidebar, 'html', undefined, () => onVerification?.({}))) : home
+        const navigation = sidebar ? await limited(() => document(fetch, sidebar, 'html', undefined, page => onVerification?.({ page }))) : home
         const boards = navigationBoards(navigation.body, navigation.url)
         if (boards.length) return { boards, source: 'navigation' }
         throw new Error('Nenhuma board encontrada na navegação pública.')
@@ -347,14 +349,9 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       const address = officialPage(target.board, target.threadId)
       const cached = pages.get(address)
       if (!force && cached?.options && Date.now() - cached.time < 60000) return cached.options
-      try {
-        const info = await readPage(address, target, true)
-        if (!info.options) throw info.formError
-        return info.options
-      } catch (error) {
-        if (error instanceof SiteError && error.verificationRequired) onVerification?.({ board: target.board })
-        throw error
-      }
+      const info = await readPage(address, target, true)
+      if (!info.options) throw info.formError
+      return info.options
     },
     boardFlags(board: string, page: unknown, ids: unknown = []) {
       if (!Array.isArray(ids)) throw new Error('Lista de posts inválida.')

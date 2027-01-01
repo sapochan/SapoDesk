@@ -1,25 +1,12 @@
 import { siteGet, retryAfter, type Fetch } from './adapter'
+import { isVerificationHtml } from './html'
 import { compatibleMediaType, imageTypes, videoTypes } from './vichan'
-import { boardPath, estadobolaPath, ROOT, siteUrl } from '../shared/site'
+import { boardPath, estadobolaPath, siteUrl } from '../shared/site'
 import { extension, mimeByExtension } from '../shared/composer'
 
 export type MediaFailure = 'verification' | 'missing' | 'temporary' | 'unsupported'
 export type MediaProbeResult = 'ok' | 'verification' | 'missing' | 'temporary'
 export const verificationUrl = 'https://1500chan.org/404.html'
-
-export function isVerificationLocation(location: string | null): boolean {
-  if (!location) return false
-  try {
-    const parsed = new URL(location, ROOT)
-    return ['http:', 'https:'].includes(parsed.protocol)
-      && ['1500chan.org', 'www.1500chan.org'].includes(parsed.host)
-      && !parsed.username && !parsed.password
-      && (!parsed.port || (parsed.protocol === 'http:' && parsed.port === '80') || (parsed.protocol === 'https:' && parsed.port === '443'))
-      && parsed.pathname === '/404.html'
-  } catch {
-    return false
-  }
-}
 
 export function mediaUrl(value: unknown): URL {
   if (typeof value !== 'string') throw new Error('Endereço de mídia inválido.')
@@ -38,16 +25,10 @@ export function mediaUrl(value: unknown): URL {
   return official
 }
 
-export function mediaFailure(status: number, location: string | null, mitigated: string | null): MediaFailure | undefined {
-  if (isVerificationLocation(location)) return 'verification'
+export function mediaFailure(status: number, mitigated: string | null): MediaFailure | undefined {
   if (status === 401 || status === 403 || mitigated === 'challenge') return 'verification'
   if (status === 404 || status === 410) return 'missing'
   if (status >= 300) return 'temporary'
-}
-
-export function isVerificationHtml(value: string): boolean {
-  return /<form\b[^>]*\baction=(?:["'](?:https?:\/\/(?:www\.)?1500chan\.org)?\/contact\.php(?:\?[^"']*)?["']|(?:https?:\/\/(?:www\.)?1500chan\.org)?\/contact\.php(?:[?\s/>]))/i.test(value)
-    && /\bname=(?:["']captcha["']|captcha(?=[\s/>]))/i.test(value)
 }
 
 async function cancelBody(response: Response | undefined) {
@@ -76,7 +57,7 @@ function expectedMediaType(target: URL): string | undefined {
   return imageTypes[lower] ?? videoTypes[lower] ?? audio
 }
 
-export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => void) {
+export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL, page?: string) => void) {
   let verificationUntil = 0
   let rateUntil = 0
   const failed = new Map<string, MediaFailure>()
@@ -84,39 +65,19 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => v
     if (failed.size >= 1000) failed.delete(failed.keys().next().value ?? '')
     failed.set(url.pathname, failure)
   }
-  const markVerification = (url: URL, notify: boolean) => {
+  const markVerification = (url: URL, notify: boolean, page?: string) => {
     verificationUntil = Date.now() + 120000
     record(url, 'verification')
-    if (notify) onVerification?.(url)
+    if (notify) onVerification?.(url, page)
   }
 
   async function requestMedia(url: URL, signal: AbortSignal, headers: HeadersInit | undefined, notify: boolean): Promise<Response> {
     let detected: MediaFailure | undefined
     const guardedFetch: Fetch = async (address, init) => {
-      const initial = mediaUrl(address)
+      const initial = siteUrl(address)
+      if (initial.pathname !== '/404.html') mediaUrl(address)
       const response = await fetch(initial.href, { ...init, redirect: 'manual' })
-      if (response.url && isVerificationLocation(response.url)) {
-        await cancelBody(response)
-        detected = 'verification'
-        markVerification(url, notify)
-        return new Response(null, { status: 428 })
-      }
-      let finalUrl = initial
-      if (response.url) {
-        try {
-          finalUrl = siteUrl(response.url)
-        } catch (error) {
-          await cancelBody(response)
-          throw error
-        }
-      }
-      if (!['1500chan.org', 'www.1500chan.org'].includes(finalUrl.host) || finalUrl.protocol !== 'https:') {
-        await cancelBody(response)
-        throw new Error('Endereço fora do site oficial.')
-      }
-      detected = mediaFailure(response.status,
-        finalUrl.pathname === '/404.html' ? finalUrl.href : response.headers.get('location'),
-        response.headers.get('cf-mitigated'))
+      detected = mediaFailure(response.status, response.headers.get('cf-mitigated'))
       if (response.status === 429 || response.status === 503) {
         rateUntil = Math.max(rateUntil, Date.now() + Math.max(retryAfter(response.headers.get('retry-after')), 15000))
       }
@@ -134,10 +95,10 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => v
         return response
       }
       const type = response.headers.get('content-type') ?? ''
-      if (/text\/html/i.test(type)) {
+      if (/text\/html/i.test(type) || response.status === 404 || response.status === 410) {
         const preview = await contentPreview(response)
-        if (isVerificationHtml(preview) || isVerificationLocation(resolvedUrl.href)) {
-          markVerification(url, notify)
+        if (isVerificationHtml(preview, resolvedUrl.href)) {
+          markVerification(url, notify, resolvedUrl.href)
           return new Response(null, { status: 428 })
         }
         record(url, detected ?? 'temporary')
@@ -189,7 +150,7 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => v
       const expected = expectedMediaType(target)
       if (!expected) return 'temporary'
       try {
-        const response = await requestMedia(target, signal, { Range: 'bytes=0-2047' }, false)
+        const response = await requestMedia(target, signal, { Range: 'bytes=0-2047', 'Cache-Control': 'no-cache' }, false)
         if (response.status === 428) return 'verification'
         if (response.status === 404 || response.status === 410) return 'missing'
         const actual = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -212,7 +173,7 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL) => v
         } finally { await reader.cancel().catch(() => {}) }
         if (!total) return 'temporary'
         const sample = new TextDecoder().decode(Buffer.concat(chunks).subarray(0, 2048))
-        if (isVerificationHtml(sample) || /^\s*<(?:!doctype\s+html|html)\b/i.test(sample)) return 'verification'
+        if (/^\s*<(?:!doctype\s+html|html)\b/i.test(sample)) return 'temporary'
         failed.delete(target.pathname)
         return 'ok'
       } catch {

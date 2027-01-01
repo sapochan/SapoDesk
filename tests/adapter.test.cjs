@@ -7,6 +7,7 @@ const { parseCatalog, parseThread } = require('../dist-electron/electron/vichan.
 const { siteUrl } = require('../dist-electron/shared/site.js')
 
 const fixture = name => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
+const verificationHtml = fixture('iron-mask.html')
 const catalog = JSON.parse(fixture('catalog.json'))
 const thread = JSON.parse(fixture('thread.json'))
 
@@ -172,25 +173,25 @@ test('criação e resposta apontam exclusivamente para páginas oficiais de nave
 })
 
 test('distingue redirecionamento para verificação, HTML camuflado e arquivo ausente', async () => {
-  const { createMediaAccess, mediaUrl, mediaFailure, isVerificationHtml } = require('../dist-electron/electron/media-origin.js')
+  const { createMediaAccess, mediaUrl, mediaFailure } = require('../dist-electron/electron/media-origin.js')
   const url = mediaUrl('chan-media://1500chan/cl%C3%B4/src/123.png')
   assert.equal(url.href, 'https://1500chan.org/cl%C3%B4/src/123.png')
   assert.throws(() => mediaUrl('https://example.org/b/src/123.png'))
-  assert.equal(mediaFailure(404, null, null), 'missing')
-  assert.equal(mediaFailure(503, null, null), 'temporary')
-  assert.equal(isVerificationHtml('<form action="/contact.php"><input name="captcha"></form>'), true)
+  assert.equal(mediaFailure(404, null), 'missing')
+  assert.equal(mediaFailure(503, null), 'temporary')
   let calls = 0
-  const media = createMediaAccess(async () => {
+  const media = createMediaAccess(async address => {
     calls++
+    if (new URL(address).pathname === '/404.html') return new Response(verificationHtml, { status: 404 })
     return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
   })
   assert.equal((await media.get(url, AbortSignal.timeout(1000))).status, 428)
   assert.equal(media.status(url.href), 'verification')
   await media.get(url, AbortSignal.timeout(1000))
-  assert.equal(calls, 1)
+  assert.equal(calls, 2)
   media.resetVerification()
   await media.get(url, AbortSignal.timeout(1000))
-  assert.equal(calls, 2)
+  assert.equal(calls, 4)
 })
 
 test('segue redirecionamento manual de mídia dentro do site oficial sem usar redirect follow automático', async () => {
@@ -267,29 +268,47 @@ test('bloqueia URLs externas na política pré-requisição da sessão e preserv
 })
 
 test('classifica redirecionamento manual para /404.html e HTML sem aspas como verificação e bloqueia rajada concorrente', async () => {
-  const { createMediaAccess, mediaUrl, isVerificationHtml } = require('../dist-electron/electron/media-origin.js')
-  assert.equal(isVerificationHtml('<form method=post action=/contact.php><input type=text name=captcha></form>'), true)
+  const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
   const first = mediaUrl('chan-media://1500chan/b/thumb/111.jpg')
   const second = mediaUrl('chan-media://1500chan/b/thumb/222.jpg')
   const reported = []
   let networkCalls = 0
-  const media = createMediaAccess(async () => {
+  const media = createMediaAccess(async address => {
     networkCalls++
+    if (new URL(address).pathname === '/404.html') return new Response(verificationHtml, { status: 404 })
     return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
   }, blocked => reported.push(blocked.pathname))
   assert.equal((await media.get(first, AbortSignal.timeout(1000))).status, 428)
   assert.equal((await media.get(second, AbortSignal.timeout(1000))).status, 428)
-  assert.equal(networkCalls, 1)
+  assert.equal(networkCalls, 2)
   assert.deepEqual(reported, ['/b/thumb/111.jpg', '/b/thumb/222.jpg'])
   assert.equal(media.status(second.href), 'verification')
 })
 
+test('um 404 oficial sem o formulário completo continua sendo ausência', async () => {
+  const { isVerificationHtml } = require('../dist-electron/electron/html.js')
+  const { createMediaAccess } = require('../dist-electron/electron/media-origin.js')
+  const origin = 'https://1500chan.org'
+  const ordinary404 = '<h1>Not Found</h1><form name=contact method=post action=/contact.php><input name=captcha></form>'
+  assert.equal(isVerificationHtml(ordinary404, origin + '/404.html'), false)
+  assert.equal(isVerificationHtml(verificationHtml, 'https://example.org/404.html'), false)
+  assert.equal(isVerificationHtml(verificationHtml.replace('/contact.php', '//example.org/contact.php'), origin), false)
+  const fetch = async address => new URL(address).pathname === '/404.html'
+    ? new Response(ordinary404, { status: 404, headers: { 'Content-Type': 'text/html' } })
+    : Response.redirect(origin + '/404.html')
+  const unexpected = () => assert.fail('Não deve abrir janela para um 404 comum')
+  const adapter = createAdapter(fetch, unexpected)
+  const media = createMediaAccess(fetch, unexpected)
+  await assert.rejects(adapter.catalog('pc'), { status: 404 })
+  assert.equal((await media.get(new URL(origin + '/pc/thumb/100.png'), AbortSignal.timeout(1000))).status, 404)
+})
+
 test('centraliza detecção de sessão restrita em descoberta, catálogo e fio', async () => {
   const events = []
-  const verificationHtml = '<html><body><title>Not Found</title><form action="/contact.php" method="post"><input name="captcha"></form></body></html>'
   let mode = 'html-mask'
   const adapter = createAdapter(async url => {
     const pathname = new URL(url).pathname
+    if (pathname === '/404.html') return new Response(verificationHtml, { status: 404 })
     if (mode === 'redirect-mask') {
       return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
     }
@@ -310,7 +329,6 @@ test('centraliza detecção de sessão restrita em descoberta, catálogo e fio',
 test('gerencia janela única de verificação, exige prova real de mídia, respeita cancelamento e trata expiração posterior', async () => {
   const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
   const { createSessionAccess } = require('../dist-electron/electron/session-access.js')
-  const verificationHtml = '<form action="/contact.php"><input name="captcha"></form>'
   const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
   let serverRestricted = false
   let windowsOpened = 0
@@ -376,7 +394,9 @@ test('gerencia janela única de verificação, exige prova real de mídia, respe
   assert.equal(currentWindow.isOpen(), true)
 
   // 4. Usuário fecha janela sem concluir o desafio: não reabre em loop
+  const cancelled = session.waitForRestore()
   currentWindow.close()
+  assert.equal(await cancelled, false)
   await new Promise(resolve => setTimeout(resolve, 35))
   assert.equal(session.current().state, 'verification-required')
   assert.equal(session.current().windowOpen, false)
@@ -386,9 +406,11 @@ test('gerencia janela única de verificação, exige prova real de mídia, respe
 
   // 5. Usuário reabre verificação manualmente e conclui desafio oficial; probe confirma mídia real
   await session.openManual()
+  const resumed = [session.waitForRestore(), session.waitForRestore()]
   assert.equal(windowsOpened, 2)
   serverRestricted = false
   currentWindow.callbacks.onFinishLoad(false)
+  assert.deepEqual(await Promise.all(resumed), [true, true])
   await new Promise(resolve => setTimeout(resolve, 35))
   assert.equal(session.current().state, 'restored')
   assert.equal(session.current().revision, 1)
@@ -415,7 +437,6 @@ test('gerencia janela única de verificação, exige prova real de mídia, respe
 test('confirma restauração via mídia real do catálogo quando o bloqueio inicial ocorreu antes de carregar miniaturas', async () => {
   const { createMediaAccess, mediaUrl } = require('../dist-electron/electron/media-origin.js')
   const { createSessionAccess } = require('../dist-electron/electron/session-access.js')
-  const verificationHtml = '<form action="/contact.php"><input name="captcha"></form>'
   const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
   let catalogRestricted = true
   let mediaRestricted = true
@@ -755,7 +776,7 @@ test('adapter.boardPage usa uma página e threads.json, sem requisitar fios comp
 
   // Restrição: HTML de verificação notifica o coordenador e não vira dado.
   const notified = []
-  const restricted = createAdapter(async () => new Response('<form action="/contact.php"><input name="captcha"></form>',
+  const restricted = createAdapter(async () => new Response(verificationHtml,
     { headers: { 'Content-Type': 'text/html' } }), context => notified.push(context.board))
   await assert.rejects(restricted.boardPage('pc', 0), { message: /HTML/, verificationRequired: true })
   assert.deepEqual(notified, ['pc'])
@@ -796,7 +817,7 @@ test('registro manual exige índice nativo no mesmo código e propaga restriçã
     calls.push(path)
     if (path === '/joao109/0.json') return Response.json({ threads: [] })
     if (path === '/teste/0.json') return new Response(null, { status: 302, headers: { location: '/404.html' } })
-    if (path === '/404.html') return new Response('Verificação', { status: 404 })
+    if (path === '/404.html') return new Response(verificationHtml, { status: 404 })
     if (path === '/alias/0.json') return new Response(null, { status: 302, headers: { location: '/joao109/0.json' } })
     return Response.json({ error: 'indisponível' })
   }, value => restricted.push(value))
@@ -805,8 +826,8 @@ test('registro manual exige índice nativo no mesmo código e propaga restriçã
   await assert.rejects(adapter.validateBoard('alias'), /outra página/)
   await assert.rejects(adapter.validateBoard('fake'), /Formato Vichan/)
   await assert.rejects(adapter.validateBoard('../outro'), /Código/)
-  assert.deepEqual(restricted, [{ board: 'teste' }])
-  assert.deepEqual(calls, ['/joao109/0.json', '/teste/0.json', '/alias/0.json', '/joao109/0.json', '/fake/0.json'])
+  assert.deepEqual(restricted, [{ board: 'teste', page: 'https://1500chan.org/404.html' }])
+  assert.deepEqual(calls, ['/joao109/0.json', '/teste/0.json', '/404.html', '/alias/0.json', '/joao109/0.json', '/fake/0.json'])
 })
 
 test('embeds nativos extraem somente IDs permitidos e o envio usa um modo de mídia', () => {
