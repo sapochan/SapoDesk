@@ -21,6 +21,7 @@ import { version, noFollow } from './file-tree'
 import { createLocalMedia } from './library'
 import { createDeletion } from './deletion'
 import { createPosting } from './posting'
+import { createFlagDiagnostics, type FlagDiagnostics } from './posting-diagnostics'
 import { createMediaAccess, mediaUrl, verificationUrl } from './media-origin'
 import { isVerificationHtml } from './html'
 import { createSessionAccess } from './session-access'
@@ -188,9 +189,9 @@ if (profile) void app.whenReady().then(async () => {
 
   siteSession.setSpellCheckerLanguages(['pt-BR'].filter(language => siteSession.availableSpellCheckerLanguages.includes(language)))
   let blockedExternalCount = 0
-  let allowReviewPost: ((webContentsId: number) => boolean) | undefined
+  let allowReviewPost: ReturnType<typeof createPosting>['allowPostRequest'] | undefined
   siteSession.webRequest.onBeforeRequest((details, done) => {
-    const decision = evaluateSiteRequest(details, allowReviewPost)
+    const decision = evaluateSiteRequest(details, id => allowReviewPost?.(id, details) ?? true)
     if (decision.blockedExternal) blockedExternalCount++
     if (decision.cancel) done({ cancel: true })
     else if (decision.redirectURL) done({ redirectURL: decision.redirectURL })
@@ -201,6 +202,11 @@ if (profile) void app.whenReady().then(async () => {
     blockedExternalCount--
     return true
   })
+  let flagDiagnostics: FlagDiagnostics | undefined
+  if (process.env.SAPODESK_FLAG_DIAGNOSTICS === '1') {
+    try { flagDiagnostics = createFlagDiagnostics(profile.data, siteSession, development, fetch) }
+    catch { console.error('Não foi possível iniciar o diagnóstico de Estadobolas.') }
+  }
 
   let sessionAccess: ReturnType<typeof createSessionAccess> | undefined
   const media = createMediaAccess(fetch, (url, page) => sessionAccess?.reportRestricted({ url, page }))
@@ -402,8 +408,14 @@ if (profile) void app.whenReady().then(async () => {
         }
       }
       mainWindow?.webContents.send('chan:posting-event', event)
-    }, collection.passwordPath(profile.id))
+    }, collection.passwordPath(profile.id), flagDiagnostics)
   allowReviewPost = posting.allowPostRequest
+  if (flagDiagnostics) ipcMain.on('chan:official-post-flags', (event, token, stage, automatic, manual, counts) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
+    let origin: string
+    try { origin = siteUrl(event.senderFrame.url).origin } catch { return }
+    posting.inspectFlags(event.sender.id, origin, token, stage, automatic, manual, counts)
+  })
   ipcMain.on('chan:official-post-confirmation', (event, token, result, password) => {
     if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
     let origin: string

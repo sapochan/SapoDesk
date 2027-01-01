@@ -902,8 +902,9 @@ function Editor({ target, openLibrary, visible, boardReply, blocked }: EditorPro
             </select>
           </label>}
           {(options?.password ?? true) && <label>Senha de exclusão <input type="password" autoComplete="off" maxLength={18}
-            placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Opcional'}
+            placeholder={state.settings.remember && state.secure ? 'Usar senha guardada' : 'Gerar senha'}
             value={state.passwords[key] ?? ''} onChange={event => state.setPasswords(value => ({ ...value, [key]: event.target.value }))} /></label>}
+          {!state.secure && options?.password && <small>Sem chaveiro, a senha fica em memória até fechar o aplicativo ou trocar de perfil. Para excluir depois, informe uma senha que você possa recuperar.</small>}
         </div>}
         {extra === 'limits' && (options ? <p className="muted">{options.files} anexos
           {options.maxBytes ? ' · ' + (options.maxBytes / 1024 ** 2).toFixed(2) + ' MiB por arquivo' : ''}

@@ -414,7 +414,10 @@ export function App() {
       if ((record.board === effectiveCatalogBoard && !catalogCollapsed) || overboards.includes(record.board)) load({ board: record.board })
       if (!fromBoard) open(threadTarget, false, record.postId)
       const published = record.created ? 'Fio publicado e confirmado.' : 'Post publicado e confirmado.'
-      transientNotice(event.passwordSaved === false ? published + ' A senha de exclusão não pôde ser guardada.' : published)
+      let message = published
+      if (event.passwordInMemory) message += ' Senha de exclusão disponível até fechar o aplicativo ou trocar de perfil.'
+      else if (event.passwordSaved === false) message += ' A senha de exclusão não pôde ser guardada.'
+      transientNotice(message)
     } else if (event.state === 'uncertain' || event.state === 'error') setNotice(event.message)
   }
 

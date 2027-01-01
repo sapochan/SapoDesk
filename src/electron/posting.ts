@@ -1,10 +1,11 @@
-import type { BrowserWindow } from 'electron'
+import type { BrowserWindow, OnBeforeRequestListenerDetails } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { deletionPasswords } from './deletion-passwords'
 import { extension, submissionMedia, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
 import { retryAfter } from './adapter'
+import type { FlagDiagnostics } from './posting-diagnostics'
 
 export { parseFormOptions } from './form-options'
 
@@ -43,10 +44,11 @@ export function confirmation(target: PostingTarget, data: unknown, excerpt: stri
   return { board: target.board, threadId, postId: id, created: target.threadId === undefined, date: Date.now(), excerpt }
 }
 
-// Executada na janela oficial, para a revisão refletir a escolha do rascunho.
+// No rascunho, noCountry=true significa privacidade. No 1500chan, o
+// checkbox chamado no_country tem o rótulo positivo "Estadobolas".
 function preparePostFlags(form: HTMLFormElement, draft: Pick<Draft, 'flag' | 'noCountry'>) {
   const country = form.querySelector<HTMLInputElement>('input[type=checkbox][name=no_country]:not(:disabled)')
-  if (country) country.checked = draft.noCountry !== false
+  if (country) country.checked = draft.noCountry === false
   const flag = form.querySelector<HTMLSelectElement>('select[name]:not(:disabled):is([name*="flag" i], [name*="estadobola" i])')
   if (flag) flag.value = draft.flag
   const valid = (draft.noCountry !== false || !!country)
@@ -55,9 +57,9 @@ function preparePostFlags(form: HTMLFormElement, draft: Pick<Draft, 'flag' | 'no
 }
 
 // A serialização pode ocorrer depois de scripts da página modificarem o formulário.
-function writePostFlags(data: FormData, draft: Pick<Draft, 'flag' | 'noCountry'>, flagName: string) {
-  if (draft.noCountry === false) data.delete('no_country')
-  else data.set('no_country', 'on')
+function writePostFlags(data: FormData, draft: Pick<Draft, 'flag' | 'noCountry'>, countryValue: string | undefined, flagName: string) {
+  if (draft.noCountry === false && countryValue !== undefined) data.set('no_country', countryValue)
+  else data.delete('no_country')
   data.delete('user_flag')
   if (flagName) {
     if (draft.flag) data.set(flagName, draft.flag)
@@ -84,18 +86,19 @@ export function createPosting(dataPath: string,
   options: (target: PostingTarget, force: boolean) => Promise<FormOptions>,
   open: (url: string, hidden: boolean) => { window: BrowserWindow; loaded: Promise<void> },
   cached: (id: unknown) => Promise<{ info: DraftFile; path: string }>, notify: (event: PostingEvent) => void,
-  passwordPath = dataPath) {
+  passwordPath = dataPath, diagnostics?: FlagDiagnostics) {
   const reviews = new Map<number, Review>()
   const opening = new Set<string>()
   let availableAt = 0
   const passwords = deletionPasswords(dataPath, passwordPath)
 
-  function allowPostRequest(webContentsId: number): boolean {
+  function allowPostRequest(webContentsId: number, request?: OnBeforeRequestListenerDetails): boolean {
     const review = reviews.get(webContentsId)
     if (!review) return true
     if (!review.staged || review.attempted || Date.now() < availableAt) return false
     review.attempted = true
     review.since = Date.now()
+    if (request) diagnostics?.observe(request, webContentsId, review.target)
     notify({ target: review.target, state: 'progress', percent: 0 })
     return true
   }
@@ -152,6 +155,16 @@ export function createPosting(dataPath: string,
 
   return {
     allowPostRequest,
+    inspectFlags(id: number, origin: string, token: unknown, stage: unknown, automatic: unknown, manual: unknown, changes: unknown) {
+      const review = reviews.get(id)
+      if (!diagnostics || !review || review.origin !== origin || review.token !== token) return
+      if ((stage !== 'formdata' && stage !== 'ajaxSend') || typeof automatic !== 'boolean' || typeof manual !== 'boolean'
+          || !Array.isArray(changes) || changes.length !== 8
+          || !changes.every(value => Number.isInteger(value) && value >= 0 && value <= 10000)) return
+      const fields = ([noCountry, noCountryOn, userFlag, userFlagSet]: number[]) =>
+        ({ noCountry, noCountryOn, userFlag, userFlagSet })
+      diagnostics.record(stage, { review: id, automatic, manual, before: fields(changes.slice(0, 4)), after: fields(changes.slice(4)) })
+    },
     encryption: passwords.available,
     storedPassword: passwords.passwordFor,
     forgetPassword: passwords.forget,
@@ -163,11 +176,17 @@ export function createPosting(dataPath: string,
         const excerpt = (result as { excerpt?: unknown } | null)?.excerpt
         post = confirmation(review.target, result, typeof excerpt === 'string' ? excerpt.slice(0, 200) : review.draft.body.slice(0, 200))
       } catch { return }
+      if (diagnostics) {
+        diagnostics.record('confirmed', { review: webContentsId, board: post.board, thread: post.threadId, post: post.postId })
+        void diagnostics.inspectHeader(post.board, post.threadId, post.postId)
+      }
       post.scopedPassword = true
-      const passwordSaved = typeof password === 'string' && passwords.save(post, password, review.reuse)
+      const hasPassword = typeof password === 'string' && password.length > 0 && password.length <= 18
+      const passwordSaved = hasPassword && passwords.save(post, password, review.reuse)
       clearInterval(review.timer)
       reviews.delete(webContentsId)
-      notify({ target: review.target, state: 'confirmed', post, draft: review.draft, passwordSaved })
+      notify({ target: review.target, state: 'confirmed', post, draft: review.draft, passwordSaved,
+        passwordInMemory: hasPassword && !passwordSaved })
       review.window.close()
     },
     async options(input: unknown, force: unknown = false) {
@@ -189,7 +208,7 @@ export function createPosting(dataPath: string,
       try {
         const password = (typeof pass === 'string' ? pass.slice(0, 18) : '')
           || (remember === true ? passwords.reusable() : '')
-        const generatedPassword = passwords.available() ? randomBytes(12).toString('base64url') : ''
+        const generatedPassword = randomBytes(12).toString('base64url')
         let total = 0
         const files = []
         for (const requested of media.files) {
@@ -222,7 +241,9 @@ export function createPosting(dataPath: string,
         const payload = { board: target.board, thread: String(target.threadId ?? ''), draft: {
           body: draft.body, subject: draft.subject, email: draft.email, flag: draft.flag,
           embed: media.embed, spoiler: media.spoiler, noCountry: draft.noCountry, password,
-        }, files, token, generatedPassword, origin: current.origin }
+        }, files, token, generatedPassword, origin: current.origin, diagnoseFlags: !!diagnostics }
+        diagnostics?.record('draft', { review: id, board: target.board, thread: target.threadId, direct,
+          automatic: draft.noCountry === false, manual: draft.flag !== '' })
         const status = await window.webContents.executeJavaScript(`
           ((p) => {
             if (location.origin !== p.origin) return 'origem'
@@ -245,8 +266,20 @@ export function createPosting(dataPath: string,
             const writeFlags = ${writePostFlags.toString()}
             const flags = prepareFlags(form, p.draft)
             const privacy = { noCountry: p.draft.noCountry, flag: p.draft.flag }
+            const countryValue = flags.country?.value
             const flagName = flags.flag?.name ?? ''
-            const applyPrivacy = data => writeFlags(data, privacy, flagName)
+            const counts = data => {
+              const noCountry = data.getAll('no_country')
+              const userFlag = data.getAll('user_flag')
+              return [noCountry.length, noCountry.filter(value => value === 'on').length,
+                userFlag.length, userFlag.filter(value => value !== '').length]
+            }
+            const applyPrivacy = (data, stage) => {
+              const before = p.diagnoseFlags ? counts(data) : []
+              writeFlags(data, privacy, countryValue, flagName)
+              if (p.diagnoseFlags) window.sapoPostingFlags?.(p.token, stage,
+                privacy.noCountry === false, privacy.flag !== '', [...before, ...counts(data)])
+            }
             const isReviewForm = candidate => candidate instanceof HTMLFormElement
               && (candidate === form || candidate.matches('form#quick-reply[name=post]'))
               && candidate.action === form.action && candidate.method === 'post'
@@ -263,7 +296,7 @@ export function createPosting(dataPath: string,
             document.addEventListener('change', event => {
               const field = event.target
               if (!event.isTrusted || !isReviewForm(field?.form) || field.matches(':disabled')) return
-              if (field.name === 'no_country' && field.type === 'checkbox') privacy.noCountry = field.checked
+              if (field.name === 'no_country' && field.type === 'checkbox') privacy.noCountry = !field.checked
               else if (field.name === flagName && field instanceof HTMLSelectElement) privacy.flag = field.value
               else return
               syncFlags()
@@ -297,10 +330,22 @@ export function createPosting(dataPath: string,
                 }
               } else return 'anexos'
             }
+            // dopost copia a senha para localStorage antes de construir FormData.
+            // Preservar a preferência do site e manter a senha do cliente fora dele.
+            const dopost = window.dopost
+            if (typeof dopost === 'function') {
+              window.dopost = function(candidate) {
+                const field = isReviewForm(candidate) && candidate.elements.namedItem('password')
+                if (!field || field.type !== 'password') return dopost.apply(this, arguments)
+                field.removeAttribute('name')
+                try { return dopost.apply(this, arguments) }
+                finally { field.name = 'password' }
+              }
+            }
             document.addEventListener('formdata', ({ target, formData }) => {
               if (!isReviewForm(target)) return
-              applyPrivacy(formData)
-              if (p.generatedPassword && formData.get('password') === '') {
+              applyPrivacy(formData, 'formdata')
+              if (formData.get('password') === '') {
                 formData.set('password', p.generatedPassword)
               }
             })
@@ -313,7 +358,7 @@ export function createPosting(dataPath: string,
                 if (!isPost(settings) || !(settings.data instanceof FormData)
                     || settings.data.get('board') !== p.board
                     || (settings.data.get('thread') || '') !== p.thread) return
-                applyPrivacy(settings.data)
+                applyPrivacy(settings.data, 'ajaxSend')
                 submitted = {
                   xhr, body: String(settings.data.get('body') ?? '').slice(0, 200),
                   password: settings.data.get('password'),

@@ -143,6 +143,27 @@ test('redefinição descarta o ETag local do catálogo', async () => {
   assert.deepEqual(validators, [null, '"catalogo"', null])
 })
 
+test('leitura pendente antes de publicar não repõe o ETag antigo do catálogo ou do fio', async () => {
+  for (const kind of ['catalog', 'thread']) {
+    const validators = []
+    const gate = Promise.withResolvers()
+    const adapter = createAdapter(async (url, init) => {
+      if (url.endsWith('.html')) return new Response(nativePage('pc',100,[100]))
+      const number = validators.push(init.headers.get('If-None-Match'))
+      if (number === 1) await gate.promise
+      return Response.json(kind === 'catalog' ? catalog : { posts: [{no:100}] }, { headers: { ETag: '"v' + number + '"' } })
+    })
+    const read = () => kind === 'catalog' ? adapter.catalog('pc') : adapter.thread('pc', 100)
+    const old = read()
+    adapter.invalidate('pc', 100)
+    await read()
+    gate.resolve()
+    await old
+    await read()
+    assert.deepEqual(validators, [null, null, '"v2"'])
+  }
+})
+
 test('conserva formatação nativa sem transportar HTML ou atributos ativos', () => {
   const { commentParts } = require('../dist-electron/electron/html.js')
   const result = commentParts('<b onclick="alert(1)">negrito <em>e itálico</em></b><br><span class="spoiler">segredo</span><svg><script>alert(1)</script></svg>', 'https://1500chan.org/pc/res/1.html')
@@ -556,28 +577,53 @@ test('árvore escolhe a maior referência anterior sem duplicar respostas ou cri
 })
 
 test('exclusão registra somente publicação própria comprovada pelo JSON', async () => {
-  const { ownDeletion, createDeletion, deletionForm } = require('../dist-electron/electron/deletion.js')
+  const { ownDeletion, createDeletion, deletionForm, deletionEvidence } = require('../dist-electron/electron/deletion.js')
   const target = { board: 'pc', threadId: 42, postId: 43, kind: 'attachments' }
   const history = [target]
-  const html = '<form name="postcontrols" action="/post.php" method="post"><input type=hidden name=board value=pc><input type=hidden name=token value=xyz><input type=checkbox name=delete_43><input type=checkbox name=file><input type=password name=password><input type=submit name=delete value=Delete></form>'
+  const html = '<form name="postcontrols" action="/post.php" method="post"><input type=hidden name=board value=pc><input type=hidden name=token value=xyz><input type=checkbox name=delete_43><input type=checkbox name=file><input type=password name=password><input type=submit name=delete value=Delete><input type=text name=reason><input type=submit name=report></form>'
   assert.throws(() => ownDeletion({ ...target, postId: 90 }, history), /próprias/)
-  assert.equal(deletionForm(html, target, 'teste').get('file'), 'on')
+  const encoded = deletionForm(html, target, 'a+b &%')
+  assert.ok(encoded instanceof URLSearchParams)
+  assert.equal(encoded.toString(), 'board=pc&token=xyz&delete_43=on&file=on&password=a%2Bb+%26%25&delete=Delete&reason=')
+  const active = { no: 43, tim: '111', ext: '.jpg' }
   const calls = []
   const remove = createDeletion(async (url, init) => {
     calls.push([url, init.method, init.body])
-    if (init.method === 'POST') return new Response(null, { status: 302, headers: { Location: '/pc/res/42.html' } })
-    if (url.endsWith('.json')) return Response.json({ posts: [{ no: 42 }, { no: 43, filedeleted: 1 }] })
+    if (init.method === 'POST') {
+      assert.equal(init.headers.Origin, 'https://1500chan.org')
+      assert.equal(init.headers.Referer, 'https://1500chan.org/pc/res/42.html')
+      return new Response(null, { status: 303, headers: { Location: '/pc/res/42.html' } })
+    }
+    if (url.endsWith('.json')) return Response.json({ posts: [{ no: 42 }, calls.length === 2 ? active : { no: 43, filedeleted: 1 }] })
     return new Response(html)
   }, async () => history, async () => 'senha')
   assert.deepEqual(await remove(target, ''), target)
   assert.equal(calls.filter(x => x[1] === 'POST').length, 1)
-  assert.equal(calls[1][2].get('token'), 'xyz')
-  assert.equal(calls[1][2].get('password'), 'senha')
+  assert.equal(calls[2][2].get('token'), 'xyz')
+  assert.equal(calls[2][2].get('password'), 'senha')
   const noProof = createDeletion(async (url, init) => init.method === 'POST'
     ? new Response(null, { status: 302, headers: { Location: '/pc/res/42.html' } })
-    : url.endsWith('.json') ? Response.json({ posts: [{ no: 42 }, { no: 43, tim: '111' }] }) : new Response(html),
+    : url.endsWith('.json') ? Response.json({ posts: [{ no: 42 }, active] }) : new Response(html),
   async () => history, async () => 'senha')
   await assert.rejects(noProof(target, ''), /não foi confirmada/)
+  for (const post of [{ no: 43, tim: '111' }, { no: 43, filedeleted: 1, extra_files: [{ tim: '222', ext: '.unknown' }] }]) {
+    assert.equal(deletionEvidence({ posts: [{ no: 42 }, post] }, target), false)
+  }
+  const noFile = createDeletion(async (url, init) => {
+    assert.equal(init.method, 'GET')
+    return url.endsWith('.json') ? Response.json({ posts: [{ no: 42 }, { no: 43 }] }) : new Response(html)
+  }, async () => history, async () => 'senha')
+  await assert.rejects(noFile(target, ''), /Não há anexos/)
+  for (const response of [
+    Response.json({ posts: [{ no: 42 }] }, { status: 206 }),
+    Response.json({ posts: [{ no: 42, replies: 2 }] }),
+    Response.json({ posts: [{ no: 42 }, { no: 43, extra_files: [null] }] }),
+  ]) {
+    const partial = createDeletion(async (url, init) => init.method === 'POST'
+      ? new Response(null, { status: 303 }) : url.endsWith('.json') ? response : new Response(html),
+    async () => history, async () => 'senha')
+    await assert.rejects(partial({ ...target, kind: 'post' }, ''), /não foi confirmada/)
+  }
 })
 
 test('mantém sufixos de múltiplos anexos e filtra anexo removido', () => {

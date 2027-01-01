@@ -1,4 +1,4 @@
-// Run after building Electron, with an unlocked OS keyring.
+// Após o build, com chaveiro desbloqueado ou --memory para o modo sem chaveiro.
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
@@ -9,18 +9,45 @@ const { join } = require('node:path')
 const electron = require('electron')
 if (typeof electron === 'string') {
   const profile = mkdtempSync(join(tmpdir(), 'sapo-senhas-'))
+  const memory = process.argv.includes('--memory')
   try {
-    for (const mode of ['publish', 'restart']) {
-      execFileSync(electron, ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', '--password-store=gnome-libsecret',
+    for (const mode of memory ? ['memory'] : ['publish', 'restart']) {
+      execFileSync(electron, ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900',
+        memory ? '--password-store=basic' : '--password-store=gnome-libsecret',
         __filename, mode, profile], { stdio: 'inherit', timeout: 20000 })
     }
   } finally { rmSync(profile, { recursive: true, force: true }) }
-  console.log('Senhas de exclusão verificadas após reinício completo do Electron.')
+  console.log(memory ? 'Senhas sem chaveiro verificadas na sessão.' : 'Senhas de exclusão verificadas após reinício completo do Electron.')
 } else {
   run().then(() => electron.app.exit(0), error => {
     console.error(error)
     electron.app.exit(1)
   })
+}
+
+async function verifyDeletionRedirect() {
+  const { createManualSessionFetch } = require('../dist-electron/electron/media-transport.js')
+  const { once } = require('node:events')
+  const requests = []
+  const server = require('node:http').createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    requests.push([request.method, request.url, request.headers['content-type'], body])
+    if (request.url === '/post.php') response.writeHead(303, { Location: '/pc/' })
+    response.end()
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const fetch = createManualSessionFetch(electron.session.fromPartition('local-redirect'))
+    const result = await fetch('http://127.0.0.1:' + server.address().port + '/post.php', {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(3000),
+      body: new URLSearchParams({ board: 'pc', delete_51: 'on', reason: '' }),
+    })
+    assert.equal(result.status, 303)
+    assert.equal(new URL(result.headers.get('location'), 'http://127.0.0.1').pathname, '/pc/')
+    assert.deepEqual(requests, [['POST', '/post.php', 'application/x-www-form-urlencoded', 'board=pc&delete_51=on&reason=']])
+  } finally { server.close() }
 }
 
 async function run() {
@@ -34,6 +61,7 @@ async function run() {
   app.setPath('userData', profile)
   app.on('window-all-closed', () => {})
   await app.whenReady()
+  if (mode !== 'restart') await verifyDeletionRedirect()
   const origin = 'https://1500chan.org'
   const draft = { ...emptyDraft, body: 'Publicação sintética' }
   const attachment = { id: 'synthetic', original: 'amostra.txt', mime: 'text/plain', size: 8 }
@@ -67,7 +95,7 @@ async function run() {
   }, event => {
     if (event.state === 'confirmed') finish(event)
   })
-  assert.ok(posting.encryption(), 'O teste requer um chaveiro seguro desbloqueado')
+  assert.equal(posting.encryption(), mode !== 'memory')
   ipcMain.on('chan:official-post-confirmation', (event, token, result, password) => {
     if (event.senderFrame === event.sender.mainFrame &&
         new URL(event.senderFrame.url).origin === origin) posting.confirm(event.sender.id, origin, token, result, password)
@@ -81,7 +109,7 @@ async function run() {
     if (request.method === 'POST') {
       assert.match(request.headers.get('content-type'), /^multipart\/form-data; boundary=/)
       const fields = await request.formData()
-      assert.deepEqual(fields.getAll('no_country'), item.enabled ? [] : ['on'])
+      assert.deepEqual(fields.getAll('no_country'), item.enabled ? ['on'] : [])
       assert.deepEqual(fields.getAll('user_flag'), item.flag ? [item.flag] : [])
       assert.equal(fields.get('body'), draft.body)
       assert.equal(fields.get('board'), item.target.board)
@@ -92,23 +120,28 @@ async function run() {
       const thread = item.target.threadId ?? item.id
       return Response.json({ id: item.id, redirect: '/' + item.target.board + '/res/' + thread + '.html#' + item.id })
     }
-    return new Response(`<form name="post" action="/post.php" method="post">
+    return new Response(`<form name="post" action="/post.php" method="post" onsubmit="return dopost(this)">
       <input name="board" type="hidden" value="${item.target.board}">
       <input name="thread" type="hidden" value="${item.target.threadId ?? ''}">
       <textarea name="body"></textarea>
-      ${item.noControl ? '' : '<input name="no_country" type="checkbox" value="1" checked>'}
+      ${item.noControl ? '' : '<input id="no_country" name="no_country" type="checkbox"><label for="no_country">Estadobolas</label>'}
       <select name="user_flag"><option value="">Padrão</option><option value="sp" selected>São Paulo</option></select>
       <input name="file" type="file"><input name="password" type="password" maxlength="18">
       <button name="post" type="submit">Enviar</button>
       </form><script>
       const handlers = {}
+      localStorage.password = 'preferencia-nativa'
+      function dopost(form) {
+        if (form.elements.password) localStorage.password = form.elements.password.value
+        return true
+      }
       window.jQuery = () => ({ on(name, handler) { handlers[name.split('.')[0]] = handler } })
       document.addEventListener('submit', async event => {
         event.preventDefault()
         // Simula preferências do chan reaplicadas por scripts após preparar a janela.
         if (document.cookie.includes('synthetic_flags=restore')) {
           const country = event.target.elements.no_country
-          if (country) country.checked = ${!!item.enabled}
+          if (country) country.checked = ${!item.enabled}
           event.target.elements.user_flag.value = 'sp'
         }
         const xhr = {}
@@ -118,14 +151,15 @@ async function run() {
           settings.data.append('user_flag', 'sp')
         }
         handlers.ajaxSend(null, xhr, settings)
+        if (localStorage.password !== 'preferencia-nativa') throw new Error('Senha do site sobrescrita')
         const response = await fetch(settings.url, { method: 'POST', body: settings.data })
         handlers.ajax_after_post(null, await response.json())
       })
       </script>`, { headers: { 'Content-Type': 'text/html' } })
   })
 
-  if (mode === 'publish') {
-    writeFileSync(join(profile, 'senha-exclusao.bin'), safeStorage.encryptString(oldPassword), { mode: 0o600 })
+  if (mode === 'publish' || mode === 'memory') {
+    if (mode === 'publish') writeFileSync(join(profile, 'senha-exclusao.bin'), safeStorage.encryptString(oldPassword), { mode: 0o600 })
     const history = []
     for (const item of cases) {
       active = item
@@ -133,12 +167,13 @@ async function run() {
       const confirmed = new Promise(resolve => { finish = resolve })
       if (item.quick) {
         await posting.review(item.target, submitted, item.staged, false)
-        const point = await window.webContents.executeJavaScript(`(() => {
+        const point = await window.webContents.executeJavaScript(`(async () => {
           const quick = document.forms.post.cloneNode(true)
           window.quick = quick
           quick.id = 'quick-reply'
           document.body.append(quick)
           quick.elements.no_country.scrollIntoView({ block: 'center' })
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const bounds = quick.elements.no_country.getBoundingClientRect()
           return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) }
         })()`)
@@ -151,7 +186,7 @@ async function run() {
           })
         }
         devTools.detach()
-        assert.equal(await window.webContents.executeJavaScript('quick.elements.no_country.checked'), !item.enabled)
+        assert.equal(await window.webContents.executeJavaScript('quick.elements.no_country.checked'), !!item.enabled)
         await window.webContents.executeJavaScript('quick.requestSubmit()')
       } else if (item.edited) {
         await posting.review(item.target, submitted, item.staged, true)
@@ -161,14 +196,22 @@ async function run() {
         `)
       } else await posting.review(item.target, submitted, item.staged, false, true)
       const event = await confirmed
-      assert.equal(event.passwordSaved, true)
+      assert.equal(event.passwordSaved, mode === 'publish')
+      assert.equal(event.passwordInMemory, mode === 'memory')
       const sent = sentPasswords.at(-1)
+      assert.equal(posting.storedPassword(event.post) === sent, true)
       if (item.staged) assert.equal(sent === (item.edited ?? item.staged), true, 'Senha enviada no formulário simulado')
       else assert.equal(/^[\w-]{16}$/.test(sent), true, 'Senha gerada para o formulário vazio')
       assert.equal(JSON.stringify(event).includes(sentPasswords.at(-1)), false)
       history.push(event.post)
       const path = join(profile, 'senhas-exclusao', Buffer.from(item.target.board).toString('hex') + '-' + item.id + '.bin')
-      assert.equal(readFileSync(path).includes(sentPasswords.at(-1)), false)
+      if (mode === 'memory') assert.throws(() => readFileSync(path), { code: 'ENOENT' })
+      else assert.equal(readFileSync(path).includes(sentPasswords.at(-1)), false)
+    }
+    if (mode === 'memory') {
+      posting.forgetPassword()
+      for (const post of history) assert.equal(posting.storedPassword(post), '')
+      return
     }
     writeFileSync(historyPath, JSON.stringify({ history: [...history, legacy], generatedDigest: digest(sentPasswords.at(-1)) }))
     console.log('Multipart interceptado com Estadobolas ligadas e desligadas, com e sem anexos.')
@@ -196,6 +239,7 @@ async function run() {
       }
       if (url.endsWith('.json')) {
         if (sent && kind === 'thread') return new Response(null, { status: 404 })
+        if (!sent && kind === 'attachments') return Response.json({ posts: [{ no: threadId }, { no: postId, tim: '111', ext: '.jpg' }] })
         return Response.json({ posts: [{ no: threadId }, ...(kind === 'attachments' ? [{ no: postId, filedeleted: 1 }] : [])] })
       }
       return new Response(`<form name="postcontrols" method="post" action="/post.php">

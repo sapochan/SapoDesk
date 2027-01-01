@@ -8,7 +8,10 @@ export function createManualSessionFetch(siteSession: Session): Fetch {
   const fallback = siteSession.fetch.bind(siteSession)
   return async (url, init = {}) => {
     const method = (init.method ?? 'GET').toUpperCase()
-    if (init.redirect !== 'manual' || (method !== 'GET' && method !== 'HEAD')) {
+    // session.fetch rejeita o redirecionamento manual do POST de exclusão.
+    // net.request permite observar o status sem seguir nem repetir o POST.
+    const form = method === 'POST' && init.body instanceof URLSearchParams ? init.body : undefined
+    if (init.redirect !== 'manual' || (method !== 'GET' && method !== 'HEAD' && !form)) {
       return fallback(url, init)
     }
     return new Promise<Response>((resolve, reject) => {
@@ -85,6 +88,10 @@ export function createManualSessionFetch(siteSession: Session): Fetch {
       req.on('error', error => {
         finish(() => body ? body.error(error) : reject(new TypeError(error.message)))
       })
+      if (form) {
+        req.setHeader('Content-Type', 'application/x-www-form-urlencoded')
+        req.write(form.toString())
+      }
       req.end()
     })
   }

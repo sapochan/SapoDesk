@@ -8,6 +8,7 @@ export function deletionPasswords(dataPath: string, sharedPath = dataPath) {
   const legacy = join(sharedPath, 'senha-exclusao.bin')
   const directory = join(sharedPath, 'senhas-exclusao')
   const recent = join(directory, 'recente.bin')
+  const sessionPasswords = new Map<string, string>()
   const available = () => safeStorage.isEncryptionAvailable()
     && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
   const pathFor = (post: Pick<PersonalPost, 'board' | 'postId'>) =>
@@ -26,15 +27,21 @@ export function deletionPasswords(dataPath: string, sharedPath = dataPath) {
     available,
     reusable: () => read(recent) || read(legacy),
     passwordFor(post: PersonalPost) {
-      return read(pathFor(post)) || (post.scopedPassword ? '' : read(legacy))
+      const path = pathFor(post)
+      return sessionPasswords.get(path) || read(path) || (post.scopedPassword ? '' : read(legacy))
     },
     save(post: PersonalPost, password: string, reuse: boolean) {
-      if (!password || password.length > 18 || !available()) return false
+      if (!password || password.length > 18) return false
+      const path = pathFor(post)
+      // Sem chaveiro, a senha do post confirmado só dura nesta sessão.
+      sessionPasswords.set(path, password)
+      if (!available()) return false
       let encrypted: Buffer
       try {
         encrypted = safeStorage.encryptString(password)
         mkdirSync(directory, { recursive: true, mode: 0o700 })
-        write(pathFor(post), encrypted)
+        write(path, encrypted)
+        sessionPasswords.delete(path)
       } catch { return false }
       if (reuse) {
         try { write(recent, encrypted) } catch { /* A senha do post já foi guardada. */ }
@@ -42,6 +49,7 @@ export function deletionPasswords(dataPath: string, sharedPath = dataPath) {
       return true
     },
     forget() {
+      sessionPasswords.clear()
       rmSync(legacy, { force: true })
       rmSync(directory, { recursive: true, force: true })
       if (sharedPath !== dataPath) {

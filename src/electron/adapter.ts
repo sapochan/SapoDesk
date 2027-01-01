@@ -312,6 +312,8 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
         || (original.pathname.endsWith('/') && resolved.pathname === original.pathname + 'index.html')
     },
     invalidate(board: string, id: number) {
+      // Leituras iniciadas antes da confirmação podem terminar depois da atualização.
+      cacheRevision++
       for (const address of [officialPage(board, id), officialPage(board)]) {
         pages.delete(address)
         pending.delete(address)

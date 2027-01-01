@@ -75,9 +75,12 @@ Cada perfil novo começa com as preferências padrão e Estadobolas desativadas.
 Sessões do Chromium, abas, leitura, rascunhos, preferências, notificações,
 favoritos e ocultos são independentes. **Salvos**, suas mídias, **Meus posts** e
 a pasta configurada como `/b/ folder` ficam disponíveis em todos os perfis.
-Meus posts identifica o perfil de origem de cada publicação. As senhas de
-exclusão continuam protegidas pelo chaveiro do sistema e vinculadas à origem.
-As ações de exclusão no chan usam o perfil da publicação.
+Meus posts identifica o perfil de origem de cada publicação. O SapoDesk usa
+o chaveiro do sistema para guardar a senha de exclusão de cada post. Se a
+gravação segura falhar, a senha fica em memória até sair ou trocar de perfil.
+Nesse caso, para excluir mais tarde, informe uma senha própria ao publicar.
+As ações de exclusão no chan usam o perfil da publicação. Veja a
+[auditoria dos formulários do 1500chan](docs/auditoria-1500chan.md).
 
 O **Principal** conserva o diretório original e é protegido contra exclusão.
 A opção **Excluir** exige confirmação e fica disponível para perfis secundários

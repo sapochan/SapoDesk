@@ -70,7 +70,7 @@ export interface DeletionTarget { board: string; threadId: number; postId: numbe
 export type PostingEvent =
   | { target: PostingTarget; state: 'review' | 'closed' | 'uncertain' | 'error'; message: string }
   | { target: PostingTarget; state: 'progress'; percent: number }
-  | { target: PostingTarget; state: 'confirmed'; post: PersonalPost; draft: Draft; passwordSaved: boolean }
+  | { target: PostingTarget; state: 'confirmed'; post: PersonalPost; draft: Draft; passwordSaved: boolean; passwordInMemory?: boolean }
 
 export interface LocalEntry {
   name: string
