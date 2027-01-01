@@ -987,6 +987,11 @@ details summary { cursor: pointer; color: var(--accent); }
 .settings-group { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .settings-group h2 { margin-bottom: 6px; }
 .setting-row { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-height: 29px; color: var(--secondary); }
+.profile-name, .profile-menu { overflow-wrap: anywhere; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.profile-form { margin-top: 6px; }
+.profile-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.profile-menu footer { border-top: 1px solid var(--line); margin-top: 4px; }
 .setting-note { margin: 2px 0 6px; font-size: 11px; }
 .saved-item { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .hidden-item-details { display: grid; flex: 1; min-width: 0; gap: 2px; }

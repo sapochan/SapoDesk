@@ -5,6 +5,7 @@ const railPaths: Record<string, string> = {
   'tab-left': 'm15 5-7 7 7 7',
   'tab-right': 'm9 5 7 7-7 7',
   reopen: 'M3 5v6h6M3 11l4-4a8 8 0 1 1 1 12',
+  profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
   panel: 'M3 4h18v16H3zM8 4v16',
   sidebar: 'M3 4h18v16H3zM11 4v16',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 6 6',
@@ -115,10 +116,10 @@ export function Menu({ label, icon = 'more', text, className, badge, popupClass,
   </>
 }
 
-export function MenuAction({ children, onClick, icon, danger }: {
-  children: ReactNode; onClick: () => void; icon?: string; danger?: boolean
+export function MenuAction({ children, onClick, icon, danger, disabled }: {
+  children: ReactNode; onClick: () => void; icon?: string; danger?: boolean; disabled?: boolean
 }) {
-  return <button type="button" className={'menu-action' + (danger ? ' danger' : '')} onClick={onClick}>
+  return <button type="button" className={'menu-action' + (danger ? ' danger' : '')} disabled={disabled} onClick={onClick}>
     {icon && <Icon name={icon} />}{children}
   </button>
 }

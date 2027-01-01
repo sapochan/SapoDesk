@@ -1,3 +1,4 @@
+import type { ProfileList } from './profiles'
 import type { EditorClient } from './editor'
 import type { InternetClient } from './internet'
 import type { ArchiveClient } from './archive'
@@ -126,6 +127,11 @@ export interface LibraryStatus {
 }
 
 export interface ChanClient extends FileClient, ArchiveClient, InternetClient, EditorClient {
+  profiles(): Promise<Result<ProfileList>>
+  createProfile(name: string): Promise<Result<ProfileList>>
+  renameProfile(id: string, name: string): Promise<Result<ProfileList>>
+  removeProfile(id: string): Promise<Result<ProfileList>>
+  switchProfile(id: string): Promise<Result<void>>
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>

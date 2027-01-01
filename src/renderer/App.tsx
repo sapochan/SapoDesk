@@ -27,6 +27,7 @@ import { boardCode } from '../shared/site'
 import { OVERBOARD, selectedBoards } from '../shared/catalog'
 import { OverboardPicker, OverboardCreate, OverboardPages, useOverboard } from './Overboard'
 import { Catalog, type CatalogPreferences } from './Catalog'
+import { ProfileSettings, QuickProfiles, useProfiles } from './Profiles'
 import { AppearanceSettings, MediaOptions, QuickSettings, useAppearance } from './Appearance'
 import { AutomaticCovers } from './YoutubeCover'
 import { BoardView } from './BoardView'
@@ -167,6 +168,12 @@ export function App() {
   const [catalogWidth, setCatalogWidth] = useLocal('catalog-width', 246)
   const [catalogBoard, setCatalogBoard] = useLocal('catalog-board', '')
   const catalogScrolls = useDeferredMap<number>('catalog-scrolls')
+  const profiles = useProfiles(() => {
+    const draftsSaved = composer.drafts.flush()
+    const positionsSaved = positions.flush()
+    const catalogSaved = catalogScrolls.flush()
+    return draftsSaved && positionsSaved && catalogSaved
+  }, setNotice)
   const restoredCatalogBoard = useRef('')
   const catalogViewportRef = useRef<HTMLDivElement>(null)
   const catalogDrag = useRef<AbortController>(null)
@@ -1085,6 +1092,7 @@ export function App() {
 
           <NotificationBell inbox={inbox} setInbox={setInbox} visible={canPreview} follow={follow}
             viewAll={() => setManager('notifications')} />
+          <QuickProfiles state={profiles} settings={() => setManager('settings')} />
           <QuickSettings appearance={appearance} media={mediaOptions} threadAuto={threadAuto} catalogAuto={catalogAuto}
             settings={() => setManager('settings')} />
           <button type="button" className="site-open-global ghost action" disabled={officialTarget === null}
@@ -1247,6 +1255,7 @@ export function App() {
             {manager === 'settings' && <section className="manager settings" ref={managerViewportRef}>
               <header className="toolbar reader-header"><h1>Configurações</h1><button className="ghost" onClick={() => setManager(undefined)}>Voltar ao leitor</button></header>
               <div className="settings-content">
+                <ProfileSettings state={profiles} />
                 <section className="settings-group"><h2>Leitura</h2>
                   <label className="setting-row">Modo árvore de respostas <input type="checkbox" checked={threaded} onChange={event => setThreaded(event.target.checked)} /></label>
                   <label className="setting-row">Animar números finais repetidos <input type="checkbox" checked={rainbow} onChange={event => setRainbow(event.target.checked)} /></label>

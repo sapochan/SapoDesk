@@ -65,6 +65,11 @@ async function copyImage(url: string, internet = false): Promise<Result<void>> {
 }
 
 const api: ChanClient = {
+  profiles: () => ipcRenderer.invoke('chan:profiles'),
+  createProfile: name => ipcRenderer.invoke('chan:profile-create', name),
+  renameProfile: (id, name) => ipcRenderer.invoke('chan:profile-rename', id, name),
+  removeProfile: id => ipcRenderer.invoke('chan:profile-remove', id),
+  switchProfile: id => ipcRenderer.invoke('chan:profile-switch', id),
   editorCopyImage: url => copyImage(url),
   hasEditorDrop: () => editorDrop.length>0,
   editorOpenDrop: (tab,gif) => {

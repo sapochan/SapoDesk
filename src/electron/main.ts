@@ -21,7 +21,7 @@ import { createDeletion } from './deletion'
 import { createPosting } from './posting'
 import { createMediaAccess, isVerificationHtml, mediaUrl, verificationUrl } from './media-origin'
 import { createSessionAccess, type VerificationWindowCallbacks } from './session-access'
-import { startProfile } from './profiles'
+import { devProfileRestartCode, profileRestartArgs, startProfile } from './profiles'
 
 const profile = startProfile(app, process.argv)
 if (!profile) app.quit()
@@ -37,6 +37,7 @@ const devPort = Number(process.argv.find(arg => arg.startsWith('--vite-port='))?
 if (development && (!Number.isInteger(devPort) || devPort < 1 || devPort > 65535)) throw new Error('Porta de desenvolvimento inválida.')
 const rendererUrl = development ? `http://127.0.0.1:${devPort}/` : pathToFileURL(rendererFile).href
 const isolated = { sandbox: true, contextIsolation: true, nodeIntegration: false }
+let switchingProfile = false
 let mainWindow: BrowserWindow | null = null
 const officialWindows = new Map<string, BrowserWindow>()
 const verificationAttachments = new WeakMap<BrowserWindow, VerificationWindowCallbacks>()
@@ -116,7 +117,10 @@ function createWindow(onClose: () => void) {
   window.webContents.on('will-redirect', event => event.preventDefault())
   window.webContents.on('did-navigate', onClose)
   window.webContents.on('render-process-gone', onClose)
-  window.on('closed', () => { mainWindow = null; onClose() })
+  window.on('closed', () => {
+    mainWindow = null
+    if (!switchingProfile) onClose()
+  })
   void (development ? window.loadURL(rendererUrl) : window.loadFile(rendererFile)).catch(console.error)
 }
 
@@ -450,13 +454,80 @@ if (profile) void app.whenReady().then(() => {
     }
   })
 
-  const close = () => { images.close(); void editor.closeAll() }
+  const close = () => {
+    images.close()
+    return editor.closeAll()
+  }
+  let confirmingRemoval = false
+  register('chan:profiles', async () => profile.list())
+  register('chan:profile-create', async name => profile.create(name))
+  register('chan:profile-rename', async (id, name) => profile.rename(id, name))
+  register('chan:profile-remove', async id => {
+    if (switchingProfile || confirmingRemoval) throw new Error('Aguarde a operação atual.')
+    const entry = profile.removable(id)
+    confirmingRemoval = true
+    try {
+      const { response } = await dialog.showMessageBox(mainWindow!, {
+        type: 'warning', title: 'Excluir perfil', message: 'Excluir o perfil “' + entry.name + '”?',
+        detail: 'As preferências, a sessão e os demais dados locais deste perfil serão removidos permanentemente.',
+        buttons: ['Cancelar', 'Excluir perfil'], defaultId: 0, cancelId: 0, noLink: true,
+      })
+      return response === 1 ? profile.remove(id) : profile.list()
+    } finally {
+      confirmingRemoval = false
+    }
+  })
+  register('chan:profile-switch', async id => {
+    const target = profile.get(id)
+    const window = mainWindow
+    if (target.id === profile.id || !window) return
+    if (switchingProfile || confirmingRemoval) throw new Error('Aguarde a operação atual.')
+    switchingProfile = true
+    // Fechar normalmente executa os salvamentos e respeita os avisos do renderer.
+    const closed = await new Promise<boolean>(resolve => {
+      const contents = window.webContents
+      const prevented = () => {
+        window.removeListener('closed', finished)
+        resolve(false)
+      }
+      const finished = () => {
+        if (!contents.isDestroyed()) contents.removeListener('will-prevent-unload', prevented)
+        resolve(true)
+      }
+      contents.once('will-prevent-unload', prevented)
+      window.once('closed', finished)
+      window.close()
+    })
+    if (!closed) {
+      switchingProfile = false
+      return
+    }
+    try {
+      for (const window of BrowserWindow.getAllWindows()) window.destroy()
+      library.cancelDuplicates()
+      await close()
+      session.defaultSession.flushStorageData()
+      siteSession.flushStorageData()
+      await Promise.all([siteSession.cookies.flushStore(), session.defaultSession.cookies.flushStore()])
+      profile.select(target.id)
+      if (development) app.exit(devProfileRestartCode)
+      else {
+        app.relaunch({ args: profileRestartArgs(process.argv.slice(1)) })
+        app.quit()
+      }
+    } catch {
+      switchingProfile = false
+      createWindow(close)
+      dialog.showErrorBox('Perfis', 'Não foi possível reiniciar no perfil selecionado.')
+    }
+  })
   createWindow(close)
   app.on('second-instance', () => {
+    if (switchingProfile) return
     if (!mainWindow) createWindow(close)
     if (mainWindow?.isMinimized()) mainWindow.restore()
     mainWindow?.focus()
   })
-  app.on('activate', () => { if (!mainWindow) createWindow(close) })
+  app.on('activate', () => { if (!switchingProfile && !mainWindow) createWindow(close) })
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('window-all-closed', () => { if (!switchingProfile && process.platform !== 'darwin') app.quit() })

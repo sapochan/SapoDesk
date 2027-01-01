@@ -9,7 +9,7 @@ const electron = require('electron')
 
 if (typeof electron === 'string') {
   const root = mkdtempSync(join(tmpdir(), 'sapo-profiles-'))
-  const args = ['--headless', '--ozone-platform=headless', __filename, root]
+  const args = ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', __filename, root]
   const run = (...mode) => execFileSync(electron, [...args, ...mode], { stdio: 'inherit', timeout: 20000 })
   ;(async () => {
     try {
@@ -18,8 +18,8 @@ if (typeof electron === 'string') {
       writeFileSync(join(root, 'renderer.html'), '<!doctype html><title>Perfil local</title>')
       run('legacy')
       run('seed', '--profile=teste')
-      run('check', '--profile=teste')
-      const principal = spawn(electron, [...args, 'hold'], { stdio: 'inherit' })
+      run('check')
+      const principal = spawn(electron, [...args, 'hold', '--profile=principal'], { stdio: 'inherit' })
       const exited = once(principal, 'exit')
       try {
         for (let i = 0; i < 100 && !existsSync(join(root, 'locked')); i++) await wait(100)
@@ -29,6 +29,12 @@ if (typeof electron === 'string') {
         writeFileSync(join(root, 'stop'), '')
         assert.deepEqual(await exited, [0, null])
       }
+      mkdirSync(join(root, 'ui-data'))
+      run('ui')
+      for (let i = 0; i < 150 && !existsSync(join(root, 'ui-done')) && !existsSync(join(root, 'ui-error')); i++) await wait(100)
+      if (existsSync(join(root, 'ui-error'))) assert.fail(readFileSync(join(root, 'ui-error'), 'utf8'))
+      assert.ok(existsSync(join(root, 'ui-done')), 'O reinício real não concluiu o teste da interface.')
+      console.log('Criação, renomeação, alternância, exclusão confirmada e seletor rápido verificados na interface.')
       console.log('Principal preservado, perfis isolados após reinício, pasta compartilhada e instância única.')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })().catch(error => { console.error(error); process.exitCode = 1 })
@@ -42,6 +48,7 @@ if (typeof electron === 'string') {
 async function run() {
   const { app, BrowserWindow, dialog, session } = electron
   const [root, mode] = process.argv.slice(process.argv.indexOf(__filename) + 1)
+  if (mode === 'ui') return require('./profile-management.cjs')(electron, root)
   const principal = join(root, 'principal')
   const folder = join(root, 'biblioteca')
   const { profileFromArgs, startProfile } = require('../dist-electron/electron/profiles')
@@ -57,6 +64,7 @@ async function run() {
     assert.throws(() => profileFromArgs(args))
   }
   const marker = profile.id
+  if (mode === 'check') assert.equal(marker, 'teste')
   await app.whenReady()
   const site = session.fromPartition(PARTITION)
   const origin = 'https://1500chan.org'

@@ -66,15 +66,24 @@ npm run dev
 
 ### Perfis locais
 
-O perfil **Principal** continua no diretório original. Feche o SapoDesk e use
-`npm run dev -- --profile=teste` para abrir ou criar um perfil independente.
-Com o build pronto, use `npm start -- --profile=teste`. Para voltar ao Principal,
-reinicie sem o argumento. Só um perfil fica ativo por vez.
+Em **Configurações → Perfis**, você pode criar, renomear, alternar e excluir
+perfis locais. Com dois ou mais perfis, o seletor ao lado dos ajustes rápidos
+mostra o perfil ativo e permite alternar. A troca fecha as janelas e reinicia o
+SapoDesk no perfil selecionado, que será lembrado na próxima inicialização.
 
-Cada perfil novo começa com os padrões do SapoDesk e recebe suas próprias sessões,
-preferências, abas, rascunhos, senhas de exclusão e Salvos. Cada perfil pode
-selecionar a mesma pasta física como `/b/ folder`, compartilhando somente os
-arquivos dessa pasta.
+O **Principal** conserva o diretório original e seus dados. Renomear preserva
+o identificador e o diretório de qualquer perfil. A exclusão exige confirmação
+e está disponível para perfis inativos, com o Principal sempre protegido.
+
+Cada perfil começa com as preferências padrão e Estadobolas desativadas.
+Sessão, abas, posições de leitura, rascunhos, senhas de exclusão e Salvos são
+independentes. Os perfis podem usar o mesmo diretório físico como `/b/ folder`.
+A exclusão de um perfil preserva essa pasta e os arquivos externos.
+
+Com o aplicativo fechado, `npm run dev -- --profile=teste` ou
+`npm start -- --profile=teste` seleciona ou cria um perfil pelo identificador.
+Use `--profile=principal` para abrir o Principal explicitamente. Sem argumento,
+o SapoDesk abre o último perfil utilizado.
 
 ## Tecnologias
 
