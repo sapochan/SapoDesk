@@ -128,6 +128,9 @@ export function createMediaAccess(fetch: Fetch, onVerification?: (url: URL, page
   }
 
   return {
+    clearCache() {
+      for (const [path, failure] of failed) if (failure !== 'verification') failed.delete(path)
+    },
     resetVerification() { verificationUntil = 0; failed.clear() },
     setStatus(url: URL, failure?: MediaFailure) {
       if (failure) record(url, failure)

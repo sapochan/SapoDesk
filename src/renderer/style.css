@@ -988,6 +988,7 @@ details summary { cursor: pointer; color: var(--accent); }
 .settings-group h2 { margin-bottom: 6px; }
 .setting-row { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-height: 29px; color: var(--secondary); }
 .profile-name, .profile-menu { overflow-wrap: anywhere; }
+.profile-management summary { cursor: pointer; overflow-wrap: anywhere; padding: 6px 0; }
 .profile-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .profile-form { margin-top: 6px; }
 .profile-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }

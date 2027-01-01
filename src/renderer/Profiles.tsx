@@ -42,7 +42,21 @@ export function useProfiles(flush: () => boolean, notify: (message: string) => v
     if (!result.ok) notify(result.error)
   }
 
-  return { list, error, busy, update, select }
+  async function resetBrowsingData() {
+    const reset = window.chan.resetBrowsingData
+    if (!reset) return
+    if (!flush()) {
+      setError('Não foi possível salvar as alterações do perfil atual.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const result = await request(reset)
+    setBusy(false)
+    if (!result.ok) setError(result.error)
+  }
+
+  return { list, error, busy, update, select, resetBrowsingData }
 }
 
 type Profiles = ReturnType<typeof useProfiles>
@@ -62,46 +76,55 @@ export function QuickProfiles({ state, settings }: { state: Profiles; settings: 
 }
 
 export function ProfileSettings({ state }: { state: Profiles }) {
-  const { list, error, busy, update, select } = state
+  const { list, error, busy, update, select, resetBrowsingData } = state
   const [editing, setEditing] = useState<LocalProfile>()
   const [name, setName] = useState('')
-  if (!list && !error) return null
+  const active = list?.profiles.find(profile => profile.id === list.active)
+  if (!list && !error && !window.chan.resetBrowsingData) return null
   return <section className="settings-group profile-settings" aria-label="Perfis">
     <h2>Perfis</h2>
-    {list?.profiles.map(profile => <div className="setting-row" key={profile.id}>
-      <span className="profile-name">{label(profile)} {profile.id === list.active && <small>· Ativo</small>}</span>
-      <div className="profile-actions">
-        {profile.id !== list.active && <button type="button" className="secondary" disabled={busy}
-          onClick={() => void select(profile.id)}>Alternar</button>}
-        <button type="button" className="ghost" disabled={busy} onClick={() => { setEditing(profile); setName(profile.name) }}>Renomear</button>
-        {profile.id !== principalProfile && <button type="button" className="ghost danger" disabled={busy || profile.id === list.active}
-          title={profile.id === list.active ? 'Alterne para outro perfil antes de excluir' : undefined}
-          onClick={() => void update(() => window.chan.removeProfile(profile.id))}>Excluir</button>}
-      </div>
-    </div>)}
-    {!!list?.archived?.length && <h3>Dados pessoais preservados</h3>}
-    {list?.archived?.map(profile => <div className="setting-row" key={profile.id}>
-      <span className="profile-name">{label(profile)}</span>
-      <button type="button" className="secondary" disabled={busy}
-        onClick={() => void update(() => window.chan.restoreProfile(profile.id))}>Restaurar perfil</button>
-    </div>)}
-    {list && <form className="setting-row profile-form" onSubmit={async event => {
-      event.preventDefault()
-      if (!name.trim() || busy) return
-      if (await update(() => editing ? window.chan.renameProfile(editing.id, name) : window.chan.createProfile(name))) {
-        setEditing(undefined)
-        setName('')
-      }
-    }}>
-      <label>{editing ? 'Renomear ' + label(editing) : 'Novo perfil'}
-        <input value={name} onChange={event => setName(event.target.value)} maxLength={profileNameLimit} required disabled={busy} />
-      </label>
-      <div className="profile-actions">
-        {editing && <button type="button" className="ghost" disabled={busy}
-          onClick={() => { setEditing(undefined); setName('') }}>Cancelar</button>}
-        <button className="secondary" disabled={busy || !name.trim()}>{editing ? 'Salvar nome' : 'Criar perfil'}</button>
-      </div>
-    </form>}
+    {window.chan.resetBrowsingData && <div className="setting-row">
+      <button type="button" className="secondary" disabled={busy} onClick={() => void resetBrowsingData()}>
+        Redefinir dados de navegação
+      </button>
+    </div>}
+    {list && <details className="profile-management">
+      <summary>Gerenciar perfis{active && ' · ' + label(active)}</summary>
+      {list.profiles.map(profile => <div className="setting-row" key={profile.id}>
+        <span className="profile-name">{label(profile)} {profile.id === list.active && <small>· Ativo</small>}</span>
+        <div className="profile-actions">
+          {profile.id !== list.active && <button type="button" className="secondary" disabled={busy}
+            onClick={() => void select(profile.id)}>Alternar</button>}
+          <button type="button" className="ghost" disabled={busy} onClick={() => { setEditing(profile); setName(profile.name) }}>Renomear</button>
+          {profile.id !== principalProfile && <button type="button" className="ghost danger" disabled={busy || profile.id === list.active}
+            title={profile.id === list.active ? 'Alterne para outro perfil antes de excluir' : undefined}
+            onClick={() => void update(() => window.chan.removeProfile(profile.id))}>Excluir</button>}
+        </div>
+      </div>)}
+      {!!list.archived?.length && <h3>Dados pessoais preservados</h3>}
+      {list.archived?.map(profile => <div className="setting-row" key={profile.id}>
+        <span className="profile-name">{label(profile)}</span>
+        <button type="button" className="secondary" disabled={busy}
+          onClick={() => void update(() => window.chan.restoreProfile(profile.id))}>Restaurar perfil</button>
+      </div>)}
+      <form className="setting-row profile-form" onSubmit={async event => {
+        event.preventDefault()
+        if (!name.trim() || busy) return
+        if (await update(() => editing ? window.chan.renameProfile(editing.id, name) : window.chan.createProfile(name))) {
+          setEditing(undefined)
+          setName('')
+        }
+      }}>
+        <label>{editing ? 'Renomear ' + label(editing) : 'Novo perfil'}
+          <input value={name} onChange={event => setName(event.target.value)} maxLength={profileNameLimit} required disabled={busy} />
+        </label>
+        <div className="profile-actions">
+          {editing && <button type="button" className="ghost" disabled={busy}
+            onClick={() => { setEditing(undefined); setName('') }}>Cancelar</button>}
+          <button className="secondary" disabled={busy || !name.trim()}>{editing ? 'Salvar nome' : 'Criar perfil'}</button>
+        </div>
+      </form>
+    </details>}
     {(error || list?.warning) && <p role="alert">{error || list?.warning}</p>}
   </section>
 }

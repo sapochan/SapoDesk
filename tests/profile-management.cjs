@@ -19,9 +19,16 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   let confirmRemoval = false
+  let confirmReset = false
+  let resetPrompts = 0
   dialog.showMessageBox = async (_window, options) => {
-    assert.equal(options.title, 'Excluir perfil')
     assert.equal(options.defaultId, 0)
+    if (options.title === 'Redefinir dados de navegação') {
+      assert.equal(options.cancelId, 0)
+      resetPrompts++
+      return { response: Number(confirmReset) }
+    }
+    assert.equal(options.title, 'Excluir perfil')
     assert.match(options.detail, /Meus posts.*senhas.*Salvos.*\/b\/ folder/)
     return { response: Number(confirmRemoval) }
   }
@@ -119,10 +126,13 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       assert.equal(mediaFiles.length, 2)
       return mediaFiles
     }
-    async function settings() {
+    async function settings(manage = true) {
       await js('document.querySelector(".quick-settings").click()')
       await click('.quick-popover button', 'Todas as configurações')
       await until('Boolean(document.querySelector(".profile-settings"))')
+      await until('Boolean(document.querySelector(".profile-management summary"))')
+      assert.equal(await js('document.querySelector(".profile-management").open'), false)
+      if (manage) await js('document.querySelector(".profile-management summary").click()')
     }
     async function enterName(value) {
       await js(`(() => {
@@ -253,7 +263,7 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       symlinkSync(folder, join(data, 'link-para-pasta-compartilhada'))
       assert.equal((await js(`chan.removeProfile(${JSON.stringify(active)})`)).ok, false)
       await settings()
-      await click('.profile-settings .setting-row:nth-of-type(2) button', 'Renomear')
+      await click('.profile-management .setting-row:nth-of-type(2) button', 'Renomear')
       await enterName('Renomeado')
       await click('.profile-form button', 'Salvar nome')
       await until(`Boolean(document.querySelector('.tabbar [aria-label="Perfis · Renomeado"]'))`)
@@ -311,6 +321,53 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       assert.deepEqual(await js("JSON.parse(localStorage.getItem('chan.v2.favorites'))"), [{ target: { board: 'b', threadId: 123 }, label: 'Favorito' }])
       assert.deepEqual(await js("JSON.parse(localStorage.getItem('chan.v2.hidden'))"), [{ target: { board: 'b', threadId: 124 }, label: 'Oculto' }])
       assert.deepEqual(readFileSync(join(data, 'anexos', 'fixture.bin')), media)
+      await checkCollection(active)
+
+      const browsing = {
+        favorites: [{ target: { board: 'b', threadId: 123 }, label: 'Favorito' }],
+        hidden: [{ target: { board: 'b', threadId: 124 }, label: 'Oculto' }],
+        drafts: JSON.parse(draft), positions: JSON.parse(positions), 'threaded-reading': true,
+        theme: 'yotsuba', 'board-pins': { order: ['b', 'pc'], unpinned: [] }, 'overboard-boards': ['b', 'pc'],
+        inbox: { bells: [], seen: ['b:123:124'], items: [{ kind: 'quote', title: 'Resposta', time: 1,
+          read: false, count: 1, source: { board: 'b', threadId: 123, postId: 124, excerpt: 'Notificação' } }] },
+      }
+      const keys = Object.keys(browsing)
+      const readBrowsing = () => js(`Object.fromEntries(${JSON.stringify(keys)}.map(key =>
+        [key, JSON.parse(localStorage.getItem('chan.v2.' + key))]))`)
+      await js(`for (const [key, value] of Object.entries(${JSON.stringify(browsing)})) {
+        localStorage.setItem('chan.v2.' + key, JSON.stringify(value))
+      }
+      sessionStorage.setItem('transitorio', 'corrompido')`)
+      await site.cookies.set({ url: cookie.url, name: cookie.name, value: 'sessao-autorizada' })
+      const authorized = await site.cookies.get(cookie)
+      assert.equal(authorized[0].session, true)
+      const sessionState = await js('chan.sessionState()')
+      const cacheClears = []
+      for (const [name, partition] of [['renderer', session.defaultSession], ['site', site]]) {
+        const clear = partition.clearCache.bind(partition)
+        partition.clearCache = async () => { cacheClears.push(name); await clear() }
+      }
+      await settings(false)
+      const reset = () => click('.profile-settings button', 'Redefinir dados de navegação')
+      await reset()
+      await until('!document.querySelector(".profile-settings button").disabled')
+      assert.equal(resetPrompts, 1)
+      assert.deepEqual(cacheClears, [])
+      assert.equal(await js("sessionStorage.getItem('transitorio')"), 'corrompido')
+      confirmReset = true
+      const reloaded = new Promise(resolve => window.webContents.once('did-finish-load', resolve))
+      await reset()
+      await reloaded
+      await until('Boolean(document.querySelector(".quick-settings"))')
+      assert.equal(resetPrompts, 2)
+      assert.deepEqual(cacheClears.sort(), ['renderer', 'site'])
+      assert.equal(await js("sessionStorage.getItem('transitorio')"), null)
+      assert.deepEqual(await site.cookies.get(cookie), authorized)
+      assert.deepEqual(await js('chan.sessionState()'), sessionState)
+      assert.equal((await js('chan.profiles()')).value.active, active)
+      assert.deepEqual(await readBrowsing(), browsing)
+      assert.deepEqual(readFileSync(join(data, 'anexos', 'fixture.bin')), media)
+      assert.equal(JSON.parse(readFileSync(join(base, 'pasta-midia.json'), 'utf8')), folder)
       await checkCollection(active)
       writeFileSync(join(root, 'ui-done'), '')
       clearTimeout(failure)

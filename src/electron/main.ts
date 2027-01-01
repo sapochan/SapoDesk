@@ -539,6 +539,29 @@ if (profile) void app.whenReady().then(async () => {
   }
   let managingProfile = false
   const preservedData = profileData(profile.base)
+  register('chan:reset-browsing-data', async () => {
+    const window = mainWindow
+    if (switchingProfile || managingProfile || !window) throw new Error('Aguarde a operação atual.')
+    managingProfile = true
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning', title: 'Redefinir dados de navegação',
+        message: 'Redefinir os dados de navegação deste perfil?',
+        detail: 'O aplicativo vai limpar os caches e recarregar a interface. Sua sessão no site e seus dados pessoais serão preservados.',
+        buttons: ['Cancelar', 'Redefinir dados de navegação'], defaultId: 0, cancelId: 0, noLink: true,
+      })
+      if (response !== 1) return
+      // A sessão oficial e os limites do servidor continuam ativos durante a recarga.
+      const caches = await Promise.allSettled([session.defaultSession.clearCache(), siteSession.clearCache()])
+      if (caches.some(result => result.status === 'rejected')) throw new Error('Não foi possível limpar todos os caches. Tente novamente.')
+      adapter.clearCache()
+      media.clearCache()
+      if (!window.isDestroyed()) {
+        await window.webContents.executeJavaScript('sessionStorage.clear()')
+        if (!window.isDestroyed()) window.webContents.reloadIgnoringCache()
+      }
+    } finally { managingProfile = false }
+  })
   register('chan:profiles', async () => profileList())
   register('chan:profile-create', async name => { profile.create(name); return profileList() })
   register('chan:profile-rename', async (id, name) => { profile.rename(id, name); return profileList() })

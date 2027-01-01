@@ -203,6 +203,7 @@ function parseJson(body: string): unknown {
 
 export function createAdapter(fetch: Fetch, onVerification?: VerificationListener) {
   let blockedUntil = 0
+  let cacheRevision = 0
   const catalogCache = new Map<string, { data: ReturnType<typeof parseCatalog>; etag: string }>()
   const threadCache = new Map<string, { thread: Thread; etag: string; completeHeaders: boolean }>()
   async function limited<T>(read: () => Promise<T>) {
@@ -295,6 +296,14 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     return result
   }
   return {
+    clearCache() {
+      cacheRevision++
+      catalogCache.clear()
+      threadCache.clear()
+      pages.clear()
+      pending.clear()
+      boardRetry.clear()
+    },
     async probePage(address: string) {
       const original = siteUrl(address)
       const result = await document(fetch, original, 'html', undefined, undefined, 15000, true)
@@ -333,11 +342,13 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       return { code: board, name: 'Adicionada manualmente' }
     },
     async catalog(board: string) {
+      const revision = cacheRevision
       const path = boardPath(board) + '/catalog.json'
       const cached = catalogCache.get(path)
       const result = await jsonDocument(board, path, cached?.etag)
       if (cached && result.unchanged) return cached.data
       const data = parseCatalog(parseJson(result.body), board)
+      if (revision !== cacheRevision) return data
       catalogCache.delete(path)
       if (result.etag) {
         catalogCache.set(path, { data, etag: result.etag })
@@ -382,6 +393,7 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       }
     },
     async thread(board: string, id: number) {
+      const revision = cacheRevision
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'
       const cached = threadCache.get(path)
       const result = await jsonDocument(board, path, cached?.etag)
@@ -396,6 +408,7 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       const thread = Object.keys(flags).length
         ? { ...source, op: decorate(source.op), replies: source.replies.map(decorate) }
         : source
+      if (revision !== cacheRevision) return thread
       threadCache.delete(path)
       if (result.etag) {
         const info = pages.get(address)

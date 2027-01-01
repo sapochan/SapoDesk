@@ -133,6 +133,7 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   restoreProfile(id: string): Promise<Result<ProfileList>>
   removeProfile(id: string): Promise<Result<ProfileList>>
   switchProfile(id: string): Promise<Result<void>>
+  resetBrowsingData?(): Promise<Result<void>>
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
   catalog(board: string): Promise<Result<ThreadSummary[]>>

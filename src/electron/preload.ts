@@ -71,6 +71,7 @@ const api: ChanClient = {
   restoreProfile: id => ipcRenderer.invoke('chan:profile-restore', id),
   removeProfile: id => ipcRenderer.invoke('chan:profile-remove', id),
   switchProfile: id => ipcRenderer.invoke('chan:profile-switch', id),
+  resetBrowsingData: () => ipcRenderer.invoke('chan:reset-browsing-data'),
   editorCopyImage: url => copyImage(url),
   hasEditorDrop: () => editorDrop.length>0,
   editorOpenDrop: (tab,gif) => {

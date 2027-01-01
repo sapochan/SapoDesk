@@ -125,8 +125,22 @@ test('respeita Retry-After em todas as leituras após limite do servidor', async
     return new Response('', { status: 429, headers: { 'Retry-After': '90' } })
   })
   await assert.rejects(adapter.catalog('pc'), error => error.retryAfterMs === 90000)
+  adapter.clearCache()
   await assert.rejects(adapter.thread('pc', 100), error => error.retryAfterMs > 88000)
   assert.equal(requests, 1)
+})
+
+test('redefinição descarta o ETag local do catálogo', async () => {
+  const validators = []
+  const adapter = createAdapter(async (_url, init) => {
+    validators.push(new Headers(init.headers).get('If-None-Match'))
+    return Response.json(catalog, { headers: { ETag: '"catalogo"' } })
+  })
+  await adapter.catalog('pc')
+  await adapter.catalog('pc')
+  adapter.clearCache()
+  await adapter.catalog('pc')
+  assert.deepEqual(validators, [null, '"catalogo"', null])
 })
 
 test('conserva formatação nativa sem transportar HTML ou atributos ativos', () => {
@@ -279,6 +293,8 @@ test('classifica redirecionamento manual para /404.html e HTML sem aspas como ve
     return new Response(null, { status: 302, headers: { Location: 'http://1500chan.org/404.html' } })
   }, blocked => reported.push(blocked.pathname))
   assert.equal((await media.get(first, AbortSignal.timeout(1000))).status, 428)
+  media.clearCache()
+  assert.equal(media.status(first.href), 'verification')
   assert.equal((await media.get(second, AbortSignal.timeout(1000))).status, 428)
   assert.equal(networkCalls, 2)
   assert.deepEqual(reported, ['/b/thumb/111.jpg', '/b/thumb/222.jpg'])

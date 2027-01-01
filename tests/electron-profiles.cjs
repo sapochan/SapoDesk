@@ -36,6 +36,7 @@ if (typeof electron === 'string') {
       assert.ok(existsSync(join(root, 'ui-done')), 'O reinício real não concluiu o teste da interface.')
       console.log('Criação, renomeação, alternância, exclusão confirmada e restauração dos dados pessoais verificadas na interface.')
       console.log('Principal protegido, perfis isolados, acervo compartilhado e Máscara de Ferro com envio manual.')
+      console.log('Redefinição com confirmação, sessão autorizada e acervo sintético preservados.')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })().catch(error => { console.error(error); process.exitCode = 1 })
 } else {
