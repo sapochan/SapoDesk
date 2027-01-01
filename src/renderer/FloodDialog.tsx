@@ -19,6 +19,5 @@ export function FloodDialog({ detail, dismiss }: { detail: string; dismiss: () =
     </header>
     <img src={image} alt="" width={220} />
     {message && <p>{message}</p>}
-    <p>O site recusou a publicação. Seu rascunho foi mantido.</p>
   </dialog>
 }

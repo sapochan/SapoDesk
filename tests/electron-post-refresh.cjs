@@ -207,6 +207,7 @@ async function runFlood() {
     assert.match(await js("getComputedStyle(document.querySelector('.flood-dialog')).backgroundColor"), /^color\(srgb /)
     assert.equal(await js("document.querySelector('.flood-dialog img').getBoundingClientRect().width"), 220)
     assert.match(await js("document.querySelector('.flood-dialog').innerText"), /Aguarde 30 segundos & tente novamente\./)
+    assert.equal(await js("document.querySelectorAll('.flood-dialog > p').length"), 1)
     assert.equal(await js("document.querySelector('.flood-dialog').innerText.includes('alert(1)')"), false)
     assert.equal(await js("!![...document.querySelectorAll('.composer-inline, .app-toast-stack')].find(node => /Não Floode|30 segundos/.test(node.textContent))"), false)
     assert.equal(official.isDestroyed(), true)
