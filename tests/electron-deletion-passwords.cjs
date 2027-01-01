@@ -32,20 +32,25 @@ async function run() {
   const [mode, profile] = process.argv.slice(-2)
   app.setName('SapoDesk Password Test')
   app.setPath('userData', profile)
+  app.on('window-all-closed', () => {})
   await app.whenReady()
   const origin = 'https://1500chan.org'
   const draft = { ...emptyDraft, body: 'Publicação sintética' }
+  const attachment = { id: 'synthetic', original: 'amostra.txt', mime: 'text/plain', size: 8 }
+  const attachmentPath = join(profile, 'amostra.txt')
+  writeFileSync(attachmentPath, 'simulado')
   const cases = [
-    { target: { board: 'pc' }, id: 50, staged: 'senha-inicial', edited: 'senha-editada', kind: 'thread' },
-    { target: { board: 'pc', threadId: 50 }, id: 51, staged: 'senha-resposta', kind: 'attachments' },
-    { target: { board: 'b' }, id: 50, staged: 'senha-outra-board', kind: 'thread' },
-    { target: { board: 'b', threadId: 50 }, id: 53, staged: '', kind: 'post' },
+    { target: { board: 'pc' }, id: 50, staged: 'senha-inicial', edited: 'senha-editada', kind: 'thread', resetAjax: true },
+    { target: { board: 'pc', threadId: 50 }, id: 51, staged: 'senha-resposta', kind: 'attachments', file: true, enabled: true },
+    { target: { board: 'b' }, id: 50, staged: 'senha-outra-board', kind: 'thread', flag: 'sp', file: true, resetAjax: true },
+    { target: { board: 'b', threadId: 50 }, id: 53, staged: '', kind: 'post', noControl: true },
   ]
   const legacy = { board: 'pc', threadId: 50, postId: 52, kind: 'post' }
   const oldPassword = 'senha-legada'
   const digest = password => createHash('sha256').update(password).digest('hex')
   const historyPath = join(profile, 'synthetic-history.json')
   const isolated = session.fromPartition('mock')
+  await isolated.cookies.set({ url: origin, name: 'synthetic_flags', value: 'restore' })
   let active, window, finish
   const sentPasswords = []
   const posting = createPosting(profile, async () => assert.fail('Consulta inesperada'), (url, hidden) => {
@@ -53,7 +58,10 @@ async function run() {
       session: isolated, preload: join(__dirname, '../dist-electron/electron/posting-preload.js'),
     } })
     return { window, loaded: window.loadURL(url) }
-  }, async () => assert.fail('Anexo inesperado'), event => {
+  }, async id => {
+    assert.equal(id, attachment.id)
+    return { info: attachment, path: attachmentPath }
+  }, event => {
     if (event.state === 'confirmed') finish(event)
   })
   assert.ok(posting.encryption(), 'O teste requer um chaveiro seguro desbloqueado')
@@ -68,7 +76,15 @@ async function run() {
   await isolated.protocol.handle('https', async request => {
     const item = active
     if (request.method === 'POST') {
+      assert.match(request.headers.get('content-type'), /^multipart\/form-data; boundary=/)
       const fields = await request.formData()
+      assert.deepEqual(fields.getAll('no_country'), item.enabled ? [] : ['on'])
+      assert.deepEqual(fields.getAll('user_flag'), item.flag ? [item.flag] : [])
+      assert.equal(fields.get('body'), draft.body)
+      assert.equal(fields.get('board'), item.target.board)
+      assert.equal(fields.get('thread'), String(item.target.threadId ?? ''))
+      assert.equal(fields.get('file').name, item.file ? attachment.original : '')
+      assert.equal(await fields.get('file').text(), item.file ? 'simulado' : '')
       sentPasswords.push(fields.get('password'))
       const thread = item.target.threadId ?? item.id
       return Response.json({ id: item.id, redirect: '/' + item.target.board + '/res/' + thread + '.html#' + item.id })
@@ -76,15 +92,28 @@ async function run() {
     return new Response(`<form name="post" action="/post.php" method="post">
       <input name="board" type="hidden" value="${item.target.board}">
       <input name="thread" type="hidden" value="${item.target.threadId ?? ''}">
-      <textarea name="body"></textarea><input name="no_country" type="checkbox"><input name="password" type="password" maxlength="18">
+      <textarea name="body"></textarea>
+      ${item.noControl ? '' : '<input name="no_country" type="checkbox" value="1" checked>'}
+      <select name="user_flag"><option value="">Padrão</option><option value="sp" selected>São Paulo</option></select>
+      <input name="file" type="file"><input name="password" type="password" maxlength="18">
       <button name="post" type="submit">Enviar</button>
       </form><script>
       const handlers = {}
       window.jQuery = () => ({ on(name, handler) { handlers[name.split('.')[0]] = handler } })
       document.forms.post.addEventListener('submit', async event => {
         event.preventDefault()
+        // Simula preferências do chan reaplicadas por scripts após preparar a janela.
+        if (document.cookie.includes('synthetic_flags=restore')) {
+          const country = event.target.elements.no_country
+          if (country) country.checked = ${!!item.enabled}
+          event.target.elements.user_flag.value = 'sp'
+        }
         const xhr = {}
         const settings = { type: 'POST', url: '/post.php', data: new FormData(event.target) }
+        if (${!!item.resetAjax}) {
+          settings.data.delete('no_country')
+          settings.data.append('user_flag', 'sp')
+        }
         handlers.ajaxSend(null, xhr, settings)
         const response = await fetch(settings.url, { method: 'POST', body: settings.data })
         handlers.ajax_after_post(null, await response.json())
@@ -97,14 +126,15 @@ async function run() {
     const history = []
     for (const item of cases) {
       active = item
+      const submitted = { ...draft, noCountry: !item.enabled, flag: item.flag ?? '', files: item.file ? [attachment] : [] }
       const confirmed = new Promise(resolve => { finish = resolve })
       if (item.edited) {
-        await posting.review(item.target, draft, item.staged, true)
+        await posting.review(item.target, submitted, item.staged, true)
         await window.webContents.executeJavaScript(`
           document.forms.post.elements.password.value = ${JSON.stringify(item.edited)}
           document.forms.post.requestSubmit()
         `)
-      } else await posting.review(item.target, draft, item.staged, false, true)
+      } else await posting.review(item.target, submitted, item.staged, false, true)
       const event = await confirmed
       assert.equal(event.passwordSaved, true)
       const sent = sentPasswords.at(-1)
@@ -116,6 +146,7 @@ async function run() {
       assert.equal(readFileSync(path).includes(sentPasswords.at(-1)), false)
     }
     writeFileSync(historyPath, JSON.stringify({ history: [...history, legacy], generatedDigest: digest(sentPasswords.at(-1)) }))
+    console.log('Multipart interceptado com Estadobolas ligadas e desligadas, com e sem anexos.')
     return
   }
 

@@ -43,20 +43,26 @@ export function confirmation(target: PostingTarget, data: unknown, excerpt: stri
   return { board: target.board, threadId, postId: id, created: target.threadId === undefined, date: Date.now(), excerpt }
 }
 
-// Executada na janela do formulário oficial. O vanilla usa new FormData(form):
-// no_country marcado envia o valor nativo (normalmente "on") e suprime a bandeira.
-export function preparePostFlags(form: HTMLFormElement, draft: Pick<Draft, 'flag' | 'noCountry'>) {
-  const country = form.elements.namedItem('no_country')
-  if (country) {
-    if (!(country instanceof HTMLInputElement) || country.type !== 'checkbox' || country.matches(':disabled')) return false
-    country.checked = draft.noCountry !== false
-  } else if (draft.noCountry !== undefined) return false
-  const flag = [...form.querySelectorAll('select')].find(control => /flag|estadobola/i.test(control.name))
-  if (flag && !flag.matches(':disabled')) {
-    flag.value = draft.flag
-    if (flag.value !== draft.flag) return false
-  } else if (draft.flag) return false
-  return true
+// Executada na janela oficial, para a revisão refletir a escolha do rascunho.
+function preparePostFlags(form: HTMLFormElement, draft: Pick<Draft, 'flag' | 'noCountry'>) {
+  const country = form.querySelector<HTMLInputElement>('input[type=checkbox][name=no_country]:not(:disabled)')
+  if (country) country.checked = draft.noCountry !== false
+  const flag = form.querySelector<HTMLSelectElement>('select[name]:not(:disabled):is([name*="flag" i], [name*="estadobola" i])')
+  if (flag) flag.value = draft.flag
+  const valid = (draft.noCountry !== false || !!country)
+    && (!draft.flag || (flag?.value === draft.flag && !flag.selectedOptions[0]?.matches(':disabled')))
+  return { valid, country, flag }
+}
+
+// A serialização pode ocorrer depois de scripts da página modificarem o formulário.
+function writePostFlags(data: FormData, draft: Pick<Draft, 'flag' | 'noCountry'>, flagName: string) {
+  if (draft.noCountry === false) data.delete('no_country')
+  else data.set('no_country', 'on')
+  data.delete('user_flag')
+  if (flagName) {
+    if (draft.flag) data.set(flagName, draft.flag)
+    else data.delete(flagName)
+  }
 }
 
 interface Review {
@@ -235,6 +241,19 @@ export function createPosting(dataPath: string,
               return true
             }
             const prepareFlags = ${preparePostFlags.toString()}
+            const writeFlags = ${writePostFlags.toString()}
+            const flags = prepareFlags(form, p.draft)
+            const privacy = { noCountry: p.draft.noCountry, flag: p.draft.flag }
+            // A revisão pode receber uma escolha manual. Eventos gerados por
+            // scripts e preferências restauradas pelo site não mudam a escolha.
+            flags.country?.addEventListener('change', event => {
+              if (event.isTrusted) privacy.noCountry = flags.country.checked
+            })
+            flags.flag?.addEventListener('change', event => {
+              if (event.isTrusted) privacy.flag = flags.flag.value
+            })
+            const flagName = flags.flag?.name ?? ''
+            const applyPrivacy = data => writeFlags(data, privacy, flagName)
             const modeControl = ['sage', 'nonoko', 'noko'].includes(p.draft.email) ? form.elements.namedItem(p.draft.email) : null
             const modes = ['sage', 'nonoko', 'noko']
             for (const mode of modes) {
@@ -244,7 +263,7 @@ export function createPosting(dataPath: string,
             const modeApplied = modeControl?.type === 'checkbox'
               ? set('email', '') && set(p.draft.email, true) : set('email', p.draft.email)
             if (!set('body', p.draft.body) || !set('subject', p.draft.subject) || !modeApplied
-                || !prepareFlags(form, p.draft)
+                || !flags.valid
                 || !set('spoiler', p.draft.spoiler) || !set('embed', p.draft.embed) || !set('password', p.draft.password)) return 'campos'
             if (p.files.length) {
               const transfers = p.files.map(file => new File([Uint8Array.from(atob(file.data), ch => ch.charCodeAt(0))], file.name, { type: file.mime }))
@@ -265,6 +284,7 @@ export function createPosting(dataPath: string,
               } else return 'anexos'
             }
             form.addEventListener('formdata', ({ formData }) => {
+              applyPrivacy(formData)
               if (p.generatedPassword && formData.get('password') === '') {
                 formData.set('password', p.generatedPassword)
               }
@@ -278,6 +298,7 @@ export function createPosting(dataPath: string,
                 if (!isPost(settings) || !(settings.data instanceof FormData)
                     || settings.data.get('board') !== p.board
                     || (settings.data.get('thread') || '') !== p.thread) return
+                applyPrivacy(settings.data)
                 submitted = {
                   xhr, body: String(settings.data.get('body') ?? '').slice(0, 200),
                   password: settings.data.get('password'),

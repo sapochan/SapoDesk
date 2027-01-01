@@ -886,7 +886,8 @@ test('estadobola vem apenas do cabeçalho nativo e mantém caixa da URL, entidad
   const {mediaUrl} = require('../dist-electron/electron/media-origin')
   const intro = (id, img) => '<p class="intro"><label for="delete_'+id+'"><span class="name">Anônimo</span> '+img+'</label></p>'
   const flag = '<img class="flag" src="/static/bolas/9.PNG" style="width:auto;height:auto;vertical-align: top;" alt="Goi&#x00E1;s" title="Goi&#x00E1;s">'
-  const html = intro(100, '') + intro(101,flag) + '<div class="body">'+flag+'</div>' +
+  const html = '<div class="post op" id="op_100">' + intro(100, '') + '<div class="body">'+intro(100,flag)+'</div></div>' +
+    '<div class="post reply" id="reply_101">' + intro(100,flag) + intro(101,flag) + '</div>' +
     intro(102,flag.replace('flag','avatar')) + intro(103,flag.replace('/static/', 'https://example.org/static/')) +
     intro(104,flag.replace('style=', 'width="17" height="18" style=')) + intro(105,flag.replace('9.PNG','9.svg'))
   const flags = parsePostFlags(html)

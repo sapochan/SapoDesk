@@ -28,6 +28,7 @@ const titles = ['Teste de referências', 'Fotografia noturna', 'Trilhas e mapas'
   'Clube de leitura', 'Avisos da board', 'Ilustração digital', 'Arquivo de testes']
 const link = id => '<a href="/teste/res/6994.html#'+id+'">&gt;&gt;'+id+'</a>'
 let removed = false, locked = false, deny = true, unavailable = false, fail = true, file = 0
+let countryAvailable = flags
 let pages = 0
 const reads = [], sends = []
 const rows = new Map()
@@ -87,7 +88,7 @@ respond('thread',async (code,id)=>{
   return ok(thread)
 })
 respond('form-options',target=>target.threadId===15000 && deny ? error('Publicação não permitida.') :
-  ok({noCountry:flags ? {checked:!!target.threadId} : undefined,subject:target.threadId!==6994,email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
+  ok({noCountry:countryAvailable ? {checked:!!target.threadId} : undefined,subject:target.threadId!==6994,email:['sage'],files:4,formats:['png'],flags:[],embed:true,spoiler:true,password:false}))
 respond('choose-attachments',()=>ok([{id:String(++file),original:'imagem-'+file+'.png',size:2048,mime:'image/png'}]))
 respond('publish',(target,draft)=>{ sends.push({target,draft});return ok() })
 
@@ -228,7 +229,8 @@ app.whenReady().then(async()=>{
   }
   if (flags) {
     await reset(1250,800)
-    return require('./estadobolas.cjs')({js,wc,click,type,act,until,sends,board})
+    const setCountryAvailable = value => { countryAvailable = value }
+    return require('./estadobolas.cjs')({js,wc,click,type,act,until,sends,board,setCountryAvailable})
   }
   if (spacing) return require('./board-spacing.cjs')({js,click,key,align,reset,shot,act,until,before,out,rows,respond,ok})
   if (review) return require('./board-review.cjs')({js,wc,click,key,type,align,reset,shot,act,thread,count,until,minimize,previous,out})

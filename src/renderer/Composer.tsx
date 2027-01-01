@@ -46,13 +46,16 @@ const defaults: Settings = {
 function useDraftStore() {
   const storage = useDeferredMap<Draft | undefined>('drafts')
   const [store] = useState(() => {
-    // Uma escolha antiga não autoriza o próximo envio após reiniciar.
+    const enabled = (draft: Draft) => draft.noCountry === false || !!draft.flag
+    const withoutFlags = (draft: Draft): Draft => ({ ...draft, noCountry: true, flag: '' })
+    // Remover autorizações antigas. As próximas escolhas ficam só em memória.
     for (const [key, value] of Object.entries(storage.values)) {
-      if (value && (value.noCountry === false || value.flag)) storage.save(key, { ...value, noCountry: true, flag: '' })
+      if (value && enabled(value)) storage.save(key, withoutFlags(value))
     }
+    const temporary = new Map<string, Draft>()
     const listeners = new Map<string, Set<() => void>>()
     return {
-      get: (key: string) => storage.values[key] ?? emptyDraft,
+      get: (key: string) => temporary.get(key) ?? storage.values[key] ?? emptyDraft,
       subscribe(key: string, notify: () => void) {
         const group = listeners.get(key) ?? new Set()
         listeners.set(key, group)
@@ -63,6 +66,11 @@ function useDraftStore() {
         }
       },
       save(key: string, value?: Draft) {
+        temporary.delete(key)
+        if (value && enabled(value)) {
+          temporary.set(key, value)
+          value = withoutFlags(value)
+        }
         storage.save(key, value)
         listeners.get(key)?.forEach(notify => notify())
       },
@@ -191,7 +199,15 @@ export function useComposer(animateGif=true) {
     checkedOptions.current.add(key)
     try {
       const result = await request(() => window.chan.formOptions(target, force))
-      if (result.ok) setOptions(value => ({ ...value, [key]: result.value }))
+      if (result.ok) {
+        setOptions(value => ({ ...value, [key]: result.value }))
+        const draft = drafts.get(key)
+        const noCountry = result.value.noCountry ? draft.noCountry : true
+        const flag = result.value.flags.some(option => option.value === draft.flag) ? draft.flag : ''
+        if ((draft.noCountry === false && noCountry) || flag !== draft.flag) {
+          drafts.save(key, { ...draft, noCountry, flag })
+        }
+      }
       setOptionErrors(value => {
         const error = result.ok ? '' : result.error
         return (value[key] ?? '') === error ? value : { ...value, [key]: error }

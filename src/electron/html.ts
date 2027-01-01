@@ -39,10 +39,21 @@ export function parsePostFlags(html: string | Tree.Document, ids?: Set<number>):
   const has = (element: Tree.Element, name: string) => attribute(element, 'class')?.split(/\s+/).includes(name)
   for (const node of walk(typeof html === 'string' ? parse(html) : html)) {
     if (!('tagName' in node) || node.tagName !== 'p' || !has(node, 'intro')) continue
+    let owner: number | undefined
+    let inBody = false
+    for (let parent = node.parentNode; parent && 'tagName' in parent; parent = parent.parentNode) {
+      if (has(parent, 'body')) {
+        inBody = true
+        break
+      }
+      const match = /^(?:reply|op)_(\d+)$/.exec(attribute(parent, 'id') ?? '')
+      if (match) owner ??= Number(match[1])
+    }
+    if (inBody) continue
     for (const label of node.childNodes) {
       if (!('tagName' in label) || label.tagName !== 'label') continue
       const id = Number(/^delete_(\d+)$/.exec(attribute(label, 'for') ?? '')?.[1])
-      if (!Number.isSafeInteger(id) || id < 1) continue
+      if (!Number.isSafeInteger(id) || id < 1 || (owner !== undefined && owner !== id)) continue
       ids?.add(id)
       for (const img of label.childNodes) {
         if (!('tagName' in img) || img.tagName !== 'img' || !has(img, 'flag')) continue
