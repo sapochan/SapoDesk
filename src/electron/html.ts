@@ -14,6 +14,8 @@ function* walk(node: Tree.Node): Generator<Tree.Node> {
   }
 }
 
+const messageBlocks = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'pre', 'section'])
+
 function textOf(node: Tree.Node): string {
   let text = ''
   for (const child of walk(node)) {
@@ -25,6 +27,22 @@ function textOf(node: Tree.Node): string {
 
 export function plainText(value: string): string {
   return textOf(parseFragment(value))
+}
+
+export function serverMessage(value: string): string {
+  const lines: string[] = []
+  function read(node: Tree.Node) {
+    if ('value' in node) lines.push(node.value)
+    const tag = 'tagName' in node ? node.tagName : ''
+    if (ignoredTags.has(tag)) return
+    const block = messageBlocks.has(tag)
+    if (block || tag === 'br') lines.push('\n')
+    if ('childNodes' in node) node.childNodes.forEach(read)
+    if (block) lines.push('\n')
+  }
+  read(parseFragment(value))
+  return lines.join('').replace(/[^\S\n]+/g, ' ')
+    .split('\n').map(line => line.trim()).filter(Boolean).join('\n')
 }
 
 function attribute(node: Tree.Element, name: string): string | undefined {

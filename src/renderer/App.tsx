@@ -16,6 +16,7 @@ import { EventThumb, NotificationBell, Notifications } from './Notifications'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DeleteDialog } from './DeleteDialog'
+import { FloodDialog } from './FloodDialog'
 import type { DeletionTarget, PersonalPost, PostingEvent } from '../shared/composer'
 import { ComposerContext, ComposerPair, ComposerSettings, AuxiliaryComposer, useComposer, type AttachSource } from './Composer'
 import { MediaLibrary } from './MediaLibrary'
@@ -146,6 +147,7 @@ export function App() {
   const [mediaRevision, setMediaRevision] = useState(0)
   const [errorRetry, setErrorRetry] = useState(0)
   const [notice, setNoticeState] = useState<{ message: string; id?: number }>()
+  const [floodNotices, setFloodNotices] = useState<{ id: number; detail: string }[]>([])
   const noticeSequence = useRef(0)
   const setNotice = useCallback((message: string) => {
     setNoticeState(message ? { message } : undefined)
@@ -447,6 +449,9 @@ export function App() {
       if (event.passwordInMemory) message += ' Senha de exclusão disponível até fechar o aplicativo ou trocar de perfil.'
       else if (event.passwordSaved === false) message += ' A senha de exclusão não pôde ser guardada.'
       transientNotice(message)
+    } else if (event.state === 'flood') {
+      const id = ++noticeSequence.current
+      setFloodNotices(current => [...current, { id, detail: event.detail }])
     } else if (event.state === 'uncertain' || event.state === 'error') setNotice(event.message)
   }
 
@@ -1153,6 +1158,8 @@ export function App() {
         </header>
 
         {createPortal(<>
+          {!!floodNotices.length && <FloodDialog key={floodNotices[0].id} detail={floodNotices[0].detail}
+            dismiss={() => setFloodNotices(current => current.slice(1))} />}
           <div className="app-toast-stack" aria-label="Avisos do aplicativo">
             <InternetImports />
             {draftError && <Toast label="Rascunho pendente" actions={

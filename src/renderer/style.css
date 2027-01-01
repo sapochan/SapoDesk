@@ -1012,10 +1012,10 @@ details summary { cursor: pointer; color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) { .repeating-number { animation: none; } }
 
-.media-viewer, .delete-dialog { color: var(--text); background: var(--elevated); border: 1px solid var(--ui-line, #58606e); border-radius: 7px; }
+.media-viewer, .delete-dialog, .flood-dialog { color: var(--text); background: var(--elevated); border: 1px solid var(--ui-line, #58606e); border-radius: 7px; }
 .media-viewer { width: min(1100px, calc(100vw - 24px)); height: min(820px, calc(100vh - 24px)); padding: 0; overflow: hidden; }
 .media-viewer[open] { display: flex; flex-direction: column; }
-.media-viewer::backdrop, .delete-dialog::backdrop { background: #0b0e14cf; }
+.media-viewer::backdrop, .delete-dialog::backdrop, .flood-dialog::backdrop { background: #0b0e14cf; }
 .media-viewer header, .media-viewer footer { padding: 6px 10px; display: flex; align-items: center; gap: 5px; }
 .media-viewer footer { justify-content: flex-end; }
 .viewer-title { min-width: 0; flex: 1; overflow-wrap: anywhere; }
@@ -1028,6 +1028,11 @@ details summary { cursor: pointer; color: var(--accent); }
 .delete-dialog p { margin: 8px 0; }
 .delete-dialog label { display: grid; gap: 4px; }
 .delete-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.flood-dialog { width: min(420px, 90vw); padding: 16px; }
+.flood-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.flood-dialog h2 { margin: 0; }
+.flood-dialog img { display: block; width: 220px; max-width: 100%; height: auto; margin: 12px auto; }
+.flood-dialog p { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .destructive { color: #250e08; background: #f0a79a; font-weight: 700; }
 .destructive:hover:not(:disabled) { background: #f7c4bb; }
 

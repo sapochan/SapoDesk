@@ -5,6 +5,7 @@ import { deletionPasswords } from './deletion-passwords'
 import { extension, submissionMedia, validFilename, type Draft, type DraftFile, type FormOptions, type PersonalPost, type PostingEvent, type PostingTarget } from '../shared/composer'
 import { boardCode, officialPage, postNumber, siteUrl } from '../shared/site'
 import { retryAfter } from './adapter'
+import { serverMessage } from './html'
 import type { FlagDiagnostics } from './posting-diagnostics'
 
 export { parseFormOptions } from './form-options'
@@ -122,24 +123,29 @@ export function createPosting(dataPath: string,
       siteUrl(window.webContents.getURL())
       const result = await window.webContents.executeJavaScript(`(() => {
         const root = document.documentElement
-        const explicitError = location.pathname === '/post.php' && /^(erro|error)$/i.test(document.querySelector('h1')?.textContent.trim() ?? '')
-          ? true : false
-        return [root.getAttribute(${JSON.stringify('data-' + token)}), root.getAttribute(${JSON.stringify('data-progress-' + token)}), explicitError]
+        const heading = document.querySelector('h1')?.textContent.trim() ?? ''
+        const errorPage = location.pathname === '/post.php' && /^(erro|error|n[ãa]o floode)[!.]?$/i.test(heading)
+          ? document.body.innerHTML : null
+        return [root.getAttribute(${JSON.stringify('data-' + token)}), root.getAttribute(${JSON.stringify('data-progress-' + token)}), errorPage]
       })()`)
+      if (review.uncertain || window.isDestroyed()) return
       if (result?.[1] !== null && /^\d{1,3}$/.test(result?.[1] ?? '')) {
         notify({ target, state: 'progress', percent: Math.min(100, Number(result[1])) })
       }
-      if (result?.[2] && !result?.[0]) {
-        review.uncertain = true
-        emit(review, 'error', 'O servidor recusou a publicação. Confira o formulário oficial.')
-        return
-      }
-      if (result?.[0]) {
-        const value = JSON.parse(result[0])
+      if (result?.[0] || result?.[2]) {
+        const value = result[0] ? JSON.parse(result[0]) : { error: result[2] }
         if (typeof value.error === 'string') {
           if (value.status === 429) availableAt = Date.now() + Math.max(60000, retryAfter(typeof value.retryAfter === 'string' ? value.retryAfter : null))
+          const detail = serverMessage(value.error)
+          if (/\bn[ãa]o (?:floode|fa[çc]a flood)\b|\bflood (?:detect(?:ed|ado)|prevention)\b|^flood[.!:]?(?:\n|$)/im.test(detail)) {
+            clearInterval(review.timer)
+            reviews.delete(window.webContents.id)
+            window.destroy()
+            notify({ target, state: 'flood', detail: detail.slice(0, 600) })
+            return
+          }
           review.uncertain = true
-          emit(review, 'error', value.error.slice(0, 600))
+          emit(review, 'error', detail.slice(0, 600) || 'O servidor recusou a publicação. Confira o formulário oficial.')
           return
         }
       }
@@ -373,7 +379,8 @@ export function createPosting(dataPath: string,
                 if (typeof xhr.responseJSON?.error === 'string') {
                   const password = (submitted?.xhr === xhr && submitted.password) || p.draft.password
                   const error = password ? xhr.responseJSON.error.split(password).join('•••') : xhr.responseJSON.error
-                  document.documentElement.setAttribute('data-' + p.token, JSON.stringify({ error }))
+                  document.documentElement.setAttribute('data-' + p.token,
+                    JSON.stringify({ error, status: xhr.status, retryAfter: xhr.getResponseHeader('Retry-After') }))
                 }
                 else if (xhr.status === 429) document.documentElement.setAttribute('data-' + p.token,
                   JSON.stringify({ status: 429, retryAfter: xhr.getResponseHeader('Retry-After'), error: 'O site limitou as requisições. Aguarde antes de tentar novamente.' }))

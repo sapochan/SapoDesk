@@ -4,6 +4,8 @@
 
 Ajustes na montagem, nos efeitos e nas miniaturas de quadros PNG. O envio foi simulado em perfil temporário. [Transparência de PNG](../04.2-ajustes-funcionais.md#transparência-de-png--042-em-aceite).
 
+**01/01/2027 · 04.2 em aceite.** Rejeições por flood aparecem em diálogo nativo e preservam o rascunho. A validação usou respostas simuladas com rede externa bloqueada. [Aviso nativo de flood](../04.2-ajustes-funcionais.md#aviso-nativo-de-flood--042-em-aceite).
+
 ## Legenda de evidência
 
 - **I** — implementação presente em código anexado ou relatada explicitamente pelo executor. Qualificar a origem; não implica teste funcional.
