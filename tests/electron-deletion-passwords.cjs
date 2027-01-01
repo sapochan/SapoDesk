@@ -11,7 +11,7 @@ if (typeof electron === 'string') {
   const profile = mkdtempSync(join(tmpdir(), 'sapo-senhas-'))
   try {
     for (const mode of ['publish', 'restart']) {
-      execFileSync(electron, ['--headless', '--ozone-platform=headless', '--password-store=gnome-libsecret',
+      execFileSync(electron, ['--headless', '--ozone-platform=headless', '--ozone-override-screen-size=1440,900', '--password-store=gnome-libsecret',
         __filename, mode, profile], { stdio: 'inherit', timeout: 20000 })
     }
   } finally { rmSync(profile, { recursive: true, force: true }) }
@@ -43,6 +43,8 @@ async function run() {
     { target: { board: 'pc' }, id: 50, staged: 'senha-inicial', edited: 'senha-editada', kind: 'thread', resetAjax: true },
     { target: { board: 'pc', threadId: 50 }, id: 51, staged: 'senha-resposta', kind: 'attachments', file: true, enabled: true },
     { target: { board: 'b' }, id: 50, staged: 'senha-outra-board', kind: 'thread', flag: 'sp', file: true, resetAjax: true },
+    { target: { board: 'b', threadId: 50 }, id: 54, staged: 'senha-rapida', kind: 'post', quick: true },
+    { target: { board: 'b', threadId: 50 }, id: 55, staged: 'senha-rapida-ativa', kind: 'post', quick: true, enabled: true },
     { target: { board: 'b', threadId: 50 }, id: 53, staged: '', kind: 'post', noControl: true },
   ]
   const legacy = { board: 'pc', threadId: 50, postId: 52, kind: 'post' }
@@ -57,6 +59,7 @@ async function run() {
     window = new BrowserWindow({ show: !hidden, webPreferences: {
       session: isolated, preload: join(__dirname, '../dist-electron/electron/posting-preload.js'),
     } })
+    window.setContentSize(1000, 720)
     return { window, loaded: window.loadURL(url) }
   }, async id => {
     assert.equal(id, attachment.id)
@@ -100,7 +103,7 @@ async function run() {
       </form><script>
       const handlers = {}
       window.jQuery = () => ({ on(name, handler) { handlers[name.split('.')[0]] = handler } })
-      document.forms.post.addEventListener('submit', async event => {
+      document.addEventListener('submit', async event => {
         event.preventDefault()
         // Simula preferências do chan reaplicadas por scripts após preparar a janela.
         if (document.cookie.includes('synthetic_flags=restore')) {
@@ -126,9 +129,31 @@ async function run() {
     const history = []
     for (const item of cases) {
       active = item
-      const submitted = { ...draft, noCountry: !item.enabled, flag: item.flag ?? '', files: item.file ? [attachment] : [] }
+      const submitted = { ...draft, noCountry: item.quick ? !!item.enabled : !item.enabled, flag: item.flag ?? '', files: item.file ? [attachment] : [] }
       const confirmed = new Promise(resolve => { finish = resolve })
-      if (item.edited) {
+      if (item.quick) {
+        await posting.review(item.target, submitted, item.staged, false)
+        const point = await window.webContents.executeJavaScript(`(() => {
+          const quick = document.forms.post.cloneNode(true)
+          window.quick = quick
+          quick.id = 'quick-reply'
+          document.body.append(quick)
+          quick.elements.no_country.scrollIntoView({ block: 'center' })
+          const bounds = quick.elements.no_country.getBoundingClientRect()
+          return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) }
+        })()`)
+        // Uma troca real no controle clonado precisa valer para o multipart.
+        const devTools = window.webContents.debugger
+        devTools.attach('1.3')
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await devTools.sendCommand('Input.dispatchMouseEvent', {
+            ...point, type, button: 'left', clickCount: 1,
+          })
+        }
+        devTools.detach()
+        assert.equal(await window.webContents.executeJavaScript('quick.elements.no_country.checked'), !item.enabled)
+        await window.webContents.executeJavaScript('quick.requestSubmit()')
+      } else if (item.edited) {
         await posting.review(item.target, submitted, item.staged, true)
         await window.webContents.executeJavaScript(`
           document.forms.post.elements.password.value = ${JSON.stringify(item.edited)}

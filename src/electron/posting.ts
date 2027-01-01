@@ -244,16 +244,29 @@ export function createPosting(dataPath: string,
             const writeFlags = ${writePostFlags.toString()}
             const flags = prepareFlags(form, p.draft)
             const privacy = { noCountry: p.draft.noCountry, flag: p.draft.flag }
-            // A revisão pode receber uma escolha manual. Eventos gerados por
-            // scripts e preferências restauradas pelo site não mudam a escolha.
-            flags.country?.addEventListener('change', event => {
-              if (event.isTrusted) privacy.noCountry = flags.country.checked
-            })
-            flags.flag?.addEventListener('change', event => {
-              if (event.isTrusted) privacy.flag = flags.flag.value
-            })
             const flagName = flags.flag?.name ?? ''
             const applyPrivacy = data => writeFlags(data, privacy, flagName)
+            const isReviewForm = candidate => candidate instanceof HTMLFormElement
+              && (candidate === form || candidate.matches('form#quick-reply[name=post]'))
+              && candidate.action === form.action && candidate.method === 'post'
+              && candidate.elements.namedItem('board')?.value === p.board
+              && (candidate.elements.namedItem('thread')?.value || '') === p.thread
+            const syncFlags = () => {
+              for (const candidate of [form, document.querySelector('form#quick-reply[name=post]')]) {
+                if (isReviewForm(candidate)) prepareFlags(candidate, privacy)
+              }
+            }
+            // O site pode clonar o formulário da revisão para a resposta
+            // rápida. Somente escolhas manuais naquele destino valem para o envio.
+            syncFlags()
+            document.addEventListener('change', event => {
+              const field = event.target
+              if (!event.isTrusted || !isReviewForm(field?.form) || field.matches(':disabled')) return
+              if (field.name === 'no_country' && field.type === 'checkbox') privacy.noCountry = field.checked
+              else if (field.name === flagName && field instanceof HTMLSelectElement) privacy.flag = field.value
+              else return
+              syncFlags()
+            })
             const modeControl = ['sage', 'nonoko', 'noko'].includes(p.draft.email) ? form.elements.namedItem(p.draft.email) : null
             const modes = ['sage', 'nonoko', 'noko']
             for (const mode of modes) {
@@ -283,7 +296,8 @@ export function createPosting(dataPath: string,
                 }
               } else return 'anexos'
             }
-            form.addEventListener('formdata', ({ formData }) => {
+            document.addEventListener('formdata', ({ target, formData }) => {
+              if (!isReviewForm(target)) return
               applyPrivacy(formData)
               if (p.generatedPassword && formData.get('password') === '') {
                 formData.set('password', p.generatedPassword)
