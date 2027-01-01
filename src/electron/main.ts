@@ -21,6 +21,10 @@ import { createDeletion } from './deletion'
 import { createPosting } from './posting'
 import { createMediaAccess, isVerificationHtml, mediaUrl, verificationUrl } from './media-origin'
 import { createSessionAccess, type VerificationWindowCallbacks } from './session-access'
+import { startProfile } from './profiles'
+
+const profile = startProfile(app, process.argv)
+if (!profile) app.quit()
 
 const mediaScheme = 'chan-media'
 protocol.registerSchemesAsPrivileged([mediaScheme, 'chan-file'].map(scheme => ({
@@ -135,7 +139,7 @@ function register<T>(channel: string, handle: (...args: unknown[]) => Promise<T>
   })
 }
 
-void app.whenReady().then(() => {
+if (profile) void app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   const siteSession = session.fromPartition(PARTITION)
   siteSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
@@ -239,14 +243,14 @@ void app.whenReady().then(() => {
   const covers = youtubeCoverHandler(isolatedCoverFetch(session.fromPartition('youtube-covers')))
   const serveMedia = (request: Request) => request.url.startsWith('chan-media://youtube/') ? covers(request) : nativeMedia(request)
   protocol.handle(mediaScheme, serveMedia)
-  const archive = createArchive(app.getPath('userData'), request => {
+  const archive = createArchive(profile.data, request => {
     // Documentos podem ser salvos, mas não servidos pelo protocolo de leitura.
     const mime = mimeByExtension[extension(request.url)]
     return /^(application\/|text\/|image\/svg)/.test(mime)
       ? media.get(mediaUrl(request.url), request.signal) : serveMedia(request)
   }, () => mainWindow?.webContents.send('chan:archive-event'))
   registerArchive(archive, register)
-  const downloads = createDownloads(app.getPath('userData'), app.getPath('downloads'),
+  const downloads = createDownloads(profile.data, app.getPath('downloads'),
     (url, signal) => media.get(url, signal), {
       async choose() {
         if (!mainWindow) return
@@ -260,7 +264,7 @@ void app.whenReady().then(() => {
       },
     }, archive.resolve)
   const { downloadOriginal } = downloads
-  const library = createLocalMedia(app.getPath('userData'), () => mainWindow, downloadOriginal)
+  const library = createLocalMedia(profile.data, () => mainWindow, downloadOriginal, profile.base)
   const editor = mediaEditor(() => mainWindow, library, downloads)
   register('chan:editor-open', editor.open)
   register('chan:editor-open-drop', editor.openDrop)
@@ -312,7 +316,7 @@ void app.whenReady().then(() => {
   })
   register('chan:download-media', downloads.save)
   register('chan:download-folder', downloads.folder)
-  const posting = createPosting(app.getPath('userData'), adapter.formOptions,
+  const posting = createPosting(profile.data, adapter.formOptions,
     (url, hidden) => createOfficialWindow(url, true, hidden),
     library.cached, event => {
       if (event.state === 'confirmed') adapter.invalidate(event.post.board, event.post.threadId)
@@ -448,6 +452,11 @@ void app.whenReady().then(() => {
 
   const close = () => { images.close(); void editor.closeAll() }
   createWindow(close)
+  app.on('second-instance', () => {
+    if (!mainWindow) createWindow(close)
+    if (mainWindow?.isMinimized()) mainWindow.restore()
+    mainWindow?.focus()
+  })
   app.on('activate', () => { if (!mainWindow) createWindow(close) })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

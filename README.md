@@ -64,6 +64,18 @@ npm ci
 npm run dev
 ```
 
+### Perfis locais
+
+O perfil **Principal** continua no diretório original. Feche o SapoDesk e use
+`npm run dev -- --profile=teste` para abrir ou criar um perfil independente.
+Com o build pronto, use `npm start -- --profile=teste`. Para voltar ao Principal,
+reinicie sem o argumento. Só um perfil fica ativo por vez.
+
+Cada perfil novo começa com os padrões do SapoDesk e recebe suas próprias sessões,
+preferências, abas, rascunhos, senhas de exclusão e Salvos. Cada perfil pode
+selecionar a mesma pasta física como `/b/ folder`, compartilhando somente os
+arquivos dessa pasta.
+
 ## Tecnologias
 
 - Electron

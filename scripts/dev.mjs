@@ -15,7 +15,8 @@ const server = await createServer(benchmark ? {
   }],
 } : undefined)
 await server.listen()
-const child = spawn(electron, [benchmark ? 'tests/electron-perf.cjs' : '.', '--vite-dev', '--vite-port=' + server.config.server.port], { stdio: 'inherit' })
+const profiles = process.argv.filter(arg => arg === '--profile' || arg.startsWith('--profile='))
+const child = spawn(electron, [benchmark ? 'tests/electron-perf.cjs' : '.', '--vite-dev', '--vite-port=' + server.config.server.port, ...profiles], { stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => child.kill(signal))
 }

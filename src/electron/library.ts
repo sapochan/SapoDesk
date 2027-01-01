@@ -24,14 +24,14 @@ export function relativeParts(value: unknown): string[] {
 }
 
 export function createLocalMedia(data: string, parent: () => BrowserWindow | null,
-  download: (url: unknown) => Promise<{ bytes: Uint8Array; filename: string }>) {
+  download: (url: unknown) => Promise<{ bytes: Uint8Array; filename: string }>, profileBase = data) {
   const cache = join(data, 'anexos')
   const config = join(data, 'pasta-midia.json')
   let approvedRoot: string | undefined
   let duplicateJob: AbortController | undefined
   const cancelDuplicates = () => duplicateJob?.abort()
   const manager = libraryManager(data, parent, root, safePath)
-  const permitted = (base: string) => dirname(base) !== base && !inside(base, data) && !inside(data, base)
+  const permitted = (base: string) => dirname(base) !== base && !inside(base, profileBase) && !inside(profileBase, base)
 
   const getDialog = (options: Electron.OpenDialogOptions) => {
     const window = parent()
