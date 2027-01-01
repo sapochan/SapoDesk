@@ -136,10 +136,10 @@ export interface ChanClient extends FileClient, ArchiveClient, InternetClient, E
   resetBrowsingData?(): Promise<Result<void>>
   validateBoard(code: string): Promise<Result<Board>>
   discover(): Promise<Result<BoardDiscovery>>
-  catalog(board: string): Promise<Result<ThreadSummary[]>>
+  catalog(board: string, fresh?: boolean): Promise<Result<ThreadSummary[]>>
   boardFlags(board: string, page: number, ids: number[]): Promise<Result<PostFlags>>
   boardPage(board: string, page: number): Promise<Result<BoardPage>>
-  thread(board: string, id: number): Promise<Result<Thread>>
+  thread(board: string, id: number, fresh?: boolean): Promise<Result<Thread>>
   openSite(board?: string, threadId?: number, view?: number | 'catalog'): Promise<Result<void>>
   verification(): Promise<Result<void>>
   sessionState(): Promise<Result<SessionEvent>>

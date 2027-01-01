@@ -10,6 +10,7 @@ import { LOCAL, SAVED, targetFor, useArchive } from './useArchive'
 import { stableMediaKey } from '../shared/notifications'
 import { christmas } from '../shared/christmas'
 import { AutoUpdate, IntervalSetting, useUpdates } from './Updates'
+import { includesPublication } from '../shared/updates'
 import { NewThreadCount, useNewThreads } from './NewThreads'
 import { EventThumb, NotificationBell, Notifications } from './Notifications'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
@@ -237,6 +238,11 @@ export function App() {
     [tabs],
   )
   const shownActive = tabs.some(tab => tabKey(tab) === active) ? active : ordered[0] ? tabKey(ordered[0]) : ''
+  const publicationNavigation = useRef(0)
+  useLayoutEffect(() => {
+    // Respeitar uma troca de aba enquanto o site ainda propaga a resposta.
+    publicationNavigation.current++
+  }, [shownActive, manager])
   const activeTab = ordered.find(tab => tabKey(tab) === shownActive)
   const tabStrip = useRef<HTMLDivElement>(null)
   const [tabOverflow, setTabOverflow] = useState(false)
@@ -406,13 +412,36 @@ export function App() {
       const record = event.post
       setOwn(items => [record, ...items.filter(item => item.profileId !== record.profileId || item.board !== record.board || item.threadId !== record.threadId || item.postId !== record.postId)])
       const threadTarget = { board: record.board, threadId: record.threadId }
-      setRevisions(current => {
-        const next = { ...current }
-        for (const target of [threadTarget, { board: record.board }]) next[tabKey(target)] = (next[tabKey(target)] ?? 0) + 1
-        return next
+      const boardTarget = { board: record.board }
+      const boardKey = tabKey(boardTarget)
+      const boardOpen = readers.some(tab => tabKey(tab) === boardKey)
+      const traditional = modeFor(record.board) === 'board'
+      if (boardOpen && traditional) {
+        setRevisions(current => ({ ...current, [boardKey]: (current[boardKey] ?? 0) + 1 }))
+      }
+      const navigation = ++publicationNavigation.current
+      const current = snapshots[tabKey(threadTarget)]
+      const previousReplies = current && !Array.isArray(current)
+        ? current.replies.filter(reply => !reply.removedAt && reply.id !== record.postId).length
+        : catalog(record.board)?.find(item => item.id === record.threadId)?.replies ?? undefined
+      const publication = { threadId: record.threadId, postId: record.postId, previousReplies }
+      void updates.read(threadTarget, false, publication).then(result => {
+        if (fromBoard || publicationNavigation.current !== navigation) return
+        if (!result.ok) {
+          setNotice('Publicação #' + record.postId + ' confirmada. Falha ao atualizar o fio. ' + result.error)
+          return
+        }
+        const thread = result.value
+        if (Array.isArray(thread) || thread.board !== record.board || thread.id !== record.threadId) return
+        const found = includesPublication(thread, publication)
+        if (!current) rememberThread(thread)
+        if (found) revealTree(threadTarget)
+        open(threadTarget, false, found ? record.postId : undefined)
+        if (!found) transientNotice('Post #' + record.postId + ' confirmado, mas ainda indisponível nesta leitura. Atualize o fio em instantes.')
       })
-      if ((record.board === effectiveCatalogBoard && !catalogCollapsed) || overboards.includes(record.board)) load({ board: record.board })
-      if (!fromBoard) open(threadTarget, false, record.postId)
+      if ((boardOpen && !traditional) || (record.board === effectiveCatalogBoard && !catalogCollapsed) || overboards.includes(record.board)) {
+        void updates.read(boardTarget, false, publication)
+      }
       const published = record.created ? 'Fio publicado e confirmado.' : 'Post publicado e confirmado.'
       let message = published
       if (event.passwordInMemory) message += ' Senha de exclusão disponível até fechar o aplicativo ou trocar de perfil.'

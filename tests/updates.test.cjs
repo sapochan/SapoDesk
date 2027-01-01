@@ -22,6 +22,72 @@ function clock(t) {
   return async ms => { t.mock.timers.tick(ms); await flush() }
 }
 
+test('confirmação substitui o GET automático em curso mesmo quando ele termina por último', async t => {
+  const tick = clock(t)
+  const publication = { threadId: 100, postId: 102 }
+  const published = { ok: true, value: thread({ no: 102 }) }
+  for (const oldFirst of [true, false]) {
+    const calls = []
+    const applied = []
+    const updates = new Updates((_, fresh) => new Promise(resolve => calls.push({ fresh, resolve })),
+      (_, result, automatic) => { if (result) applied.push([result, automatic]) })
+    updates.configure([interest(target, 15)])
+    await tick(3000)
+    const reading = updates.read(target, false, publication)
+    await flush()
+    assert.deepEqual(calls.map(call => call.fresh), [false, true])
+    assert.equal(updates.read(target), reading)
+    if (oldFirst) {
+      calls[0].resolve(ok)
+      await flush()
+      assert.deepEqual(applied, [])
+    }
+    calls[1].resolve(published)
+    assert.equal(await reading, published)
+    if (!oldFirst) calls[0].resolve(ok)
+    await flush()
+    assert.deepEqual(applied, [[published, false]])
+    updates.configure([])
+  }
+})
+
+test('após publicar, o leitor aguarda o ID exato e o catálogo pode atrasar independentemente', async t => {
+  const tick = clock(t)
+  const publication = { threadId: 100, postId: 103, previousReplies: 1 }
+  const counts = { thread: 0, catalog: 0 }
+  const updates = new Updates(async (item, fresh) => {
+    assert.equal(fresh, true)
+    if (!item.threadId) return { ok: true, value: [{ id: 100, replies: ++counts.catalog }] }
+    counts.thread++
+    if (counts.thread === 1) return { ok: false, error: '404', unavailable: true }
+    return { ok: true, value: thread({ no: counts.thread === 2 ? 102 : 103 }) }
+  }, () => {})
+  const reading = updates.read(target, false, publication)
+  const catalog = updates.read(board, false, publication)
+  await flush()
+  assert.deepEqual(counts, { thread: 1, catalog: 1 })
+  await tick(400)
+  assert.equal((await catalog).value[0].replies, 2)
+  assert.equal(updates.read(target), reading)
+  await tick(1000)
+  assert.equal((await reading).value.replies.at(-1).id, 103)
+  assert.deepEqual(counts, { thread: 3, catalog: 2 })
+})
+
+test('as releituras da publicação são limitadas e respeitam verificação, remoção e limites do servidor', async t => {
+  const tick = clock(t)
+  for (const result of [ok, { ok: false, verificationRequired: true }, { ok: false, stopMonitoring: true },
+    { ok: false, globalCooldown: true, retryAfterMs: 60000 }]) {
+    let calls = 0
+    const updates = new Updates(async () => { calls++; return result }, () => {})
+    const pending = updates.read(target, false, { threadId: 100, postId: 102 })
+    await flush()
+    for (const delay of [400, 1000, 2000, 60000]) await tick(delay)
+    assert.equal(await pending, result)
+    assert.equal(calls, result.ok ? 4 : 1)
+  }
+})
+
 test('um relógio por destino, manual + automático + prévia, sem sobreposição e sem deriva ao reconfigurar', async t => {
   const tick = clock(t)
   let calls = 0

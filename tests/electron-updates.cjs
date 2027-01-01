@@ -29,6 +29,7 @@ respond('archive-list', () => ({ entries: [], bytes: 0 }))
 respond('archive-covers', () => {})
 respond('discover', () => ({ boards: [{ code: 'pc', name: 'Informática' }], source: 'navigation' }))
 respond('session-state', () => ({ state: 'ok', revision: 0 }))
+respond('profiles', () => ({ active: 'principal', profiles: [{ id: 'principal', name: 'Principal' }], archived: [] }))
 respond('deletion-password-settings', () => ({ secure: false, defaultPassword: 'none' }))
 respond('download-folder', () => profile)
 respond('library-status', () => ({ configured: false }))
@@ -104,9 +105,7 @@ app.whenReady().then(async () => {
   assert.equal(await js("$('.tab.selected').innerText.includes('Catálogo')"), false)
   assert.equal(await js("$('.post .comment').textContent"), 'Papai Noel elfo')
   await click('.tab:first-child .tab-label')
-  await click('[aria-label="Notificações"]')
-  await click('.notification-popover footer input')
-  await click('[aria-label="Notificações"]')
+  await click('.panel:not([hidden]) .contextual-bell')
   await click('.tab:nth-child(2) .tab-label')
   await click('[aria-label="Configurações"]')
   await click('[aria-label="Exibir Código na barra"]')
@@ -114,7 +113,9 @@ app.whenReady().then(async () => {
   await js(`[...document.querySelectorAll('label')].find(el=>el.innerText.includes('Carregar capas do YouTube')).querySelector('input').click()`)
   await js(`[...document.querySelectorAll('label')].find(el=>el.innerText.includes('Remover filtros natalinos')).querySelector('input').click()`)
   await js(`(() => {
-    const selects = document.querySelectorAll('.settings-group:first-child select')
+    const selects = [...document.querySelectorAll('.settings-group label')]
+      .filter(label => label.textContent.includes('Atualização automática de'))
+      .map(label => label.querySelector('select'))
     for (const [i, el] of [...selects].entries()) {
       el.value = i === 0 ? '15' : '30'
       el.dispatchEvent(new Event('change',{ bubbles: true }))
@@ -158,7 +159,7 @@ app.whenReady().then(async () => {
   assert.equal(catalogCalls, 2)
   assert.ok(Math.abs(await js("$('.catalog-pane [data-thread=\"150\"]').getBoundingClientRect().top") - cardTop) < 2)
   assert.ok(await js("JSON.parse(localStorage.getItem('chan.v2.positions'))['pc:100'].seen.includes(109)"))
-  await click('[aria-label="Minimizar rascunho"]')
+  if (await js("!!$('.composer-float')")) await click('[aria-label="Minimizar rascunho"]')
   await check(1250, 800, 'leitor')
   await check(690, 650, 'compacto')
   await click('.panel:not([hidden]) .auto-update')

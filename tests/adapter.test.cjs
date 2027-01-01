@@ -143,6 +143,24 @@ test('redefinição descarta o ETag local do catálogo', async () => {
   assert.deepEqual(validators, [null, '"catalogo"', null])
 })
 
+test('leituras após publicar revalidam os dados e usam o JSON para localizar o post mesmo com HTML defasado', async () => {
+  const requests = []
+  let visible = false
+  const adapter = createAdapter(async (url, init) => {
+    requests.push([init.method, init.headers.get('Cache-Control'), init.headers.get('If-None-Match')])
+    if (url.endsWith('.html')) return new Response(nativePage('pc', 100, [100]))
+    const posts = [{ no: 100 }, ...(visible ? [{ no: 102, resto: 100 }] : [])]
+    return Response.json(url.endsWith('catalog.json') ? catalog : { posts }, { headers: { ETag: '"antigo"' } })
+  })
+  adapter.invalidate('pc', 100)
+  await adapter.catalog('pc', true)
+  assert.equal((await adapter.thread('pc', 100, true)).replies.length, 0)
+  visible = true
+  await adapter.catalog('pc', true)
+  assert.equal((await adapter.thread('pc', 100, true)).replies[0].id, 102)
+  assert.deepEqual(requests, Array(6).fill(['GET', 'no-cache', null]))
+})
+
 test('leitura pendente antes de publicar não repõe o ETag antigo do catálogo ou do fio', async () => {
   for (const kind of ['catalog', 'thread']) {
     const validators = []

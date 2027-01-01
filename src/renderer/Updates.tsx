@@ -64,7 +64,7 @@ export function useUpdates(tracker: NewThreads, own: PersonalPost[], tabs: Targe
   const lastRead = useRef(new Map<string, number>())
   const changed = useRef<(target: Target, result?: Result<Snapshot>, automatic?: boolean) => void>(() => {})
   const [updates] = useState(() => new Updates(
-    ({ board, threadId }) => threadId === undefined ? window.chan.catalog(board) : window.chan.thread(board, threadId),
+    ({ board, threadId }, fresh) => threadId === undefined ? window.chan.catalog(board, fresh) : window.chan.thread(board, threadId, fresh),
     (target, result, automatic) => changed.current(target, result, automatic),
   ))
 

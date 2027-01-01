@@ -229,12 +229,12 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
   const pages = new Map<string, PageInfo>()
   const pending = new Map<string, Promise<PageInfo>>()
   const boardRetry = new Map<string, number>()
-  function readPage(address: string, target: PostingTarget, composer = false) {
+  function readPage(address: string, target: PostingTarget, composer = false, fresh = false) {
     const current = pending.get(address)
     if (current) return current
     const url = new URL(address)
     const work = limited(() => document(fetch, url, 'html', undefined,
-      page => onVerification?.({ board: target.board, page }), composer ? 15000 : 3000)).then(result => {
+      page => onVerification?.({ board: target.board, page }), composer ? 15000 : 3000, fresh)).then(result => {
       const path = new URL(result.url).pathname
       if (path !== url.pathname && !(url.pathname.endsWith('/') && path === url.pathname + 'index.html'))
         throw new Error('Página de cabeçalhos incorreta.')
@@ -263,15 +263,15 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
     pending.set(address, work)
     return work
   }
-  async function postFlags(address: string, target: PostingTarget, ids: number[]) {
+  async function postFlags(address: string, target: PostingTarget, ids: number[], fresh = false) {
     const cached = pages.get(address)
     // Uma edição, mudança de ETag, remoção ou reordenação não cria ícones.
     // Aceitar também recortes diferentes da mesma página da Overboard.
     if (cached && ids.every(id => cached.ids.has(id) ||
-        (cached.missing.has(id) && Date.now() - cached.time < 15000))) return cached.flags
+        (!fresh && cached.missing.has(id) && Date.now() - cached.time < 15000))) return cached.flags
     const fallback = cached?.flags ?? {}
     if ((boardRetry.get(address) ?? 0) > Date.now()) return fallback
-    const load = readPage(address, target).then(info => {
+    const load = readPage(address, target, false, fresh).then(info => {
       // O catálogo pode incluir respostas fora do recorte HTML.
       for (const id of ids) if (!info.ids.has(id)) info.missing.add(id)
       return info.flags
@@ -286,8 +286,9 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       })])
     } finally { clearTimeout(timer) }
   }
-  async function jsonDocument(board: string, path: string, etag?: string) {
-    const result = await limited(() => document(fetch, siteUrl(path), 'json', etag, page => onVerification?.({ board, page })))
+  async function jsonDocument(board: string, path: string, etag?: string, fresh = false) {
+    const result = await limited(() => document(fetch, siteUrl(path), 'json', fresh ? undefined : etag,
+      page => onVerification?.({ board, page }), 15000, fresh))
     // Um redirecionamento para outra board pode até devolver o mesmo ID de fio.
     const received = new URL(result.url).pathname
     if (received !== path && received.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/') !== path) {
@@ -343,11 +344,11 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
       parseBoardPage(parseJson(body), board, 0, false)
       return { code: board, name: 'Adicionada manualmente' }
     },
-    async catalog(board: string) {
+    async catalog(board: string, fresh = false) {
       const revision = cacheRevision
       const path = boardPath(board) + '/catalog.json'
       const cached = catalogCache.get(path)
-      const result = await jsonDocument(board, path, cached?.etag)
+      const result = await jsonDocument(board, path, cached?.etag, fresh)
       if (cached && result.unchanged) return cached.data
       const data = parseCatalog(parseJson(result.body), board)
       if (revision !== cacheRevision) return data
@@ -394,18 +395,18 @@ export function createAdapter(fetch: Fetch, onVerification?: VerificationListene
         throw error
       }
     },
-    async thread(board: string, id: number) {
+    async thread(board: string, id: number, fresh = false) {
       const revision = cacheRevision
       const path = boardPath(board) + '/res/' + postNumber(id) + '.json'
       const cached = threadCache.get(path)
-      const result = await jsonDocument(board, path, cached?.etag)
+      const result = await jsonDocument(board, path, cached?.etag, fresh)
       const address = officialPage(board, id)
       // Um 304 do JSON não confirma que a leitura anterior do HTML funcionou.
       const previous = cached && result.unchanged ? cached.thread : undefined
       if (previous && cached?.completeHeaders) return previous
       const source = previous ?? parseThread(parseJson(result.body), board, id)
       const ids = [id, ...source.replies.map(post => post.id)]
-      const flags = await postFlags(address, { board, threadId: id }, ids)
+      const flags = await postFlags(address, { board, threadId: id }, ids, fresh)
       const decorate = (post: Thread['op']) => flags[post.id] ? { ...post, estadobola: flags[post.id] } : post
       const thread = Object.keys(flags).length
         ? { ...source, op: decorate(source.op), replies: source.replies.map(decorate) }

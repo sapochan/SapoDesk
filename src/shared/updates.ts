@@ -5,6 +5,26 @@ import { navTabKey as tabKey } from './navigation'
 export type Target = { board: string; threadId?: number }
 export { tabKey }
 export type Snapshot = Thread | ThreadSummary[]
+type Publication = { threadId: number; postId: number; previousReplies?: number }
+const publicationDelays = [400, 1000, 2000]
+
+export function includesPublication(data: Snapshot, publication: Publication) {
+  const { threadId, postId, previousReplies } = publication
+  if (!Array.isArray(data)) {
+    return data.id === threadId && (data.op.id === postId || data.replies.some(reply => reply.id === postId))
+  }
+  const entry = data.find(item => item.id === threadId)
+  if (!entry) return false
+  if (threadId === postId || entry.recentReplies?.some(reply => reply.id === postId)) return true
+  // O catálogo pode fornecer só a contagem. O salto sempre depende do ID no fio.
+  return entry.replies !== null && entry.replies > (previousReplies ?? 0)
+}
+
+function retryPublication(result: Result<Snapshot>, publication: Publication) {
+  if (result.ok) return !includesPublication(result.value, publication)
+  return !result.stopMonitoring && !result.verificationRequired && !result.globalCooldown && !result.retryAfterMs
+}
+
 type Failure = Extract<Result<Snapshot>, { ok: false }>
 export type Interest = { target: Target; seconds: number; background: boolean }
 type Task = {
@@ -95,7 +115,7 @@ export class Updates {
   private revision = 0
 
   constructor(
-    private load: (target: Target) => Promise<Result<Snapshot>>,
+    private load: (target: Target, fresh: boolean) => Promise<Result<Snapshot>>,
     private changed: (target: Target, result?: Result<Snapshot>, automatic?: boolean) => void,
   ) {}
 
@@ -183,14 +203,14 @@ export class Updates {
     }, Math.min(2147483647, Math.max(0, wait)))
   }
 
-  read(target: Target, automatic = false): Promise<Result<Snapshot>> {
+  read(target: Target, automatic = false, publication?: Publication): Promise<Result<Snapshot>> {
     if (target.threadId === undefined) this.queuedCatalogs.delete(target.board)
     const task = this.task(target)
-    if (task.pending) {
+    if (task.pending && !publication) {
       if (!automatic) task.manual = true
       return task.pending
     }
-    if (Date.now() < task.blocked && task.error) {
+    if (Date.now() < task.blocked && task.error && (!publication || !retryPublication(task.error, publication))) {
       this.changed(target, task.error, automatic)
       return Promise.resolve(task.error)
     }
@@ -201,9 +221,25 @@ export class Updates {
     }
     const revision = this.revision
     task.manual = !automatic
-    task.pending = Promise.resolve().then(() => this.load(target))
+    // Uma leitura iniciada antes da confirmação não pode satisfazer esta consulta.
+    // Durante as tentativas, o relógio, a prévia e o botão Atualizar compartilham a promessa.
+    const pending: Promise<Result<Snapshot>> = Promise.resolve().then(async () => {
+      if (!publication) return this.load(target, false)
+      const active = () => task.pending === pending && !this.paused && Date.now() >= this.globalUntil
+      let result = await this.load(target, true)
+      for (const delay of publicationDelays) {
+        if (!active() || !retryPublication(result, publication)) break
+        await new Promise(resolve => setTimeout(resolve, delay))
+        if (!active()) break
+        result = await this.load(target, true)
+      }
+      return result
+    })
       .catch((): Failure => ({ ok: false, error: 'Não foi possível comunicar com o cliente.' }))
       .then(result => {
+        if (task.pending !== pending) {
+          return task.pending ?? { ok: false as const, error: 'Uma leitura mais recente já atualizou este destino.' }
+        }
         task.pending = undefined
         task.last = Date.now()
         task.due = task.last + task.period
@@ -228,8 +264,9 @@ export class Updates {
         this.schedule()
         return result
       })
+    task.pending = pending
     this.changed(target, undefined, automatic)
     this.schedule()
-    return task.pending
+    return pending
   }
 }
