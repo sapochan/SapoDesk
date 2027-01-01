@@ -8,6 +8,8 @@ import { importArchive } from './archive'
 import { readLegacyHistory } from './legacy-history'
 import { personalHistory, writePrivate } from './personal-history'
 
+const legacyViteOrigin = 'http://127.0.0.1:5173/'
+
 export async function directoryExists(path: string) {
   const info = await lstat(path).catch(error => {
     if (error.code !== 'ENOENT') throw error
@@ -42,12 +44,19 @@ export function legacyCollection(base: string, history: ReturnType<typeof person
 
   async function migrate(profile: LocalProfile, data: string) {
     const marker = join(imported, profile.id + '.json')
-    if (await readFile(marker, 'utf8').catch(error => {
+    const version = await readFile(marker, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error
-    }) === '1') return
+    })
+    if (version === '2') return
     if (!(await directoryExists(data))) return
 
-    for (const records of await readLegacyHistory(data, origins)) history.importRecords(records, profile)
+    const historyOrigins = version === '1' ? [legacyViteOrigin] : [legacyViteOrigin, ...origins]
+    for (const records of await readLegacyHistory(data, historyOrigins)) history.importRecords(records, profile)
+    if (version === '1') {
+      // O acervo e as credenciais já foram importados. Só faltava esta origem.
+      writePrivate(marker, '2')
+      return
+    }
     await mkdir(imported, { recursive: true, mode: 0o700 })
     if (profile.id !== principalProfile) {
       const backup = join(imported, profile.id)
@@ -81,7 +90,7 @@ export function legacyCollection(base: string, history: ReturnType<typeof person
     if (hasLegacy && !(await preserveFile(legacy, join(destination, 'senha-exclusao.bin')))) {
       throw new Error('Credencial antiga divergente.')
     }
-    writePrivate(marker, '1')
+    writePrivate(marker, '2')
   }
 
   return { migrate, passwordPath }

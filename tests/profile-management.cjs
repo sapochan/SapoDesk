@@ -27,6 +27,8 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
   }
   const primaryPost = { board: 'b', postId: 124, threadId: 123, date: 1, excerpt: 'Histórico Principal', created: false }
   const legacyPost = { ...primaryPost, date: 2, excerpt: 'Histórico Temporário', scopedPassword: true }
+  const vitePost = { ...primaryPost, postId: 126, date: 3, excerpt: 'Histórico do Vite antigo',
+    profileId: 'origem-forjada', profileName: 'Origem forjada', password: 'senha-sintetica-fora-do-schema' }
   const media = Buffer.from('GIF89a')
   const readerFile = join(__dirname, '../dist/index.html')
   const key = archiveKey('b', 123)
@@ -91,8 +93,11 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       const result = await js('chan.personalPosts()')
       assert.equal(result.ok, true)
       assert.deepEqual(result.value.map(post => [post.profileId, post.excerpt]), [
-        [profile, 'Histórico Temporário'], ['principal', 'Histórico Principal'],
+        ['principal', vitePost.excerpt], [profile, 'Histórico Temporário'], ['principal', 'Histórico Principal'],
       ])
+      assert.equal(result.value[0].profileName, 'Principal')
+      assert.equal(Object.hasOwn(result.value[0], 'password'), false)
+      assert.ok(!readFileSync(join(base, 'meus-posts.json'), 'utf8').includes(vitePost.password))
       const archived = await js('chan.archiveList()')
       assert.equal(archived.ok, true)
       assert.equal(archived.value.entries.length, 2)
@@ -188,6 +193,17 @@ module.exports = async function run({ app, BrowserWindow, dialog, session, WebCo
       assert.equal((await js('chan.chooseLibrary()')).ok, true)
       await js(`localStorage.setItem('chan.v2.personal-posts', ${JSON.stringify(JSON.stringify([primaryPost]))})`)
       assert.equal((await js('chan.personalPosts()')).value[0].profileId, 'principal')
+
+      // Simula uma migração anterior que já marcou o acervo, mas não leu a porta antiga.
+      writeFileSync(join(base, 'acervo-importado', 'principal.json'), '1')
+      const rendererSession = session.defaultSession
+      rendererSession.protocol.handle('http', () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }))
+      const viteView = new WebContentsView({ webPreferences: { session: rendererSession, sandbox: true } })
+      await viteView.webContents.loadURL('http://127.0.0.1:5173/')
+      await viteView.webContents.executeJavaScript(`localStorage.setItem('chan.v2.personal-posts', ${JSON.stringify(JSON.stringify([vitePost]))})`)
+      rendererSession.flushStorageData()
+      viteView.webContents.close()
+      rendererSession.protocol.unhandle('http')
 
       const temporaryData = join(base, 'profiles', 'local-' + profiles[1].id)
       mkdirSync(temporaryData, { recursive: true })
